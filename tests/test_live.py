@@ -1243,7 +1243,9 @@ def test_gemini_events_respects_interaction_status_and_tool_cancel():
 
 def test_gemini_text_on_the_interrupted_message_does_not_start_the_next_reply():
     # Gemini can put the tail of the cut-off reply on the same message as
-    # interrupted. That tail is dropped; audio on that message is untouched.
+    # interrupted. That tail is dropped, text and audio alike: the audio is
+    # the end of the reply the user talked over, and a client that has
+    # already flushed on `interrupted` must not be handed it as new voice.
     b = GeminiLiveBackend(api_key="k")
     b.session = StubGeminiSession(
         [
@@ -1283,7 +1285,7 @@ def test_gemini_text_on_the_interrupted_message_does_not_start_the_next_reply():
         ("error", "closed"),
         ("closed", ""),
     ]
-    assert [e.audio for e in events if e.kind == "audio_out"] == [b"ab"]
+    assert [e.audio for e in events if e.kind == "audio_out"] == []
     assert [entry["agent"] for entry in agent.trace if "agent" in entry] == ["Okay, I stopped."]
 
 

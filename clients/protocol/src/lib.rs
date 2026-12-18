@@ -459,11 +459,18 @@ pub enum BrainEvent {
 
 impl BrainEvent {
     pub fn parse(text: &str) -> Result<BrainEvent, String> {
+        Self::parse_with_ts(text).map(|(event, _ts)| event)
+    }
+
+    /// The event and the envelope's `ts`: the brain's monotonic clock, the
+    /// same one that stamps its binary media frames. A client compares the
+    /// two to tell audio sent before an interruption from audio sent after.
+    pub fn parse_with_ts(text: &str) -> Result<(BrainEvent, f64), String> {
         let env: Envelope = serde_json::from_str(text).map_err(|e| format!("bad envelope: {e}"))?;
         fn data<T: serde::de::DeserializeOwned>(env: &Envelope) -> Result<T, String> {
             serde_json::from_value(env.data.clone()).map_err(|e| format!("bad {} data: {e}", env.kind))
         }
-        Ok(match env.kind.as_str() {
+        let event = match env.kind.as_str() {
             ev::SESSION_CREATED => BrainEvent::SessionCreated(data(&env)?),
             ev::LABEL_UPDATED => BrainEvent::Label(data(&env)?),
             ev::COMMANDS => {
@@ -488,7 +495,8 @@ impl BrainEvent {
             ev::INK_DRAW => BrainEvent::InkDraw(data(&env)?),
             other if BRAIN_TO_CLIENT.contains(&other) => BrainEvent::Other(other.to_string()),
             other => return Err(format!("unknown event {other}")),
-        })
+        };
+        Ok((event, env.ts))
     }
 }
 

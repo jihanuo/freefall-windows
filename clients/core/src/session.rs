@@ -157,6 +157,14 @@ pub struct Client<T: Transport> {
     pending_confirms: Vec<ConfirmRequest>,
     /// PCM16 audio frames the brain sent for the agent's voice (`voice_out`).
     voice_out: VecDeque<Vec<u8>>,
+    /// Bumped by every `live.activity interrupted`: a caller that drained
+    /// chunks and sees another value afterwards drops them, for they belong
+    /// to the response the user talked over.
+    voice_generation: u64,
+    /// The brain clock of the latest interruption. Voice stamped at or before
+    /// it is still the interrupted response: the brain can be sending it
+    /// when the event arrives, so it is dropped instead of queued.
+    voice_drop_before: Option<f64>,
     /// Sequence number of the next `AudioIn` media frame.
     audio_seq: u32,
     /// Local Windows diagnostics, kept separate from the session log and wire results.
@@ -191,6 +199,8 @@ impl<T: Transport> Client<T> {
             results: Vec::new(),
             pending_confirms: Vec::new(),
             voice_out: VecDeque::new(),
+            voice_generation: 0,
+            voice_drop_before: None,
             audio_seq: 0,
             refusals: Vec::new(),
         }
@@ -418,9 +428,12 @@ impl<T: Transport> Client<T> {
             None => return self.run_queue().map(|_| None),
             Some(Incoming::Binary(bytes)) => {
                 // Agent voice (voice_out): hand the PCM16 24 kHz mono chunk to
-                // the app for playback.
-                if let Ok((MediaKind::VoiceOut, _ts, _seq, payload)) = media::decode(&bytes)
+                // the app for playback. A chunk of a response the user
+                // interrupted can still arrive here after the event: drop it,
+                // never queue it for playback.
+                if let Ok((MediaKind::VoiceOut, ts, _seq, payload)) = media::decode(&bytes)
                     && !payload.is_empty()
+                    && !self.voice_is_stale(ts)
                 {
                     self.voice_out.push_back(payload.to_vec());
                 }
@@ -429,12 +442,17 @@ impl<T: Transport> Client<T> {
             Some(Incoming::Closed) => return Err(closed(self.t.close_reason())),
             Some(Incoming::Text(t)) => t,
         };
-        let event = BrainEvent::parse(&text)?;
-        self.handle(&event)?;
+        let (event, ts) = BrainEvent::parse_with_ts(&text)?;
+        self.handle_at(&event, ts)?;
         Ok(Some(event))
     }
 
     fn handle(&mut self, event: &BrainEvent) -> Result<(), String> {
+        self.handle_at(event, 0.0)
+    }
+
+    /// `handle`, with the brain clock of the envelope the event came in.
+    fn handle_at(&mut self, event: &BrainEvent, ts: f64) -> Result<(), String> {
         match event {
             BrainEvent::SessionCreated(c) => self.session = Some(c.session.clone()),
             BrainEvent::Label(l) => {
@@ -498,11 +516,31 @@ impl<T: Transport> Client<T> {
             BrainEvent::TaskUpdated(_)
             | BrainEvent::LiveState(_)
             | BrainEvent::LiveTranscript(_)
-            | BrainEvent::LiveActivity(_)
             | BrainEvent::InkDraw(_)
             | BrainEvent::Other(_) => {}
+            // The user talked over the agent: what is buffered was never
+            // played and what is still in flight is the interrupted reply.
+            // Both go; the microphone keeps running.
+            BrainEvent::LiveActivity(a) => {
+                if a.interrupted == Some(true) {
+                    self.voice_out.clear();
+                    self.voice_generation = self.voice_generation.wrapping_add(1);
+                    self.voice_drop_before = Some(ts);
+                }
+            }
         }
         Ok(())
+    }
+
+    /// Is this voice chunk from a response the user interrupted?
+    fn voice_is_stale(&self, ts: f64) -> bool {
+        self.voice_drop_before.is_some_and(|before| ts <= before)
+    }
+
+    /// Changes on every `live.activity interrupted`. A caller that drained
+    /// voice chunks and sees another value afterwards drops them.
+    pub fn voice_generation(&self) -> u64 {
+        self.voice_generation
     }
 
     /// Run queued commands up to a `wait` that is not over, and send their

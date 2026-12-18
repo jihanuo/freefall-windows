@@ -157,7 +157,9 @@ class GeminiLiveBackend:
                 # Text riding on the interrupted message is the tail of the
                 # reply just cut off. LiveAgent clears its reply on
                 # "interrupted", so yielding that tail after it would open the
-                # next reply with it. Display only: audio is left as it was.
+                # next reply with it. The same goes for the audio riding on
+                # that message: it is the end of the reply the user talked
+                # over, and the client has already dropped what it had queued.
                 interrupted = bool(sc.get("interrupted"))
                 if interrupted:
                     yield LiveEvent("interrupted")
@@ -167,7 +169,7 @@ class GeminiLiveBackend:
                         if not isinstance(part, dict) or part.get("thought"):
                             continue
                         inline = part.get("inlineData")
-                        if isinstance(inline, dict) and inline.get("data"):
+                        if isinstance(inline, dict) and inline.get("data") and not interrupted:
                             yield LiveEvent("audio_out", audio=base64.b64decode(inline["data"]))
                         if part.get("text") and not interrupted:
                             yield LiveEvent("transcript_out", text=part["text"])
