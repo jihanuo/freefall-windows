@@ -1,0 +1,392 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Freefall for Windows — Talk, it clicks.</title>
+<meta name="description" content="Freefall for Windows is a native desktop voice-and-screen agent in the spirit of OpenAI Skydive: tray app, WebView2 UI, push-to-talk voice, confirmation cards, and an on-screen drawing overlay. Open source, MIT, any model.">
+<meta property="og:title" content="Freefall for Windows — Talk, it clicks.">
+<meta property="og:description" content="An open-source Windows desktop voice-and-screen agent with any model. Tray app, push-to-talk, Live voice, confirmation cards, overlay drawing.">
+<meta property="og:image" content="assets/home.png">
+<meta property="og:type" content="website">
+<link rel="icon" href="assets/favicon.ico">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="bg-glow"></div>
+<div class="bg-grid"></div>
+
+<header class="site">
+  <div class="wrap nav">
+    <a class="brand" href="#top">
+      <img src="assets/logo.png" alt="">
+      Freefall <small>for Windows</small>
+    </a>
+    <nav class="nav-links" aria-label="Sections">
+      <a href="#features">Features</a>
+      <a href="#compare">Why this fork</a>
+      <a href="#screenshots">Screenshots</a>
+      <a href="#how">How it works</a>
+      <a href="#start">Quick start</a>
+      <a href="#safety">Safety</a>
+    </nav>
+    <div class="nav-actions">
+      <div class="lang" aria-label="Language">
+        <a class="active" href="index.html">EN</a>
+        <a href="zh/index.html">中文</a>
+      </div>
+      <a class="btn ghost small" href="https://github.com/jihanuo/freefall-windows" target="_blank" rel="noopener">
+        <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
+        GitHub
+      </a>
+    </div>
+  </div>
+</header>
+
+<main id="top">
+  <section class="hero">
+    <div class="wrap hero-grid">
+      <div>
+        <div class="eyebrow">
+          <span class="pill"><span class="dot"></span> Open source · MIT</span>
+          <span class="pill">Fork of walidboulanouar/freefall</span>
+          <span class="pill green"><span class="dot"></span> Windows desktop UI</span>
+        </div>
+        <h1>Talk, it clicks.<br><span class="grad">Now on Windows.</span></h1>
+        <p class="lede">
+          Freefall for Windows is a <strong>native desktop voice-and-screen agent</strong> in the spirit of OpenAI Skydive.
+          It sees your screen, understands what you ask, and acts inside your apps — with any model,
+          including local ones.
+        </p>
+        <div class="cta">
+          <a class="btn primary" href="https://github.com/jihanuo/freefall-windows" target="_blank" rel="noopener">View on GitHub</a>
+          <a class="btn ghost" href="#start">Quick start</a>
+          <a class="btn ghost" href="https://github.com/walidboulanouar/freefall/pull/2129" target="_blank" rel="noopener">Upstream PR #2129</a>
+        </div>
+        <div class="hero-meta">
+          <span>Windows 10 / 11 x64</span>
+          <span>Rust + WebView2</span>
+          <span>Any model or local Ollama</span>
+          <span>No telemetry</span>
+        </div>
+      </div>
+      <div class="hero-art" aria-hidden="true">
+        <div class="shot-frame hero-shot">
+          <img src="assets/home.png" alt="">
+        </div>
+        <div class="float-chip"><span class="rec"></span> Push to talk <kbd>Ctrl+Alt+Space</kbd></div>
+        <div class="shot-frame float-confirm">
+          <img src="assets/confirm.png" alt="">
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div class="wrap">
+    <div class="stats reveal">
+      <div class="stat"><b>1 × freefall.exe</b><span>Single native desktop binary</span></div>
+      <div class="stat"><b>4 modes</b><span>Dry-run · Background · Drive · Guide</span></div>
+      <div class="stat"><b>7 providers</b><span>OpenAI, Anthropic, Gemini, OpenRouter, DeepSeek, Ollama, Demo</span></div>
+      <div class="stat"><b>MIT</b><span>Free and open source, auditable end to end</span></div>
+    </div>
+  </div>
+
+  <section class="block" id="compare">
+    <div class="wrap">
+      <div class="sec-head reveal">
+        <div class="kicker">Why this fork</div>
+        <h2>From a terminal preview to a real Windows app</h2>
+        <p>Upstream Freefall’s Windows build is a command-line client. We kept its Rust client core and real Windows backends intact and built the missing desktop layer on top.</p>
+      </div>
+      <div class="table-wrap reveal">
+        <div class="table-scroll">
+          <table class="compare">
+            <thead>
+              <tr><th>Capability</th><th>Upstream Windows preview</th><th>Windows UI version</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>Interface</td><td><span class="cross">✕</span>Terminal CLI only</td><td><span class="tick">✓</span><strong>Native tray + WebView2 popover</strong>: onboarding, settings, task steps, history</td></tr>
+              <tr><td>Models &amp; keys</td><td><span class="cross">✕</span>Environment variables only</td><td><span class="tick">✓</span>Graphical provider/model picker; keys stored in <strong>Windows Credential Manager</strong>, never on disk</td></tr>
+              <tr><td>Voice input</td><td><span class="cross">✕</span>No client audio</td><td><span class="tick">✓</span>Global push-to-talk (<strong>Ctrl+Alt+Space</strong>) + WASAPI capture streamed as 24 kHz PCM16</td></tr>
+              <tr><td>Voice output</td><td><span class="cross">✕</span>None</td><td><span class="tick">✓</span>Live voice playback (<code>voice_out</code>) and SAPI spoken <code>say</code> replies</td></tr>
+              <tr><td>Confirmations</td><td><span class="cross">✕</span>Headless client denies everything</td><td><span class="tick">✓</span>Always-on-top <strong>countdown confirmation card</strong>; only a user click approves, timeout denies</td></tr>
+              <tr><td>Privacy consent</td><td>Terminal Enter prompt</td><td><span class="tick">✓</span>Graphical consent dialog listing every hosted recipient</td></tr>
+              <tr><td>Drive mode</td><td><span class="cross">✕</span>Refused (no consent flow)</td><td><span class="tick">✓</span>Available after an explicit consent dialog (real mouse &amp; keyboard)</td></tr>
+              <tr><td>On-screen drawing</td><td><span class="cross">✕</span>None</td><td><span class="tick">✓</span>Transparent click-through overlay: companion pointer, circle, arrow, highlight, <code>ink.draw</code></td></tr>
+              <tr><td>System integration</td><td><span class="cross">✕</span>None</td><td><span class="tick">✓</span>Tray menu, single instance, launch at login, always-on-top, Start menu entry</td></tr>
+              <tr><td>Target app binding</td><td><code>--private APP</code> by hand</td><td><span class="tick">✓</span>App dropdown listing visible windows automatically</td></tr>
+              <tr><td>Safety core</td><td>Mode gate, Private mode, password fields</td><td><span class="tick">✓</span><strong>Fully inherited</strong> from upstream — no policy relaxed</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="block" id="features">
+    <div class="wrap">
+      <div class="sec-head reveal">
+        <div class="kicker">Features</div>
+        <h2>Everything a Windows desktop agent needs</h2>
+        <p>Built on the shared Rust client core and real Windows APIs — the UI is new, the safety and privacy engine is the same one upstream ships.</p>
+      </div>
+      <div class="features">
+        <div class="feature reveal">
+          <div class="ficon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="14" rx="2.5"/><path d="M8 21h8M12 18v3"/></svg></div>
+          <h3>WebView2 popover UI</h3>
+          <p>Dark, frameless 420×700 popover with onboarding, settings, mode picker, task timeline and history. Plain HTML/CSS/JS — no bundler, fully offline.</p>
+        </div>
+        <div class="feature reveal">
+          <div class="ficon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8"/></svg></div>
+          <h3>Push-to-talk voice</h3>
+          <p>Hold Ctrl+Alt+Space and speak. A low-level keyboard hook that never swallows keys feeds WASAPI capture into 20 ms audio frames with pointer-aware release.</p>
+        </div>
+        <div class="feature reveal">
+          <div class="ficon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2"/></svg></div>
+          <h3>Live voice</h3>
+          <p>Always-on streaming to the brain’s Live model, with real-time transcripts, activity indicators and <code>voice_out</code> audio playback.</p>
+        </div>
+        <div class="feature reveal">
+          <div class="ficon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z"/><path d="M9 12l2 2 4-4"/></svg></div>
+          <h3>Confirmations that ask</h3>
+          <p>A floating always-on-top card with countdown for risky actions. It never self-approves, typed-ahead keys cannot answer it, and a timeout is a denial.</p>
+        </div>
+        <div class="feature reveal">
+          <div class="ficon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2.5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></div>
+          <h3>Overlay &amp; drawing</h3>
+          <p>Transparent, click-through overlay draws the companion pointer, circles, arrows and highlights. Excluded from screen captures so it never pollutes what the model sees.</p>
+        </div>
+        <div class="feature reveal">
+          <div class="ficon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 9h4M7 13h7"/></svg></div>
+          <h3>Onboarding &amp; settings</h3>
+          <p>Three-step first run, provider and model picker, speech-to-text options, hotkey, launch at login, always-on-top and Drive consent — all in the app.</p>
+        </div>
+        <div class="feature reveal">
+          <div class="ficon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v3a2 2 0 0 0 0 4v3a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-3a2 2 0 0 0 0-4V7z"/><path d="M9 9h6M9 13h4"/></svg></div>
+          <h3>Brain lifecycle</h3>
+          <p>The app starts its own Python brain with an owner token, passes only Credential Manager keys, falls back to the next free port and stops it on exit.</p>
+        </div>
+        <div class="feature reveal">
+          <div class="ficon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 12l4 4 10-10"/><circle cx="12" cy="12" r="9.5"/></svg></div>
+          <h3>Private mode &amp; safety</h3>
+          <p>Bind one app instance, mask everything else, never read password fields, fail closed when the window disappears. Esc twice stops everything.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="block" id="screenshots">
+    <div class="wrap">
+      <div class="sec-head reveal">
+        <div class="kicker">Screenshots</div>
+        <h2>Designed to feel at home on Windows</h2>
+        <p>Clean dark surfaces, a focused task timeline and one floating confirmation card — no clutter while the agent works.</p>
+      </div>
+      <div class="shots-lead reveal">
+        <div class="shot-card shot-big">
+          <img src="assets/home.png" alt="Freefall for Windows main window with a completed task">
+        </div>
+        <div class="shot-copy">
+          <h3>One window, everything in reach</h3>
+          <p>The main popover puts the command box, mode selector, target-app picker, Live toggle and Stop button at the top. Task steps, command results and <code>say</code> replies appear below as they happen.</p>
+          <ul class="ticks">
+            <li>Mode switcher with plain-language descriptions</li>
+            <li>Hosted-service disclosure and <code>brain verified</code> badge</li>
+            <li>Per-step results with errors, notes and spoken answer bubbles</li>
+          </ul>
+        </div>
+      </div>
+      <div class="shots-grid">
+        <figure class="shot-mini reveal" style="margin:0">
+          <img src="assets/onboarding.png" alt="Freefall onboarding screen">
+          <figcaption>Three-step onboarding — pick a model, enter a key, read the disclosure.</figcaption>
+        </figure>
+        <figure class="shot-mini reveal" style="margin:0">
+          <img src="assets/settings.png" alt="Freefall settings panel">
+          <figcaption>Settings — providers, Credential Manager keys, voice, shortcut and behavior.</figcaption>
+        </figure>
+        <figure class="shot-mini confirm reveal" style="margin:0">
+          <img src="assets/confirm.png" alt="Freefall confirmation card" style="max-height: 230px; object-fit: contain; object-position: center; padding: 18px 12px;">
+          <figcaption>Floating confirmation card with countdown — approve, cancel, or let it time out.</figcaption>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <section class="block" id="how">
+    <div class="wrap">
+      <div class="sec-head reveal">
+        <div class="kicker">How it works</div>
+        <h2>Desktop shell in Rust, brain stays Python</h2>
+        <p>One native executable owns the windows, tray, hooks, audio and overlay. It reuses the upstream Rust client core and real Windows backends and talks to the bundled Python brain over loopback WebSocket media frames.</p>
+      </div>
+      <div class="arch reveal">
+        <div class="arch-box">
+          <h3>freefall.exe</h3>
+          <p class="sub">Native Rust desktop shell · WebView2 + Win32</p>
+          <div class="arch-app-grid">
+            <div class="node"><b>WebView2 UI</b>Onboarding, settings, task steps, history</div>
+            <div class="node"><b>Tray &amp; single instance</b>Shell_NotifyIcon menu, mutex, launch at login</div>
+            <div class="node"><b>PTT hook + WASAPI</b>Global Ctrl+Alt+Space, 24 kHz PCM16 chunks</div>
+            <div class="node"><b>SAPI TTS</b>Spoken <code>say</code> replies, instant stop</div>
+            <div class="node"><b>Overlay window</b>Transparent, click-through, capture-excluded</div>
+            <div class="node"><b>Confirmation card</b>Always-on-top countdown, never self-approves</div>
+            <div class="node wide accent"><b>Session worker</b>freefall-client-core Client + real Windows backends: capture, UI Automation, SendInput, low-level hooks, mode &amp; safety gates, privacy guard</div>
+          </div>
+        </div>
+        <div class="arch-link" aria-hidden="true">
+          <div class="line"></div>
+          <span>loopback WebSocket + media frames</span>
+          <div class="line"></div>
+        </div>
+        <div class="arch-box">
+          <h3>Python brain</h3>
+          <p class="sub">Started by the app with a fresh owner token</p>
+          <div class="brain-list">
+            <div class="node"><b>Planner</b>Writes one command per line as it streams</div>
+            <div class="node"><b>Safety gate</b>Local rules first; confirms risky actions</div>
+            <div class="node"><b>Speech-to-text</b>Hosted or local, push-to-talk and Live</div>
+            <div class="node"><b>Live voice</b>Real-time voice + screen interaction</div>
+          </div>
+          <div class="providers"><b>Works with any model:</b> OpenAI · Anthropic · Gemini · OpenRouter · DeepSeek · local Ollama / LM Studio · offline Demo</div>
+        </div>
+      </div>
+      <p class="arch-note reveal">Model providers never see a key from disk: keys come from Windows Credential Manager and are injected only into the brain child process environment. The brain exits when the app exits.</p>
+    </div>
+  </section>
+
+  <section class="block" id="start">
+    <div class="wrap">
+      <div class="sec-head reveal">
+        <div class="kicker">Quick start</div>
+        <h2>Build it in one command</h2>
+        <p>Prerequisites: Windows 10/11 x64, WebView2 Runtime (part of Windows 11 and Edge), a Rust toolchain, and a Python 3.11+ brain — the repository <code>.venv</code> works.</p>
+      </div>
+      <div class="start-grid">
+        <div class="start-card reveal">
+          <h3>Portable folder</h3>
+          <p>Recommended for local use. Produces <code>Freefall-win-x64\</code> with the app, CLI, WebView2 loader and icon.</p>
+          <pre id="cmd-portable">powershell -ExecutionPolicy Bypass -File clients\windows-app\packaging\build-portable.ps1</pre>
+          <div class="copy-row">
+            <span class="pill"><span class="dot"></span> No installer needed</span>
+            <button class="copy-btn" data-copy="cmd-portable">Copy</button>
+          </div>
+        </div>
+        <div class="start-card reveal">
+          <h3>MSI installer</h3>
+          <p>Bundles the app, CLI and brain (signed embeddable Python + locked deps). Needs PowerShell 7, .NET SDK / WiX and Python 3.13 host.</p>
+          <pre id="cmd-msi">pwsh clients/windows/packaging/build-msi.ps1 -HostPython python</pre>
+          <div class="copy-row">
+            <span class="pill"><span class="dot"></span> Start menu: Freefall</span>
+            <button class="copy-btn" data-copy="cmd-msi">Copy</button>
+          </div>
+        </div>
+        <div class="start-card reveal">
+          <h3>Run from source</h3>
+          <p>Prepare the locked Python brain, then launch the desktop app directly with Cargo.</p>
+          <pre id="cmd-source">uv venv --python 3.12 .venv
+uv pip install --python .venv\Scripts\python.exe -e ".[dev]"
+cargo run --manifest-path clients\Cargo.toml -p freefall-app</pre>
+          <div class="copy-row">
+            <span class="pill green"><span class="dot"></span> Debug build logs to console</span>
+            <button class="copy-btn" data-copy="cmd-source">Copy</button>
+          </div>
+        </div>
+      </div>
+      <p class="start-note reveal">First launch opens onboarding. No API key? Pick <strong>Demo</strong> — a scripted offline model — to try the complete flow. See the <a href="https://github.com/jihanuo/freefall-windows/blob/main/clients/windows-app/README.md" style="color:var(--accent-2)">crate README</a> for architecture, environment variables and packaging details.</p>
+    </div>
+  </section>
+
+  <section class="block" id="safety">
+    <div class="wrap">
+      <div class="sec-head reveal">
+        <div class="kicker">Safety &amp; privacy</div>
+        <h2>An agent that acts for you, and stays out of your way</h2>
+        <p>Every guarantee below is enforced in code on your computer.</p>
+      </div>
+      <div class="safety-grid">
+        <div class="safety-item reveal"><div class="shield"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z"/></svg></div><div><b>Dry-run by default</b><span>New sessions plan every step and post nothing until you pick another mode.</span></div></div>
+        <div class="safety-item reveal"><div class="shield"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z"/></svg></div><div><b>Confirmations never self-approve</b><span>Only an explicit click answers a confirmation; timeouts and stops deny.</span></div></div>
+        <div class="safety-item reveal"><div class="shield"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z"/></svg></div><div><b>Explicit Drive consent</b><span>Real mouse and keyboard control is off until you agree in the dialog.</span></div></div>
+        <div class="safety-item reveal"><div class="shield"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z"/></svg></div><div><b>Private mode fails closed</b><span>Binds one process (pid + start time); anything else means no frame.</span></div></div>
+        <div class="safety-item reveal"><div class="shield"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z"/></svg></div><div><b>Passwords stay out</b><span>Password and secure field values are never read into element tables or sent.</span></div></div>
+        <div class="safety-item reveal"><div class="shield"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z"/></svg></div><div><b>Owner proof</b><span>The app starts its brain with a one-time owner token and verifies an HMAC handshake.</span></div></div>
+        <div class="safety-item reveal"><div class="shield"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z"/></svg></div><div><b>Keys only in the child process</b><span>Stored in Windows Credential Manager and passed as environment variables to the brain only.</span></div></div>
+        <div class="safety-item reveal"><div class="shield"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z"/></svg></div><div><b>Esc twice stops everything</b><span>Releases held keys and buttons, stops Live and TTS, clears confirmations. No telemetry.</span></div></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="block" id="status">
+    <div class="wrap">
+      <div class="sec-head reveal">
+        <div class="kicker">Status</div>
+        <h2>Open source, open development</h2>
+        <p>This fork lives in public on GitHub, with an upstream pull request open for review.</p>
+      </div>
+      <div class="status-grid">
+        <div class="status-card reveal">
+          <span class="tag open">Open PR</span>
+          <h3>Upstream PR #2129</h3>
+          <p>Adds the Windows desktop UI to <a href="https://github.com/walidboulanouar/freefall/pull/2129" target="_blank" rel="noopener">walidboulanouar/freefall</a>. Single clean commit, root README untouched.</p>
+        </div>
+        <div class="status-card reveal">
+          <span class="tag warn">Preview</span>
+          <h3>Not code-signed yet</h3>
+          <p>SmartScreen may warn on first run. The MSI scripts are updated and tested; signing is on the roadmap.</p>
+        </div>
+        <div class="status-card reveal">
+          <span class="tag plan">Next</span>
+          <h3>Overlay &amp; drawing</h3>
+          <p>Covers the primary monitor today; the richer <code>x-draw</code> grammar (box, step, label, card, pen marker, erase) is planned.</p>
+        </div>
+        <div class="status-card reveal">
+          <span class="tag plan">Roadmap</span>
+          <h3>Multi-monitor &amp; signing</h3>
+          <p>Per-monitor overlays, Authenticode signing and release artifacts are the next milestones.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="site">
+  <div class="wrap">
+    <div class="foot-grid">
+      <div class="foot-brand">
+        <a class="brand" href="#top"><img src="assets/logo.png" alt=""> Freefall <small>for Windows</small></a>
+        <p>A native Windows desktop voice-and-screen agent, built as an open-source fork of walidboulanouar/freefall (MIT).</p>
+      </div>
+      <div class="foot-links">
+        <div class="foot-col">
+          <h4>Project</h4>
+          <a href="https://github.com/jihanuo/freefall-windows" target="_blank" rel="noopener">GitHub repository</a>
+          <a href="https://github.com/walidboulanouar/freefall/pull/2129" target="_blank" rel="noopener">Upstream PR #2129</a>
+          <a href="https://github.com/jihanuo/freefall-windows/releases" target="_blank" rel="noopener">Releases</a>
+          <a href="https://github.com/jihanuo/freefall-windows/issues" target="_blank" rel="noopener">Issues</a>
+        </div>
+        <div class="foot-col">
+          <h4>Docs</h4>
+          <a href="https://github.com/jihanuo/freefall-windows/blob/main/README.md">README (English)</a>
+          <a href="https://github.com/jihanuo/freefall-windows/blob/main/README.zh-CN.md">README (中文)</a>
+          <a href="https://github.com/jihanuo/freefall-windows/blob/main/clients/windows-app/README.md">Windows app README</a>
+          <a href="https://github.com/jihanuo/freefall-windows/blob/main/LICENSE">MIT License</a>
+        </div>
+        <div class="foot-col">
+          <h4>Upstream</h4>
+          <a href="https://github.com/walidboulanouar/freefall" target="_blank" rel="noopener">walidboulanouar/freefall</a>
+          <a href="https://github.com/walidboulanouar/freefall/blob/main/README.md" target="_blank" rel="noopener">Upstream README</a>
+          <a href="https://github.com/walidboulanouar/freefall/blob/main/LICENSE" target="_blank" rel="noopener">Upstream license</a>
+        </div>
+      </div>
+    </div>
+    <div class="foot-bottom">
+      <span>Freefall for Windows · MIT License · Not affiliated with OpenAI</span>
+      <span><a href="zh/index.html">简体中文</a> · <a href="#top">Back to top ↑</a></span>
+    </div>
+  </div>
+</footer>
+
+<script src="app.js"></script>
+</body>
+</html>
