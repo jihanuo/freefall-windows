@@ -21,7 +21,7 @@ import sys
 import time
 from dataclasses import dataclass, field
 from io import BytesIO
-from typing import Any
+from typing import Any, Protocol, runtime_checkable
 
 from PIL import Image, ImageChops
 
@@ -250,6 +250,45 @@ def act_failed(status: str) -> bool:
     return outcome.startswith(_ACT_FAIL)
 
 
+@runtime_checkable
+class Delegate(Protocol):
+    """Where `task delegate` hands a job: the four things the tool needs and
+    nothing else. A product can inject its own (for example a session
+    backend that runs the job elsewhere); without one the native planner
+    behind this session is used, and nothing else changes."""
+
+    async def submit(self, text: str) -> dict: ...
+
+    async def status(self) -> list[dict]: ...
+
+    async def cancel(self) -> None: ...
+
+    async def wait(self, task_id) -> dict: ...
+
+
+class NativeDelegate:
+    """The planner behind this session: Session.start/stop and its task list."""
+
+    def __init__(self, session):
+        self.s = session
+
+    async def submit(self, text: str) -> dict:
+        # The live model wrote this text: never a user task for memory.
+        return await self.s.start(text, user=False)
+
+    async def status(self) -> list[dict]:
+        return [self.s.describe(t) for t in self.s.tasks.recent(8)]
+
+    async def cancel(self) -> None:
+        await self.s.stop()
+
+    async def wait(self, task_id) -> dict:
+        job = self.s.job
+        if job is not None:
+            await asyncio.gather(job, return_exceptions=True)
+        return self.s.describe(self.s.tasks.get(task_id))
+
+
 class LiveAgent:
     def __init__(
         self,
@@ -264,9 +303,13 @@ class LiveAgent:
         busy_hold_s: float = 4.0,
         burst_s: float = 2.0,
         speak: bool = False,
+        delegate: Delegate | None = None,
     ):
         self.s = session
         self.backend = backend
+        # None keeps the native planner; an injected one takes only the
+        # delegate/status/stop paths below.
+        self.delegate: Delegate = delegate or NativeDelegate(session)
         self.resolver = resolver
         self.decider = decider
         self.crop_below = crop_below
@@ -763,13 +806,12 @@ class LiveAgent:
         return {"ok": True}
 
     async def tool_task(self, op: str = "status", text: str = "") -> dict:
-        s = self.s
+        d = self.delegate
         if op == "delegate":
             if not text.strip():
                 return {"ok": False, "error": "delegate needs text"}
             try:
-                # The live model wrote this text: never a user task for memory.
-                t = await s.start(text, user=False)
+                t = await d.submit(text)
             except ValueError as exc:
                 return {"ok": False, "error": str(exc)}
             watcher = asyncio.create_task(self._watch_delegate(t["task_id"]))
@@ -782,19 +824,16 @@ class LiveAgent:
                 "note": "the planner is working; you will get a note when it ends",
             }
         if op == "add":
-            t = s.tasks.add(text)
-            await s.publish_tasks()
+            t = self.s.tasks.add(text)
+            await self.s.publish_tasks()
             return {"ok": True, "task_id": t.id}
         if op == "stop":
-            await s.stop()
+            await d.cancel()
             return {"ok": True}
-        return {"ok": True, "tasks": [s.describe(t) for t in s.tasks.recent(8)]}
+        return {"ok": True, "tasks": await d.status()}
 
-    async def _watch_delegate(self, task_id: int) -> None:
-        job = self.s.job
-        if job is not None:
-            await asyncio.gather(job, return_exceptions=True)
-        d = self.s.describe(self.s.tasks.get(task_id))
+    async def _watch_delegate(self, task_id) -> None:
+        d = await self.delegate.wait(task_id)
         note = (d.get("notes") or [""])[-1]
         await self.backend.send_text(f"[Freefall note] Delegated task #{task_id} ended ({d['state']}): {note}"[:500])
 
