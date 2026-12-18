@@ -3,7 +3,8 @@
 POSIX uses a unix socket in ~/.freefall (0700). Windows has no asyncio unix
 server, so there the control channel is a loopback TCP port; its port and a
 random per-run token go to ~/.freefall/control-<port>.json, protected by the
-user profile's ACLs, and every request must carry that token.
+user profile's ACLs, and every request must carry that token. An answer that
+carries a value also names the app session that gave it (`session`).
 """
 
 import asyncio
@@ -200,7 +201,10 @@ class Hub:
                 elif len(self.sessions) > 1:
                     raise ValueError("connect only one app for MCP control")
                 else:
-                    result = {"value": await next(iter(self.sessions)).call(**req)}
+                    session = next(iter(self.sessions))
+                    # The answer names the app session that gave it, so a strict
+                    # MCP client (mcp.Bridge) can check it is the one it expects.
+                    result = {"value": await session.call(**req), "session": session.id}
             except ValueError as exc:
                 result = {"error": str(exc)}
             except Exception:
