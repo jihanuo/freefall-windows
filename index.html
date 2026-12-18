@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Freefall for Windows — Talk, it clicks.</title>
-<meta name="description" content="Freefall for Windows is a native desktop voice-and-screen agent in the spirit of OpenAI Skydive: tray app, WebView2 UI, push-to-talk voice, confirmation cards, and an on-screen drawing overlay. Open source, MIT, any model.">
+<meta name="description" content="Freefall for Windows is a native desktop voice-and-screen agent in the spirit of OpenAI Skydive: a fresh light teal/sky-blue assistant dashboard (not a chat), tray app, push-to-talk voice, confirmation cards, and an on-screen drawing overlay. Open source, MIT, any model.">
 <meta property="og:title" content="Freefall for Windows — Talk, it clicks.">
-<meta property="og:description" content="An open-source Windows desktop voice-and-screen agent with any model. Tray app, push-to-talk, Live voice, confirmation cards, overlay drawing.">
+<meta property="og:description" content="An open-source Windows desktop voice-and-screen agent with any model. Fresh assistant dashboard, push-to-talk, Live voice, confirmation cards, overlay drawing.">
 <meta property="og:image" content="assets/home.png">
 <meta property="og:type" content="website">
 <link rel="icon" href="assets/favicon.ico">
@@ -51,12 +51,13 @@
           <span class="pill"><span class="dot"></span> Open source · MIT</span>
           <span class="pill">Fork of walidboulanouar/freefall</span>
           <span class="pill green"><span class="dot"></span> Windows desktop UI</span>
+          <span class="pill green"><span class="dot"></span> New: fresh assistant UI</span>
         </div>
         <h1>Talk, it clicks.<br><span class="grad">Now on Windows.</span></h1>
         <p class="lede">
           Freefall for Windows is a <strong>native desktop voice-and-screen agent</strong> in the spirit of OpenAI Skydive.
           It sees your screen, understands what you ask, and acts inside your apps — with any model,
-          including local ones.
+          including local ones. Its new interface is a <strong>fresh teal-to-sky-blue assistant dashboard</strong> with light and dark themes — an agent workspace, not another chat app.
         </p>
         <div class="cta">
           <a class="btn primary" href="https://github.com/jihanuo/freefall-windows" target="_blank" rel="noopener">View on GitHub</a>
@@ -67,6 +68,7 @@
           <span>Windows 10 / 11 x64</span>
           <span>Rust + WebView2</span>
           <span>Any model or local Ollama</span>
+          <span>Light + dark themes</span>
           <span>No telemetry</span>
         </div>
       </div>
@@ -105,7 +107,7 @@
               <tr><th>Capability</th><th>Upstream Windows preview</th><th>Windows UI version</th></tr>
             </thead>
             <tbody>
-              <tr><td>Interface</td><td><span class="cross">✕</span>Terminal CLI only</td><td><span class="tick">✓</span><strong>Native tray + WebView2 popover</strong>: onboarding, settings, task steps, history</td></tr>
+              <tr><td>Interface</td><td><span class="cross">✕</span>Terminal CLI only</td><td><span class="tick">✓</span><strong>Native tray + WebView2 desktop app</strong>: slim icon rail, fresh assistant dashboard (no chat), History and Settings views, three-step onboarding, light/dark themes</td></tr>
               <tr><td>Models &amp; keys</td><td><span class="cross">✕</span>Environment variables only</td><td><span class="tick">✓</span>Graphical provider/model picker; keys stored in <strong>Windows Credential Manager</strong>, never on disk</td></tr>
               <tr><td>Voice input</td><td><span class="cross">✕</span>No client audio</td><td><span class="tick">✓</span>Global push-to-talk (<strong>Ctrl+Alt+Space</strong>) + WASAPI capture streamed as 24 kHz PCM16</td></tr>
               <tr><td>Voice output</td><td><span class="cross">✕</span>None</td><td><span class="tick">✓</span>Live voice playback (<code>voice_out</code>) and SAPI spoken <code>say</code> replies</td></tr>
@@ -133,8 +135,8 @@
       <div class="features">
         <div class="feature reveal">
           <div class="ficon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="14" rx="2.5"/><path d="M8 21h8M12 18v3"/></svg></div>
-          <h3>WebView2 popover UI</h3>
-          <p>Dark, frameless 420×700 popover with onboarding, settings, mode picker, task timeline and history. Plain HTML/CSS/JS — no bundler, fully offline.</p>
+          <h3>Fresh agent-assistant UI</h3>
+          <p>A light-first teal/sky-blue desktop layout with an optional dark theme: slim icon rail (Assistant / History / Settings), command bar with push-to-talk, current-task progress card, answer card and activity feed — an assistant workspace, not a chat. Plain HTML/CSS/JS, no bundler, fully offline.</p>
         </div>
         <div class="feature reveal">
           <div class="ficon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8"/></svg></div>
@@ -159,7 +161,7 @@
         <div class="feature reveal">
           <div class="ficon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 9h4M7 13h7"/></svg></div>
           <h3>Onboarding &amp; settings</h3>
-          <p>Three-step first run, provider and model picker, speech-to-text options, hotkey, launch at login, always-on-top and Drive consent — all in the app.</p>
+          <p>Split-layout three-step onboarding, provider and model picker, and an in-app Settings page with Model &amp; keys / Voice / Behavior tabs: speech-to-text, hotkey, launch at login, always-on-top, Drive consent and replies.</p>
         </div>
         <div class="feature reveal">
           <div class="ficon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v3a2 2 0 0 0 0 4v3a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-3a2 2 0 0 0 0-4V7z"/><path d="M9 9h6M9 13h4"/></svg></div>
@@ -179,35 +181,40 @@
     <div class="wrap">
       <div class="sec-head reveal">
         <div class="kicker">Screenshots</div>
-        <h2>Designed to feel at home on Windows</h2>
-        <p>Clean dark surfaces, a focused task timeline and one floating confirmation card — no clutter while the agent works.</p>
+        <h2>A fresh look: light, clear, focused</h2>
+        <p>A mint-to-sky-blue assistant workspace with a light default and a dark theme, in-app History and Settings, and one floating confirmation card — no chat clutter while the agent works.</p>
       </div>
       <div class="shots-lead reveal">
         <div class="shot-card shot-big">
           <img src="assets/home.png" alt="Freefall for Windows main window with a completed task">
         </div>
         <div class="shot-copy">
-          <h3>One window, everything in reach</h3>
-          <p>The main popover puts the command box, mode selector, target-app picker, Live toggle and Stop button at the top. Task steps, command results and <code>say</code> replies appear below as they happen.</p>
+          <h3>One assistant dashboard, everything in reach</h3>
+          <p>The hero card puts the command bar, hold-to-talk mic, mode selector, target-app picker, Live toggle and Stop button in one place. Below it are the current-task timeline, a prominent <strong>Freefall says</strong> answer card, Live transcripts and a compact activity feed.</p>
           <ul class="ticks">
-            <li>Mode switcher with plain-language descriptions</li>
-            <li>Hosted-service disclosure and <code>brain verified</code> badge</li>
-            <li>Per-step results with errors, notes and spoken answer bubbles</li>
+            <li>Slim icon rail: Assistant, History, Settings and a light/dark theme toggle</li>
+            <li>Step timeline with ✓ / ✕ / pending marks, notes and errors</li>
+            <li>Hosted-service disclosure and <code>brain verified</code> badge in the footer</li>
+            <li>History and Settings are in-app views, and the UI is not a chat window</li>
           </ul>
         </div>
       </div>
       <div class="shots-grid">
         <figure class="shot-mini reveal" style="margin:0">
           <img src="assets/onboarding.png" alt="Freefall onboarding screen">
-          <figcaption>Three-step onboarding — pick a model, enter a key, read the disclosure.</figcaption>
+          <figcaption>Split-layout three-step onboarding — pick a model, enter a key, read the disclosure.</figcaption>
         </figure>
         <figure class="shot-mini reveal" style="margin:0">
-          <img src="assets/settings.png" alt="Freefall settings panel">
-          <figcaption>Settings — providers, Credential Manager keys, voice, shortcut and behavior.</figcaption>
+          <img src="assets/history.png" alt="Freefall history view">
+          <figcaption>History — past tasks as collapsible cards with state badges and notes.</figcaption>
+        </figure>
+        <figure class="shot-mini reveal" style="margin:0">
+          <img src="assets/settings.png" alt="Freefall settings page">
+          <figcaption>In-app Settings page — Model &amp; keys, Voice and Behavior tabs.</figcaption>
         </figure>
         <figure class="shot-mini confirm reveal" style="margin:0">
-          <img src="assets/confirm.png" alt="Freefall confirmation card" style="max-height: 230px; object-fit: contain; object-position: center; padding: 18px 12px;">
-          <figcaption>Floating confirmation card with countdown — approve, cancel, or let it time out.</figcaption>
+          <img src="assets/confirm.png" alt="Freefall confirmation card" style="background:#fff; padding: 10px 12px;">
+          <figcaption>Restyled floating confirmation card with countdown — approve, cancel, or let it time out.</figcaption>
         </figure>
       </div>
     </div>
@@ -225,7 +232,7 @@
           <h3>freefall.exe</h3>
           <p class="sub">Native Rust desktop shell · WebView2 + Win32</p>
           <div class="arch-app-grid">
-            <div class="node"><b>WebView2 UI</b>Onboarding, settings, task steps, history</div>
+            <div class="node"><b>WebView2 UI</b>Assistant dashboard, History, Settings, onboarding, light/dark themes</div>
             <div class="node"><b>Tray &amp; single instance</b>Shell_NotifyIcon menu, mutex, launch at login</div>
             <div class="node"><b>PTT hook + WASAPI</b>Global Ctrl+Alt+Space, 24 kHz PCM16 chunks</div>
             <div class="node"><b>SAPI TTS</b>Spoken <code>say</code> replies, instant stop</div>
