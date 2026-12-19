@@ -18,11 +18,14 @@ from __future__ import annotations
 import asyncio
 import time
 import unicodedata
+import logging
 from collections.abc import Iterator
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Protocol
 
 from .commands import element_name, element_role, quote
+
+_log = logging.getLogger(__name__)
 
 MAX_ELEMENTS = 150  # what the prompt may carry; the client sends at most this many
 MAX_WIRE_ELEMENTS = 300  # a table longer than this is refused outright
@@ -187,21 +190,44 @@ def parse_table(data: dict) -> ElementTable:
     return ElementTable(table, seq, w, h, out, truncated=data.get("truncated") is True or capped)
 
 
+class TableSubscriber(Protocol):
+    """An optional sink for accepted element tables (R1 injection point).
+
+    The store announces every validated table: a new one (`put`), and an
+    `unchanged` update that only advances its frame. A subscriber that raises
+    is logged and dropped for that call: the capture path must never fail
+    because a listener did.
+    """
+
+    def on_table(self, table: "ElementTable") -> None: ...
+
+
 class ElementStore:
     """The newest table from the client, and a way to wait for one that
     matches a frame (the client reads AX right after it sends the frame)."""
 
-    def __init__(self) -> None:
+    def __init__(self, subscriber: TableSubscriber | None = None) -> None:
         self.latest: ElementTable | None = None
         self._changed = asyncio.Event()  # frame updates, including unchanged tables
         self._replaced = asyncio.Event()  # Live lookups wait for new contents only
         self.received = 0
+        self.subscriber = subscriber
+
+    def _announce(self) -> None:
+        sub = self.subscriber
+        if sub is None or self.latest is None:
+            return
+        try:
+            sub.on_table(self.latest)
+        except Exception:
+            _log.exception("element table subscriber failed")
 
     def put(self, table: ElementTable) -> None:
         self.latest = table
         self.received += 1
         self._changed.set()
         self._replaced.set()
+        self._announce()
 
     def receive(self, data: dict) -> None:
         """An `ax.elements` payload: a full table, or `unchanged: true` saying
@@ -217,6 +243,7 @@ class ElementStore:
                 t.frame_seq = max(t.frame_seq, seq)
                 self.received += 1
                 self._changed.set()
+                self._announce()
             return
         self.put(parse_table(data))
 

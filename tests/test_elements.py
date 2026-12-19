@@ -505,3 +505,37 @@ def test_duplicate_numbers_reject_even_when_the_first_is_offscreen():
     with pytest.raises(ValueError):
         table(onscreen, offscreen_first)
     assert sorted(table(onscreen).elements) == [1]
+
+
+class _RecordingSubscriber:
+    def __init__(self):
+        self.tables = []
+
+    def on_table(self, table):
+        self.tables.append(table)
+
+
+def test_table_subscriber_sees_new_and_unchanged_tables():
+    rec = _RecordingSubscriber()
+    store = ElementStore(subscriber=rec)
+    store.receive(payload(FIELD, SEARCH, seq=17))
+    assert len(rec.tables) == 1 and rec.tables[0].table == "t1"
+    store.receive(dict(unchanged=True, table="t1", frame_seq=18, frame=[W, H]))
+    assert len(rec.tables) == 2
+    assert rec.tables[-1] is store.latest and rec.tables[-1].frame_seq == 18
+
+
+def test_table_subscriber_may_not_break_the_capture_path():
+    class Bad:
+        def on_table(self, table):
+            raise RuntimeError("listener bug")
+
+    store = ElementStore(subscriber=Bad())
+    store.receive(payload(FIELD))  # a raising subscriber is logged, not fatal
+    assert store.latest is not None and store.received == 1
+
+
+def test_no_subscriber_keeps_the_plain_behavior():
+    store = ElementStore()
+    store.receive(payload(FIELD))
+    assert store.subscriber is None and store.received == 1
