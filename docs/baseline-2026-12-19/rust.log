@@ -1,0 +1,312 @@
+   Compiling freefall-windows v0.3.0 (C:\Users\Administrator\Desktop\skydive\freefall-windows\clients\windows)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.39s
+     Running unittests src\main.rs (C:\Users\Administrator\Desktop\skydive\freefall-windows\clients\target\debug\deps\freefall-7e37c4afd0b9e164.exe)
+
+running 7 tests
+test audio::tests::resampler_doubles_and_halves_without_jumps ... ok
+test hotkey::tests::modifier_state_and_chord_matching ... ok
+test hotkey::tests::parses_the_default_and_others ... ok
+test settings::tests::default_provider_is_scripted_demo ... ok
+test settings::tests::provider_spec_and_brain_args ... ok
+test brain::tests::the_command_names_the_model_voice_and_owner_token ... ok
+test hotkey::tests::hook_reports_ptt_down_and_up_for_injected_keys ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+
+     Running unittests src\lib.rs (C:\Users\Administrator\Desktop\skydive\freefall-windows\clients\target\debug\deps\freefall_client_core-849dec1603501c23.exe)
+
+running 61 tests
+test disclosure::tests::a_key_in_the_shell_shows_up_as_a_named_company ... ok
+test disclosure::tests::a_brain_on_another_machine_is_a_recipient ... ok
+test disclosure::tests::an_older_brain_that_does_not_say_is_named_as_unknown ... ok
+test disclosure::tests::self_hosted_servers_are_named_only_off_this_computer ... ok
+test disclosure::tests::offline_jobs_and_local_voice_are_not_named ... ok
+test disclosure::tests::recipients_are_the_companies_the_line_names ... ok
+test lines::tests::parses_open ... ok
+test disclosure::tests::specs_name_their_company_like_the_app ... ok
+test lines::tests::parses_the_demo_script_and_elements ... ok
+test lines::tests::reads_lines_as_models_write_them ... ok
+test media::tests::round_trip_matches_python_struct_layout ... ok
+test consent::tests::no_answer_or_a_no_sends_nothing_and_remembers_nothing ... ok
+test owner::tests::another_program_on_the_port_moves_our_brain_to_the_next_free_one ... ok
+test lines::tests::rejects_malformed_lines ... ok
+test owner::tests::random_hex_is_fresh_and_long_enough_for_the_brain ... ok
+test owner::tests::proofs_are_the_brains_proofs ... ok
+test owner::tests::sha256_and_hmac_match_the_standard_vectors ... ok
+test plan::tests::held_tracks_holds_and_releases_in_reverse ... ok
+test plan::tests::maps_frame_pixels_into_the_region ... ok
+test plan::tests::a_stop_lets_go_where_the_button_went_down ... ok
+test plan::tests::scroll_pixels_become_signed_lines_like_the_other_planners ... ok
+test plan::tests::plans_clicks_combos_and_text ... ok
+test consent::tests::everything_local_still_needs_the_first_yes ... ok
+test privacy::tests::dialog_text_is_capped_and_an_empty_inner_dialog_keeps_the_outer_one ... ok
+test consent::tests::yes_on_the_command_line_accepts_without_asking_and_is_kept ... ok
+test privacy::tests::frame_guard_latches_on_a_foreign_frame_or_pid_reuse ... ok
+test privacy::tests::full_screen_is_the_default_scope_and_captures_the_display ... ok
+test privacy::tests::elements_in_a_dialog_carry_its_title_and_text ... ok
+test consent::tests::the_sharing_line_comes_after_the_yes_only ... ok
+test privacy::tests::other_apps_names_never_reach_the_wire ... ok
+test privacy::tests::element_table_holds_only_the_target_and_skips_secure_fields ... ok
+test privacy::tests::private_display_follows_the_top_window_of_the_bound_instance ... ok
+test privacy::tests::private_mode_crops_to_the_target_and_fails_closed ... ok
+test consent::tests::a_corrupt_consent_file_asks_again_and_is_replaced ... ok
+test runner::tests::a_brain_that_serves_another_freefall_is_named_plainly ... ok
+test runner::tests::dry_run_is_the_default_and_drive_is_refused ... ok
+test runner::tests::log_lines_prefix_each_line_and_count_repeats ... ok
+test runner::tests::yes_is_a_flag ... ok
+test safety::tests::agent_input_is_ignored_and_user_input_interrupts ... ok
+test runner::tests::a_refused_request_ends_at_once_with_the_brains_words ... ok
+test consent::tests::enter_accepts_once_per_recipient_set_and_a_new_company_asks_again ... ok
+test safety::tests::escape_twice_within_a_second_kills ... ok
+test safety::tests::modes_gate_commands ... ok
+test session::tests::a_refusal_hint_needs_one_unambiguous_input_family ... ok
+test runner::tests::refresh_only_while_the_task_is_pending ... ok
+test runner::tests::nothing_the_brain_sends_before_its_proof_is_acted_on ... ok
+test transport::tests::a_huge_timeout_does_not_overflow ... ok
+test transport::tests::only_loopback_brains ... ok
+test transport::tests::the_reader_queue_is_bounded ... ok
+test transport::tests::a_clean_end_of_stream_reads_as_zero_bytes ... ok
+test transport::tests::a_reader_that_stops_without_a_word_is_an_error_not_a_clean_end ... ok
+test runner::tests::a_session_with_an_owner_token_needs_the_brains_matching_proof ... ok
+test transport::tests::a_reader_error_is_never_mistaken_for_a_timeout ... ok
+test transport::tests::ws_brain_that_goes_away_reads_as_closed_or_error ... ok
+test runner::tests::a_bare_launch_connects_and_sends_no_frame ... ok
+test runner::tests::a_real_run_names_the_recipients_and_waits_for_a_yes_before_the_first_frame ... ok
+test transport::tests::ws_never_polls_with_a_socket_read_timeout ... ok
+test transport::tests::ws_a_zero_timeout_still_reads_what_the_brain_already_sent ... ok
+test transport::tests::ws_messages_survive_many_short_timeouts ... ok
+test transport::tests::ws_timeout_waits_about_as_long_as_asked ... ok
+test owner::tests::the_probe_tells_a_freefall_brain_from_another_program_and_an_empty_port ... ok
+
+test result: ok. 61 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.02s
+
+     Running tests\brain_e2e.rs (C:\Users\Administrator\Desktop\skydive\freefall-windows\clients\target\debug\deps\brain_e2e-b5f7c18ce092b80a.exe)
+
+running 10 tests
+test a_bare_run_says_it_was_a_connection_check ... ok
+test a_brain_this_launch_did_not_start_is_named_unverified ... ok
+test a_refused_first_capture_leaves_a_line ... ok
+test dry_run_demo_with_the_real_brain_posts_nothing ... ok
+test private_background_demo_with_the_real_brain_stays_on_the_target ... ok
+test runner_distinguishes_a_connection_check_from_an_unfinished_request ... ok
+test the_binaries_runner_finishes_the_demo ... ok
+test runner_takes_the_largest_seconds_without_overflowing ... ok
+test the_runner_stops_on_escape_twice_from_the_monitor ... ok
+test the_brain_this_launch_started_proves_its_owner_token_before_any_frame ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\session_fake.rs (C:\Users\Administrator\Desktop\skydive\freefall-windows\clients\target\debug\deps\session_fake-ac728cd426fd52c3.exe)
+
+running 27 tests
+test client_state_never_names_another_app ... ok
+test an_activity_without_interrupted_keeps_the_queued_voice ... ok
+test confirmations_are_denied_and_queries_never_read_other_apps ... ok
+test each_capture_cycle_reads_the_live_display_layout ... ok
+test interrupted_activity_drops_the_old_reply_and_keeps_the_new_one ... ok
+test background_refuses_focus_stealing_element_lines_and_says_why ... ok
+test commands_inherit_the_batch_frame_unless_they_name_their_own ... ok
+test open_is_planned_in_dry_run_and_never_leaves_the_target ... ok
+test session_create_carries_the_platform ... ok
+test private_background_session_acts_on_the_target_without_the_pointer ... ok
+test frames_say_they_were_captured_after_the_inputs_before_them ... ok
+test windows_private_session_announces_the_selected_display_before_the_first_frame ... ok
+test escape_twice_nacks_and_stops_every_later_command ... ok
+test background_mode_never_takes_over_but_esc_twice_still_stops ... ok
+test escape_twice_releases_what_the_agent_holds ... ok
+test background_off_target_window_refusals_get_distinct_local_hints ... ok
+test guide_mode_refuses_every_acting_command_and_posts_nothing ... ok
+test full_screen_dry_run_plans_and_posts_nothing ... ok
+test escape_twice_mid_batch_stops_before_the_next_command_in_any_mode ... ok
+test a_failed_post_releases_and_so_do_release_all_and_exit ... ok
+test the_runner_loop_sees_takeover_while_the_agent_holds_a_key ... ok
+test takeover_fires_while_a_batch_runs_and_the_rest_never_runs ... ok
+test private_capture_stops_for_good_when_the_pid_is_reused ... ok
+test a_stop_mid_drag_lets_go_where_the_button_went_down ... ok
+test stop_cuts_a_wait_short_and_drops_what_follows ... ok
+test off_target_window_hints_stay_gated_to_exact_windows_background_post_failures ... ok
+test a_wait_holds_back_later_commands_and_the_session_stays_responsive ... ok
+
+test result: ok. 27 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.16s
+
+     Running tests\spec.rs (C:\Users\Administrator\Desktop\skydive\freefall-windows\clients\target\debug\deps\spec-6b85b772b3e19c8e.exe)
+
+running 4 tests
+test dialog_elements_match_the_shared_fixture ... ok
+test same_events_media_header_and_modes ... ok
+test client_payloads_fit_the_spec ... ok
+test every_brain_example_parses ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running unittests src\lib.rs (C:\Users\Administrator\Desktop\skydive\freefall-windows\clients\target\debug\deps\freefall_protocol-7527bd527e1667dc.exe)
+
+running 3 tests
+test tests::modes_use_wire_names ... ok
+test tests::platform_comes_from_the_client_binary ... ok
+test tests::parses_commands_and_rejects_unknown_events ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\spec.rs (C:\Users\Administrator\Desktop\skydive\freefall-windows\clients\target\debug\deps\spec-d89cc68528e6c1e6.exe)
+
+running 5 tests
+test unknown_fields_and_wrong_directions_are_refused ... ok
+test frames_parse_and_encode ... ok
+test every_client_example_decodes_for_each_of_its_events ... ok
+test brain_payloads_round_trip_with_every_field ... ok
+test client_payloads_round_trip_with_every_field ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running unittests src\lib.rs (C:\Users\Administrator\Desktop\skydive\freefall-windows\clients\target\debug\deps\freefall_windows-0d28df59a3628f75.exe)
+
+running 90 tests
+test background::tests::lparams_pack_like_win32 ... ok
+test background::tests::a_click_is_down_and_up_at_the_planned_point ... ok
+test background::tests::modifier_shortcuts_are_refused_in_background ... ok
+test background::tests::unicode_newlines_and_tabs_emit_key_messages ... ok
+test background::tests::text_is_chars_and_named_keys_are_key_messages ... ok
+test background::tests::wheel_deltas_match_drive_mode ... ok
+test events::tests::ten_marks_collapse_into_one_refresh ... ok
+test events::tests::only_the_process_id_is_cached_and_value_is_never_subscribed ... ok
+test events::tests::only_the_targets_own_process_concerns_it ... ok
+test events::tests::the_marker_carries_nothing_but_the_flag ... ok
+test brain::tests::the_command_is_freefall_brain_cmd_on_the_clients_port ... ok
+test frame::tests::bgr24_rows_are_padded_to_four_bytes ... ok
+test frame::tests::capture_in_session_zero_names_the_session_not_the_windows_version ... ok
+test frame::tests::capture_reports_the_real_error_and_what_to_try ... ok
+test frame::tests::composite_holds_only_the_target_windows_on_black ... ok
+test frame::tests::composite_keeps_lower_pixels_outside_the_upper_capture ... ok
+test frame::tests::composite_keeps_the_pixel_mapping_at_fractional_origins ... ok
+test frame::tests::crop_takes_the_region_from_a_display_with_an_origin ... ok
+test frame::tests::downscale_keeps_aspect_and_averages ... ok
+test frame::tests::empty_capture_frames_have_no_pixels ... ok
+test frame::tests::fit_averages_rows_even_when_the_width_cannot_shrink ... ok
+test frame::tests::readback_strips_row_padding ... ok
+test hooks::tests::a_failed_message_loop_stops_instead_of_spinning ... ok
+test hooks::tests::only_the_users_presses_and_scrolls_stop_a_typed_line ... ok
+test hooks::tests::user_clicks_take_over_and_unknown_messages_are_skipped ... ok
+test hooks::tests::user_escape_twice_kills_and_agent_input_is_ignored ... ok
+test keys::tests::a_held_punctuation_key_goes_up_as_it_went_down_only_with_the_same_layout ... ok
+test keys::tests::a_cut_short_batch_releases_everything_held_and_the_half_typed_key ... ok
+test keys::tests::a_stop_mid_line_ends_typing_within_one_pause_and_releases_held_keys ... ok
+test keys::tests::absolute_mapping_hits_the_pixel_and_refuses_outside ... ok
+test keys::tests::a_target_change_mid_line_stops_typing_in_drive ... ok
+test keys::tests::drive_tracks_holds_and_sleeps_between_batches ... ok
+test keys::tests::drive_types_one_character_per_sendinput_call ... ok
+test keys::tests::held_keys_go_up_with_the_layout_they_went_down_with ... ok
+test keys::tests::keys_the_agent_holds_are_left_out_of_the_guard ... ok
+test keys::tests::layout_keys_resolve_without_extra_modifiers ... ok
+test brain::tests::the_bundled_python_is_one_folder_above_bin ... ok
+test keys::tests::modifier_guard_refuses_while_the_user_holds_one ... ok
+test keys::tests::named_letters_function_and_layout_keys ... ok
+test keys::tests::private_mode_drive_stays_on_the_target ... ok
+test keys::tests::records_for_a_click_a_combo_text_and_scroll ... ok
+test keys::tests::typing_is_split_into_one_character_per_event ... ok
+test keys::tests::scroll_commands_scroll_the_pixels_asked_the_way_asked ... ok
+test keys::tests::typing_watch_stops_on_input_modifiers_hooks_lost_and_window_changes ... ok
+test keys::tests::unicode_newlines_and_tabs_emit_virtual_keys ... ok
+test tests::a_refused_brain_says_how_to_start_one ... ok
+test tests::client_name_reports_the_package_release ... ok
+test tests::real_backends_say_where_they_run ... ok
+test brain::tests::a_missing_brain_program_says_so ... ok
+test tests::the_disclosure_names_what_is_shared ... ok
+test uia::tests::a_document_is_not_a_text_field ... ok
+test uia::tests::actions_pick_a_pattern_without_the_pointer ... ok
+test uia::tests::background_refuses_focus_stealing_actions ... ok
+test uia::tests::a_button_in_a_dialog_carries_its_text ... ok
+test uia::tests::default_action_is_the_last_press_fallback_and_never_for_passwords ... ok
+test uia::tests::locate_finds_the_table_element_and_never_a_password_field ... ok
+test uia::tests::maps_controls_and_never_lists_password_fields_or_other_processes ... ok
+test uia::tests::rects_map_into_the_frame ... ok
+test uia::tests::values_are_read_for_plain_fields_only ... ok
+test winlist::layout_tests::moved_monitor_drops_only_its_stream ... ok
+test winlist::layout_tests::replugged_or_reordered_monitors_drop_their_streams ... ok
+test winlist::layout_tests::unchanged_layout_keeps_every_stream ... ok
+test winlist::shell_tests::desktop_taskbar_and_desktop_window_classes_are_the_shell ... ok
+test winlist::shell_tests::file_explorer_reads_its_folder_window_not_the_desktop_icons ... ok
+test winlist::shell_tests::other_apps_and_a_shell_only_target_are_unchanged ... ok
+test winlist::shell_tests::with_a_folder_window_an_unnamed_window_is_left_out_too ... ok
+test winlist::shell_tests::without_a_folder_window_explorer_keeps_every_window ... ok
+test winlist::tests::a_store_app_frame_belongs_to_the_app_not_the_frame_host ... ok
+test winlist::tests::a_console_program_in_windows_terminal_is_never_bound_to_the_terminal ... ok
+test winlist::tests::binding_one_store_app_never_captures_another ... ok
+test winlist::tests::filetime_joins_the_halves ... ok
+test winlist::tests::finds_the_target_by_executable_name ... ok
+test winlist::tests::keys_go_to_the_focus_then_caret_then_active_window ... ok
+test winlist::tests::lists_visible_uncloaked_windows_with_their_instance ... ok
+test winlist::tests::names_the_frame_host_image_in_any_folder_and_case ... ok
+test winlist::tests::private_mode_paints_only_the_target_bottom_first ... ok
+test winlist::tests::store_notepad_is_found_through_the_frame_host_and_shares_only_its_frame ... ok
+test winlist::tests::no_match_lists_the_windows_considered ... ok
+test winlist::tests::the_frame_host_itself_is_never_bound ... ok
+test winlist::tests::windows_terminal_itself_is_refused_in_any_case ... ok
+test win::probe::tests::an_ordinary_window_is_its_own_owner ... ok
+test keys::tests::long_lines_keep_the_measured_typing_pause ... ok
+test win::probe::tests::a_live_process_has_a_stable_start_time_and_an_exited_one_has_none ... ok
+test brain::tests::nothing_starts_outside_an_install_or_when_a_brain_listens ... ok
+test frame::tests::composite_matches_the_per_pixel_mapping_on_random_layouts ... ok
+test frame::tests::fit_keeps_both_edges_within_the_cap_and_the_aspect ... ok
+test brain::tests::a_launcher_token_is_used_only_while_its_brain_listens ... ok
+test frame::tests::clicks_on_a_landscape_frame_map_as_before ... ok
+test frame::tests::clicks_on_a_fitted_portrait_frame_land_on_both_axes ... ok
+test frame::tests::fit_caps_the_height_of_portrait_frames ... ok
+
+test result: ok. 90 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.97s
+
+     Running unittests src\bin\fixture.rs (C:\Users\Administrator\Desktop\skydive\freefall-windows\clients\target\debug\deps\freefall_fixture-89c433d93f704b2c.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\main.rs (C:\Users\Administrator\Desktop\skydive\freefall-windows\clients\target\debug\deps\freefall_windows-4ac0c4a39d17d9bf.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\brain_connection_hint.rs (C:\Users\Administrator\Desktop\skydive\freefall-windows\clients\target\debug\deps\brain_connection_hint-0e5d3d5bda20ad4d.exe)
+
+running 2 tests
+test a_failed_handshake_keeps_its_own_error ... ok
+test a_refused_brain_says_how_to_start_one ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.60s
+
+     Running tests\brain_platform.rs (C:\Users\Administrator\Desktop\skydive\freefall-windows\clients\target\debug\deps\brain_platform-0e999d641bb807cc.exe)
+
+running 1 test
+test the_brain_plans_ctrl_for_the_windows_client ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\e2e_windows.rs (C:\Users\Administrator\Desktop\skydive\freefall-windows\clients\target\debug\deps\e2e_windows-a861baa60198165c.exe)
+
+running 4 tests
+test drive_holds_are_tracked_released_and_kept_on_the_target ... ok
+test full_screen_capture_sends_the_primary_display ... ok
+test private_background_session_types_and_presses_through_ui_automation ... ok
+test the_hooks_see_the_users_escape_twice_and_ignore_the_agents ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests freefall_client_core
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests freefall_protocol
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests freefall_windows
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
