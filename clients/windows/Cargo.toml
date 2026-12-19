@@ -56,3 +56,8 @@ features = [
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_WindowsAndMessaging",
 ]
+# `windows::core::implement` expands to `windows_core::` paths, so the
+# crate the handlers are implemented with is a direct dependency too (it is
+# already in Cargo.lock through `windows`, same version).
+[target.'cfg(windows)'.dependencies.windows-core]
+version = "=0.62.2"
