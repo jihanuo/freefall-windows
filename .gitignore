@@ -5,9 +5,6 @@ __pycache__/
 .env.*
 !.env.example
 *.log
-# F0 baseline traces are the reference record (docs/windows-baseline.md);
-# keep this one directory in git so later changes can diff against them.
-!docs/baseline-2026-12-19/*.log
 runs/
 .scratch/
 .tools/
