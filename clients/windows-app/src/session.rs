@@ -598,24 +598,38 @@ impl Worker {
                     }
                 }
             }
-            // Agent voice chunks from the brain.
-            let chunks = run.client.take_voice_out();
-            if !chunks.is_empty() && !self.player_failed {
-                if self.player.is_none() {
-                    match Player::new() {
-                        Ok(p) => self.player = Some(p),
-                        Err(e) => {
-                            self.player_failed = true;
-                            (self.emit)(SessionEvent::Log(format!("speaker: {e}")));
-                        }
+            // A UIA event of the target arrived: re-read its tree and send the
+            // table now, instead of waiting for the next 450 ms period. The
+            // periodic capture below stays as the fallback; both go through
+            // send_table's de-duplication, so one change is sent once.
+            let mut refresh_failed = None;
+            let refreshed = if (self.active || self.live) && !drop_run {
+                match run.client.refresh_tick() {
+                    Ok(sent) => sent,
+                    Err(e) => {
+                        refresh_failed = Some(e);
+                        false
                     }
                 }
-                if let Some(p) = self.player.as_mut() {
-                    for c in &chunks {
-                        p.push_pcm(c);
-                    }
+            } else {
+                false
+            };
+            if refreshed {
+                self.last_capture_error = None;
+                self.last_frame = Instant::now();
+            }
+            if let Some(e) = refresh_failed {
+                let once = self
+                    .last_capture_error
+                    .is_none_or(|t| t.elapsed() >= Duration::from_secs(5));
+                if once {
+                    self.last_capture_error = Some(Instant::now());
+                    (self.emit)(SessionEvent::Log(format!("refresh: {e}")));
                 }
             }
+            // Agent voice chunks from the brain are queued after the events
+            // below: an interrupted reply stops the speaker first, so nothing
+            // of it reaches the queue (the client already dropped its chunks).
             // Fresh frames while a task runs or Live is on.
             if (self.active || self.live) && self.last_frame.elapsed() >= FRAME_INTERVAL {
                 match run.client.capture_once() {
@@ -651,6 +665,28 @@ impl Worker {
         }
         for ev in events {
             self.on_brain_event(ev);
+        }
+        // Agent voice from the brain, after the events: an interrupted reply
+        // above has already silenced the speaker, and the client dropped the
+        // chunks that were still in flight for it.
+        if let Some(run) = self.run.as_mut() {
+            let chunks = run.client.take_voice_out();
+            if !chunks.is_empty() && !self.player_failed {
+                if self.player.is_none() {
+                    match Player::new() {
+                        Ok(p) => self.player = Some(p),
+                        Err(e) => {
+                            self.player_failed = true;
+                            (self.emit)(SessionEvent::Log(format!("speaker: {e}")));
+                        }
+                    }
+                }
+                if let Some(p) = self.player.as_mut() {
+                    for c in &chunks {
+                        p.push_pcm(c);
+                    }
+                }
+            }
         }
         // Command results after the events: the Commands event above filled
         // `cmd_lines`, so a Result always finds its line and its step.
@@ -770,7 +806,15 @@ impl Worker {
                     is_final: t.is_final.unwrap_or(true),
                 });
             }
-            BrainEvent::LiveActivity(_) => {}
+            BrainEvent::LiveActivity(a) => {
+                // The user talked over the agent: drop what the speaker has
+                // not played yet. The microphone and the session stay on.
+                if a.interrupted == Some(true)
+                    && let Some(p) = &self.player
+                {
+                    p.stop();
+                }
+            }
             BrainEvent::InkDraw(d) => {
                 let mut value = serde_json::to_value(&d).unwrap_or(Value::Null);
                 if let Some(m) = self.run.as_ref().and_then(|r| r.client.latest_mapping()) {

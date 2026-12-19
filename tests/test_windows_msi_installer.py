@@ -10,6 +10,7 @@ check all of that and remove it (check-msi.ps1). These tests read the files;
 the MSI is built and installed on Windows in CI.
 """
 
+import locale
 import os
 import re
 import subprocess
@@ -30,6 +31,24 @@ WORKFLOWS = {
 }
 W = "{http://wixtoolset.org/schemas/v4/wxs}"
 UI = "{http://wixtoolset.org/schemas/v4/wxs/ui}"
+
+
+def console_text(raw: bytes | None) -> str:
+    """Decode cmd.exe output without assuming the test process's encoding.
+
+    The launcher runs in cmd.exe and writes in the console code page (GBK on a
+    zh-CN machine), while pytest may be forced to UTF-8 through PYTHONUTF8 /
+    PYTHONIOENCODING. Try UTF-8 first, then the process's preferred encoding and
+    the common CJK code pages, and never raise on a byte none of them reads.
+    """
+    if raw is None:
+        return ""
+    for enc in ("utf-8", locale.getpreferredencoding(False), "cp936", "gbk", "cp1252"):
+        try:
+            return raw.decode(enc)
+        except UnicodeDecodeError:
+            continue
+    return raw.decode("utf-8", errors="replace")
 
 
 def wxs() -> ET.Element:
@@ -276,16 +295,16 @@ def test_the_launcher_stops_when_the_client_fails_and_never_says_ready(tmp_path)
             ["cmd.exe", "/d", "/c", "call", str(here / "freefall.cmd")],
             stdin=subprocess.DEVNULL,
             capture_output=True,
-            text=True,
             timeout=120,
             env=None if env is None else {**os.environ, **env},
         )
+        out = console_text(done.stdout)
         count = here / "bin/count.txt"
         probes = int(count.read_text().strip()) if count.exists() else 0
         started = here / "started.txt"
         if started.exists():
             assert started.read_text().split() == ["0" * 64, "ws://127.0.0.1:8765/v1/session"]
-        return done.returncode, done.stdout, probes, started.exists()
+        return done.returncode, out, probes, started.exists()
 
     def stopped(result, *named):
         code, out, _, started = result

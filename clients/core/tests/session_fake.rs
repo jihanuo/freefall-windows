@@ -10,6 +10,7 @@ use freefall_client_core::plan::PlannedEvent;
 use freefall_client_core::privacy::{AxNode, CaptureScope, TargetBinding};
 use freefall_client_core::protocol::*;
 use freefall_client_core::safety::{ConfirmPolicy, Decision, UserEvent, UserEventKind};
+use freefall_client_core::session::{RefreshCause, REFRESH_MERGE};
 use freefall_client_core::transport::{Incoming, MemTransport, Transport, mem_pair};
 use freefall_client_core::{Client, ClientConfig};
 use serde_json::{Value, json};
@@ -24,7 +25,11 @@ struct Brain(MemTransport);
 
 impl Brain {
     fn say(&mut self, kind: &str, data: Value) {
-        let env = json!({"type": kind, "id": "evt_b", "session": "s_1", "ts": 1.0, "data": data});
+        self.say_at(kind, 1.0, data);
+    }
+    /// An event stamped at `ts` on the brain clock, like the brain does.
+    fn say_at(&mut self, kind: &str, ts: f64, data: Value) {
+        let env = json!({"type": kind, "id": "evt_b", "session": "s_1", "ts": ts, "data": data});
         self.0.send_text(env.to_string()).unwrap();
     }
     /// The next text event from the client (binary frames are returned as `media`).
@@ -1041,4 +1046,138 @@ fn off_target_window_hints_stay_gated_to_exact_windows_background_post_failures(
     );
     assert_eq!(r[0]["error"], "no_target_app");
     assert!(c.refusal_hints().next().is_none());
+}
+
+/// Agent voice stamped on the brain clock, as `emit_media` sends it.
+fn voice(ts: f64, payload: &[u8]) -> Vec<u8> {
+    media::encode(media::MediaKind::VoiceOut, ts, 1, payload)
+}
+
+#[test]
+fn interrupted_activity_drops_the_old_reply_and_keeps_the_new_one() {
+    let (mut c, mut brain, _h) = session(Mode::DryRun, false);
+    assert_eq!(c.voice_generation(), 0);
+    // Before any interruption chunks pass straight through.
+    brain.0.send_binary(voice(1.0, b"a")).unwrap();
+    c.pump(T).unwrap();
+    brain.0.send_binary(voice(2.0, b"b")).unwrap();
+    c.pump(T).unwrap();
+    assert_eq!(c.take_voice_out(), vec![b"a".to_vec(), b"b".to_vec()]);
+
+    // The user talks over the agent: an event stamped after the chunks.
+    brain.say_at(
+        "live.activity",
+        2.5,
+        json!({"who": "agent", "active": false, "interrupted": true}),
+    );
+    c.pump(T).unwrap();
+    assert_eq!(c.voice_generation(), 1);
+    // A chunk the app had not drained yet is gone, not played later.
+    brain.0.send_binary(voice(2.6, b"late")).unwrap();
+    c.pump(T).unwrap();
+    brain.say_at(
+        "live.activity",
+        2.7,
+        json!({"who": "agent", "active": false, "interrupted": true}),
+    );
+    c.pump(T).unwrap();
+    assert!(c.take_voice_out().is_empty());
+    assert_eq!(c.voice_generation(), 2);
+
+    // The brain is still sending the interrupted reply: stamped before the
+    // event, so dropped and never queued.
+    brain.0.send_binary(voice(2.4, b"old")).unwrap();
+    c.pump(T).unwrap();
+    assert!(c.take_voice_out().is_empty());
+
+    // The next reply, stamped after the interruption, is heard.
+    brain.0.send_binary(voice(3.0, b"new")).unwrap();
+    c.pump(T).unwrap();
+    assert_eq!(c.take_voice_out(), vec![b"new".to_vec()]);
+    // The microphone keeps working: an AudioIn frame still goes to the brain.
+    c.send_audio(b"\0\0\0\0").unwrap();
+    assert_eq!(brain.next().0, "media");
+}
+
+#[test]
+fn a_burst_of_ui_events_refreshes_the_table_after_the_merge_window_only() {
+    // Guide §5.1: the capture thread takes the mark and sends the table now,
+    // not at the next 450 ms period; ten events are one refresh.
+    let (mut c, mut brain, h) = session(Mode::DryRun, true);
+    assert!(c.capture_once().unwrap());
+    brain.expect("media");
+    brain.expect("media.frame.meta");
+    brain.expect("ax.elements");
+    while !brain.idle() {}
+
+    for _ in 0..10 {
+        h.events.mark();
+    }
+    assert!(!c.refresh_tick().unwrap(), "still inside the merge window");
+    assert!(!c.refresh_tick().unwrap());
+    assert!(brain.idle(), "nothing is sent while the burst merges");
+
+    std::thread::sleep(REFRESH_MERGE + Duration::from_millis(60));
+    assert!(c.refresh_tick().unwrap(), "the burst goes out after the window");
+    let table = brain.expect("ax.elements");
+    assert_eq!(table["unchanged"], json!(true), "same tree: a refresh stamp");
+    assert!(brain.idle(), "one burst, one table");
+
+    assert_eq!(c.refresh_samples.len(), 1);
+    let s = c.refresh_samples[0];
+    assert_eq!(s.cause, RefreshCause::Event);
+    assert_eq!(s.marks, 10, "the coalesced burst is counted");
+    assert!(s.event_at <= s.capture_at && s.capture_at <= s.sent_at);
+    assert!(c.last_table_at.is_some());
+}
+
+#[test]
+fn a_stopped_session_sends_no_refresh_even_with_a_pending_event() {
+    let (mut c, mut brain, h) = session(Mode::DryRun, true);
+    assert!(c.capture_once().unwrap());
+    while !brain.idle() {}
+    c.user_stop().unwrap();
+    while !brain.idle() {}
+    h.events.mark();
+    assert!(!c.refresh_tick().unwrap(), "stopped is stopped");
+    assert!(brain.idle());
+    assert!(c.refresh_samples.is_empty());
+}
+
+#[test]
+fn a_gone_target_stops_the_event_driven_refresh() {
+    let (mut c, mut brain, h) = session(Mode::DryRun, true);
+    assert!(c.capture_once().unwrap());
+    brain.expect("media");
+    brain.expect("media.frame.meta");
+    brain.expect("ax.elements");
+    while !brain.idle() {}
+    h.gone.set(true);
+    h.events.mark();
+    assert!(!c.refresh_tick().unwrap(), "the burst is still merging");
+    std::thread::sleep(REFRESH_MERGE + Duration::from_millis(60));
+    assert!(c.refresh_tick().is_err(), "the read reports the target is gone");
+    assert!(brain.idle(), "no table leaves for a gone target");
+    assert!(c.refresh_samples.is_empty());
+}
+
+#[test]
+fn an_activity_without_interrupted_keeps_the_queued_voice() {
+    let (mut c, mut brain, _h) = session(Mode::DryRun, false);
+    brain.0.send_binary(voice(1.0, b"a")).unwrap();
+    c.pump(T).unwrap();
+    brain.say_at("live.activity", 1.5, json!({"who": "user", "active": true}));
+    c.pump(T).unwrap();
+    brain.say_at(
+        "live.activity",
+        1.6,
+        json!({"who": "agent", "active": false, "interrupted": false}),
+    );
+    c.pump(T).unwrap();
+    assert_eq!(c.voice_generation(), 0);
+    assert_eq!(c.take_voice_out(), vec![b"a".to_vec()]);
+    // Nor does a later ordinary event drop the voice that follows it.
+    brain.0.send_binary(voice(1.4, b"b")).unwrap();
+    c.pump(T).unwrap();
+    assert_eq!(c.take_voice_out(), vec![b"b".to_vec()]);
 }

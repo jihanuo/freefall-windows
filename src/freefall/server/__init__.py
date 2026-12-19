@@ -3,7 +3,8 @@
 POSIX uses a unix socket in ~/.freefall (0700). Windows has no asyncio unix
 server, so there the control channel is a loopback TCP port; its port and a
 random per-run token go to ~/.freefall/control-<port>.json, protected by the
-user profile's ACLs, and every request must carry that token.
+user profile's ACLs, and every request must carry that token. An answer that
+carries a value also names the app session that gave it (`session`).
 """
 
 import asyncio
@@ -87,8 +88,13 @@ def _task_id_start() -> int:
 
 
 class Hub:
-    def __init__(self, cfg, owner_token=None):
+    def __init__(self, cfg, owner_token=None, *, session_factory=None):
+        """session_factory (R1 injection point): an optional callable with the
+        Session signature, used for every websocket connection instead of the
+        plain class. An embedding app passes its subclass/hooks here; the
+        brain itself never imports that app. None keeps the default."""
         self.cfg = cfg
+        self.session_factory = session_factory
         self.sessions = set()
         # A session that proves this token in session.create is the app that
         # started the brain: it may set the user's settings (Drive,
@@ -130,7 +136,10 @@ class Hub:
         if ws.request.path != "/v1/session":
             await ws.close(1008, "expected /v1/session")
             return
-        s = Session(self.cfg, ws, task_ids=self.task_ids)
+        if self.session_factory is not None:
+            s = self.session_factory(self.cfg, ws, task_ids=self.task_ids)
+        else:
+            s = Session(self.cfg, ws, task_ids=self.task_ids)
         try:
             async with asyncio.timeout(10):
                 raw = await ws.recv()
@@ -200,7 +209,10 @@ class Hub:
                 elif len(self.sessions) > 1:
                     raise ValueError("connect only one app for MCP control")
                 else:
-                    result = {"value": await next(iter(self.sessions)).call(**req)}
+                    session = next(iter(self.sessions))
+                    # The answer names the app session that gave it, so a strict
+                    # MCP client (mcp.Bridge) can check it is the one it expects.
+                    result = {"value": await session.call(**req), "session": session.id}
             except ValueError as exc:
                 result = {"error": str(exc)}
             except Exception:

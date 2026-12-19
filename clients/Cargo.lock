@@ -1013,6 +1013,7 @@ version = "0.3.0"
 dependencies = [
  "freefall-client-core",
  "windows",
+ "windows-core",
 ]
 
 [[package]]

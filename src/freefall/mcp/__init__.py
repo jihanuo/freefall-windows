@@ -1,4 +1,12 @@
-"""Freefall MCP tools. The app is the only live input backend."""
+"""Freefall MCP tools. The app is the only live input backend.
+
+Every call goes to the brain over its control channel, where the app's session
+answers. In default mode a brain that cannot answer (none is running, its
+endpoint is stale or its token is refused) means a local dry-run session
+instead, which captures the screen itself and simulates input. Strict mode
+(FREEFALL_MCP_STRICT=1, or Bridge(strict=True)) never starts one: the call
+fails with BindingError, which says what is wrong with the endpoint.
+"""
 
 import asyncio
 import hmac
@@ -53,8 +61,38 @@ class Decision(BaseModel):
     levels: int | None = Field(None, ge=2, le=10)
 
 
+STRICT_ENV = "FREEFALL_MCP_STRICT"
+
+_NOT_A_BRAIN = "Strict mode: the endpoint did not answer like a brain: another program may have its port"
+
+
+class BindingError(ConnectionError):
+    """Strict mode: no app session of a brain answered the call, and nothing
+    ran in its place. The message says what is wrong with the endpoint."""
+
+
 class Bridge:
-    def __init__(self):
+    """Calls the brain over its control channel, where the app's session answers.
+
+    Strict mode binds every call to that session and never starts a local one:
+    a missing, malformed or stale endpoint, a connection that closes before the
+    answer, a refused token, a brain without an app and a listener that does
+    not answer like a brain each raise BindingError.
+
+    What a strict call verifies: the endpoint file the brain wrote under the
+    user's profile, the port it names, the token it issued (the brain compares
+    it in constant time) and an answer that names the app session. That is all
+    the identity the control protocol has, so a listener holding that token
+    which imitates such an answer passes. A caller that knows which app session
+    it expects (the id from session.created) passes expected_session, and any
+    other session is refused. An expected session implies strict mode.
+    """
+
+    def __init__(self, strict=False, expected_session=None):
+        if expected_session is not None and not isinstance(expected_session, str):
+            raise TypeError("expected_session must be the app's session id")
+        self.expected_session = expected_session or None
+        self.strict = bool(strict) or self.expected_session is not None
         self.local = None
 
     async def close(self):
@@ -63,31 +101,92 @@ class Bridge:
             self.local = None
 
     @staticmethod
+    def _endpoint(path):
+        """The brain's (port, token) from its endpoint file. OSError when there
+        is no such file; ValueError, KeyError or TypeError when it is not one."""
+        endpoint = json.loads(Path(path).read_text(encoding="utf-8"))
+        port, token = int(endpoint["port"]), endpoint["token"]
+        if not isinstance(token, str) or not token or not 1 <= port <= 65535:
+            raise ValueError("not a brain endpoint")
+        return port, token
+
+    @staticmethod
     async def _open_windows(path):
         """(reader, writer, token) for the brain's loopback control port, or
         None when no brain is running (missing, stale or malformed endpoint)."""
         try:
-            endpoint = json.loads(Path(path).read_text(encoding="utf-8"))
-            port, token = int(endpoint["port"]), endpoint["token"]
-            if not isinstance(token, str):
-                return None
+            port, token = Bridge._endpoint(path)
             async with asyncio.timeout(5):
                 reader, writer = await asyncio.open_connection("127.0.0.1", port, limit=16 << 20)
         except (OSError, ValueError, KeyError, TypeError, TimeoutError):
             return None
         return reader, writer, token
 
-    async def call(self, op, **args):
+    @staticmethod
+    def _unbound(path):
+        """BindingError saying why no brain answers at the endpoint file `path`."""
+        name = Path(path).name
+        try:
+            Bridge._endpoint(path)
+        except OSError:
+            return BindingError(f"Strict mode: no brain endpoint at {name}: the app is not running")
+        except (ValueError, KeyError, TypeError):
+            return BindingError(f"Strict mode: {name} is not a brain endpoint")
+        return BindingError(
+            f"Strict mode: nothing answers at {name}: an earlier run left it behind, so start the app again"
+        )
+
+    async def _connect(self):
+        """(reader, writer, token) for the brain's control endpoint, or None in
+        default mode when no brain answers. Strict mode raises instead."""
         path = socket_path(int(os.getenv("FREEFALL_PORT", "8765")))
-        conn = None
         if sys.platform == "win32":
             conn = await self._open_windows(path)
-        else:
-            try:
-                reader, writer = await asyncio.open_unix_connection(path, limit=16 << 20)
-                conn = reader, writer, None
-            except (FileNotFoundError, ConnectionRefusedError):
-                pass
+            if conn is None and self.strict:
+                raise self._unbound(path)
+            return conn
+        try:
+            reader, writer = await asyncio.open_unix_connection(path, limit=16 << 20)
+            return reader, writer, None
+        except (FileNotFoundError, ConnectionRefusedError):
+            if self.strict:
+                name = Path(path).name
+                raise BindingError(
+                    f"Strict mode: nothing listens at {name}: the app is not running, or an earlier run left it behind"
+                ) from None
+            return None
+
+    def _bound(self, response):
+        """Strict mode: the value of a brain's answer for the expected app
+        session, else BindingError."""
+        if not isinstance(response, dict):
+            raise BindingError(_NOT_A_BRAIN)
+        if response.get("error") == "unauthorized":
+            raise BindingError(
+                "Strict mode: the brain endpoint refused its token: an earlier run left it behind, "
+                "or another program has its port"
+            )
+        if "error" in response:
+            raise ValueError(response["error"])  # the brain's own refusal, as in default mode
+        if "offline" in response:
+            raise BindingError("Strict mode: the brain is running, but no app is connected to it")
+        if "value" not in response:
+            raise BindingError(_NOT_A_BRAIN)
+        session = response.get("session")
+        if not isinstance(session, str) or not session or not session.isascii():
+            raise BindingError(
+                "Strict mode: the endpoint answered without naming its app session: an earlier "
+                "version of the brain, or another program. Start the app again"
+            )
+        if self.expected_session is not None:
+            if not hmac.compare_digest(session.encode(), self.expected_session.encode()):
+                raise BindingError(
+                    f"Strict mode: the brain endpoint answered for another app session, not {self.expected_session}"
+                )
+        return response["value"]
+
+    async def call(self, op, **args):
+        conn = await self._connect()
         if conn is not None:
             reader, writer, token = conn
             request = dict(op=op, **args)
@@ -97,8 +196,25 @@ class Bridge:
                 writer.write(json.dumps(request).encode() + b"\n")
                 await writer.drain()
                 response = json.loads(await reader.readline())
+            except OSError:
+                # Closed before the answer: a listener that is not a brain, or a brain that went away.
+                if not self.strict:
+                    raise
+                raise BindingError(
+                    "Strict mode: the endpoint closed the connection without an answer: "
+                    "another program may have its port"
+                ) from None
+            except ValueError:
+                # Not JSON (a closed connection reads as empty, and another program speaks its own protocol).
+                if not self.strict:
+                    raise
+                raise BindingError(_NOT_A_BRAIN) from None
             finally:
                 writer.close()
+            if self.strict:
+                value = self._bound(response)
+                await self.close()
+                return value
             if token is not None and response.get("error") == "unauthorized":
                 response = {}  # endpoint file from an older run: use the local session
             if "error" in response:
@@ -111,8 +227,23 @@ class Bridge:
         return await self.local.call(op, **args)
 
 
-def build(bridge=None, host="127.0.0.1", port=8766, *, http=False):
-    bridge = bridge or Bridge()
+def _strict(strict):
+    """`strict` as the caller gave it, else what FREEFALL_MCP_STRICT says."""
+    if strict is not None:
+        return strict
+    raw = os.environ.get(STRICT_ENV, "").strip().lower()
+    if raw in ("", "0", "false", "no", "off"):
+        return False
+    if raw in ("1", "true", "yes", "on"):
+        return True
+    raise ValueError(f"{STRICT_ENV} must be 1 or 0, not {raw!r}")
+
+
+def build(bridge=None, host="127.0.0.1", port=8766, *, http=False, strict=None, expected_session=None):
+    """The MCP server. `strict` (None: FREEFALL_MCP_STRICT decides) and
+    `expected_session` configure the bridge this makes itself; a bridge passed
+    in is used as it is."""
+    bridge = bridge or Bridge(strict=_strict(strict), expected_session=expected_session)
 
     @asynccontextmanager
     async def lifespan(server):
@@ -215,7 +346,7 @@ def run(http):
 
     async def serve_http():
         # A shared local brain must survive individual stateless HTTP requests.
-        bridge = Bridge()
+        bridge = Bridge(strict=_strict(None))
         try:
             await build(bridge, host, int(port), http=True).run_streamable_http_async()
         finally:

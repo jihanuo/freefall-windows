@@ -1,4 +1,4 @@
-# Freefall for Windows — 原生 Windows 桌面 UI 版
+# Freefall for Windows — 实时桌面智能体
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
@@ -10,7 +10,7 @@
 
 > 对标 OpenAI Skydive 的开源 Windows 桌面语音与屏幕操作智能体：说话或打字，它看懂屏幕并在你的应用里执行操作（点击、输入、滚动），支持任意模型（OpenAI、Anthropic、Gemini、OpenRouter、DeepSeek、本地 Ollama 或离线 Demo）。
 
-本项目基于开源项目 [walidboulanouar/freefall](https://github.com/walidboulanouar/freefall)（MIT）的 Windows 预览版继续开发，**在原有 Rust 客户端核心与 Windows 后端之上实现了一套完整的原生 Windows 桌面应用（GUI）**，把上游只有终端 CLI 的 Windows 版本补齐为与 macOS App 对标的桌面体验。
+本项目基于开源项目 [walidboulanouar/freefall](https://github.com/walidboulanouar/freefall)（MIT）继续开发。在共享 Rust 客户端核心与真实 Windows 后端之上，我们交付一套完整、可日常使用的 Windows 智能体：原生桌面客户端，支持按住说话、Live 全双工语音、事件驱动的控件树刷新、后台执行、任务控制与恢复；上游的安全门、Private 模式、密码字段保护与同意流程全部原样保留。
 
 - 许可证：MIT（见 [LICENSE](LICENSE)）
 - 上游项目：<https://github.com/walidboulanouar/freefall>
@@ -23,7 +23,7 @@
 
 ## 截图
 
-界面采用清新的薄荷绿到天蓝色浅色设计（默认浅色，可一键切换深色），形态是 **Agent 助手工作台**，不是聊天软件：
+界面采用清新的薄荷绿到天蓝色浅色设计（默认浅色，可一键切换深色），形态是 **Agent 助手工作台**：
 
 - **Assistant 助手主页**：顶部状态与命令栏（输入框、按住说话、快捷键、发送、快捷指令）、模式与目标应用选择、当前任务进度卡片（时间线步骤）、醒目的 **Freefall says** 回答卡片、Live 语音卡片、紧凑的活动记录与底部披露/`brain verified`。
 - **History 历史页**：可折叠的历史任务列表与状态徽标。

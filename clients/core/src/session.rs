@@ -12,6 +12,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::backend::{AxAction, Backends};
+use crate::clock;
 use crate::lines::{self, Line};
 use crate::media::{self, MediaKind};
 use crate::owner;
@@ -92,6 +93,60 @@ pub type UserMonitor = Box<dyn FnMut() -> Vec<UserEvent>>;
 const KEEP_FRAMES: usize = 16;
 const KEEP_TABLES: usize = 8;
 
+/// A burst of UI events is merged for this long before the tree is re-read,
+/// so ten events in a row cause one refresh (guide §5.1).
+pub const REFRESH_MERGE: Duration = Duration::from_millis(150);
+/// With no event at all, the element table is refreshed at least this often,
+/// so a waiter never waits forever while the controls are quiet.
+pub const REFRESH_FALLBACK: Duration = Duration::from_secs(3);
+/// How many recent refresh samples are kept for diagnostics.
+const KEEP_REFRESH_SAMPLES: usize = 32;
+
+/// Why a table refresh went out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RefreshCause {
+    /// A UI event was marked and its merge window passed.
+    Event,
+    /// No event and no refresh for [`REFRESH_FALLBACK`].
+    Fallback,
+}
+
+/// One table refresh's three client-side times (guide §5.1). Seconds on the
+/// session clock: when the event was marked, when the tree read began, when
+/// the table left the client. Brain receipt and queryable state are the
+/// brain/Aivela side's own timestamps.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RefreshSample {
+    pub cause: RefreshCause,
+    pub event_at: f64,
+    pub capture_at: f64,
+    pub sent_at: f64,
+    /// Events coalesced into the burst that caused this refresh.
+    pub marks: u64,
+}
+
+/// Notified after every event-driven refresh, for a host that wants the
+/// trace without polling (`Client::refresh_samples` keeps the last ones).
+pub type RefreshObserver = Box<dyn Fn(&RefreshSample) + Send + 'static>;
+
+/// The burst being merged: when the collector first saw it, when the
+/// platform says its first event landed, and how many events it held.
+#[derive(Debug, Clone, Copy)]
+struct RefreshBurst {
+    started: Instant,
+    event_at: f64,
+    marks: u64,
+}
+
+/// The merge/fallback decision, pure so tests can pin the clock: a burst is
+/// read after [`REFRESH_MERGE`], a quiet table after [`REFRESH_FALLBACK`].
+fn refresh_due(burst_started: Option<Instant>, last_refresh: Option<Instant>, now: Instant) -> bool {
+    match burst_started {
+        Some(t) => now.duration_since(t) >= REFRESH_MERGE,
+        None => last_refresh.is_some_and(|t| now.duration_since(t) >= REFRESH_FALLBACK),
+    }
+}
+
 const POINTER_REFUSAL_HINT: &str =
     "Background pointer input refused. Check that the requested point is inside the target window and unobstructed.";
 const KEYBOARD_REFUSAL_HINT: &str = "Background keyboard/text input refused. Check that the target window is still open and the intended field is selected.";
@@ -157,10 +212,30 @@ pub struct Client<T: Transport> {
     pending_confirms: Vec<ConfirmRequest>,
     /// PCM16 audio frames the brain sent for the agent's voice (`voice_out`).
     voice_out: VecDeque<Vec<u8>>,
+    /// Bumped by every `live.activity interrupted`: a caller that drained
+    /// chunks and sees another value afterwards drops them, for they belong
+    /// to the response the user talked over.
+    voice_generation: u64,
+    /// The brain clock of the latest interruption. Voice stamped at or before
+    /// it is still the interrupted response: the brain can be sending it
+    /// when the event arrives, so it is dropped instead of queued.
+    voice_drop_before: Option<f64>,
     /// Sequence number of the next `AudioIn` media frame.
     audio_seq: u32,
     /// Local Windows diagnostics, kept separate from the session log and wire results.
     refusals: Vec<InputRefusal>,
+    /// The UI-event burst being merged, if one has been marked and not read.
+    refresh_burst: Option<RefreshBurst>,
+    /// When the newest element table left the client, by any path. The
+    /// fallback refresh measures from here.
+    last_refresh: Option<Instant>,
+    /// Recent refresh samples, for diagnostics (event -> capture -> sent).
+    pub refresh_samples: Vec<RefreshSample>,
+    /// Session-clock time the newest element table was read (`send_table`),
+    /// for hosts that correlate it with their own receipt time.
+    pub last_table_at: Option<f64>,
+    /// Optional observer called after each event-driven refresh.
+    refresh_observer: Option<RefreshObserver>,
 }
 
 impl<T: Transport> Client<T> {
@@ -191,8 +266,15 @@ impl<T: Transport> Client<T> {
             results: Vec::new(),
             pending_confirms: Vec::new(),
             voice_out: VecDeque::new(),
+            voice_generation: 0,
+            voice_drop_before: None,
             audio_seq: 0,
             refusals: Vec::new(),
+            refresh_burst: None,
+            last_refresh: None,
+            refresh_samples: Vec::new(),
+            last_table_at: None,
+            refresh_observer: None,
         }
     }
 
@@ -364,19 +446,99 @@ impl<T: Transport> Client<T> {
             self.frames.pop_front();
         }
         if let Some(target) = self.binding() {
-            self.send_table(target, seq, plan.region, size)?;
+            self.send_table(target, seq, plan.region, size, self.now())?;
         }
         Ok(true)
     }
 
-    fn send_table(&mut self, target: TargetBinding, seq: u32, region: [f64; 4], size: [u32; 2]) -> Result<(), String> {
+    /// Consume the platform's UI-event mark. Once a burst has been merging for
+    /// [`REFRESH_MERGE`], or once nothing has refreshed the table for
+    /// [`REFRESH_FALLBACK`], re-read the target's tree and send its table at
+    /// once instead of waiting for the periodic capture. Returns whether a
+    /// table went out.
+    ///
+    /// The caller drives this every loop while it wants fresh controls (the
+    /// app: while a task runs or Live is on); the periodic capture stays as
+    /// the fallback. Both paths share [`Client::send_table`]'s de-duplication,
+    /// so one change is sent once: a quiet tree comes back as
+    /// `unchanged: true`, which still advances `frame_seq` and wakes the
+    /// brain's waiters (`ElementStore::wait_for`).
+    pub fn refresh_tick(&mut self) -> Result<bool, String> {
+        if self.stopped || self.guard.tripped().is_some() {
+            return Ok(false);
+        }
+        // Take at most one coalesced mark per tick. A callback only marks on
+        // its own thread; this read is the single consumer.
+        if let Some(mark) = self.b.ax.take_refresh_mark() {
+            let age = Duration::from_millis(clock::process_ms().saturating_sub(mark.at_ms));
+            let event_at = self.now() - age.as_secs_f64().min(self.now());
+            self.refresh_burst = Some(match self.refresh_burst {
+                Some(b) => RefreshBurst { marks: b.marks + mark.marks, ..b },
+                None => RefreshBurst {
+                    started: Instant::now(),
+                    event_at,
+                    marks: mark.marks,
+                },
+            });
+        }
+        if !refresh_due(
+            self.refresh_burst.map(|b| b.started),
+            self.last_refresh,
+            Instant::now(),
+        ) {
+            return Ok(false);
+        }
+        let burst = self.refresh_burst.take();
+        let cause = if burst.is_some() {
+            RefreshCause::Event
+        } else {
+            RefreshCause::Fallback
+        };
+        let Some(target) = self.binding() else {
+            return Ok(false);
+        };
+        let capture_at = self.now();
+        // Table-only refresh on the newest frame's mapping; with no frame yet
+        // a full capture brings one.
+        let result = match self.frames.back().map(|(_, m)| (m.region, m.frame)) {
+            Some((region, size)) => self.send_table(target, self.seq, region, size, capture_at),
+            None => self.capture_once().map(|_| ()),
+        };
+        result?;
+        let sample = RefreshSample {
+            cause,
+            event_at: burst.map_or(capture_at, |b| b.event_at),
+            capture_at,
+            sent_at: self.now(),
+            marks: burst.map_or(0, |b| b.marks),
+        };
+        self.push_sample(sample);
+        Ok(true)
+    }
+
+    /// Notified after every event-driven refresh (see [`Client::refresh_samples`]).
+    pub fn set_refresh_observer(&mut self, observer: RefreshObserver) {
+        self.refresh_observer = Some(observer);
+    }
+
+    fn push_sample(&mut self, sample: RefreshSample) {
+        self.refresh_samples.push(sample);
+        if self.refresh_samples.len() > KEEP_REFRESH_SAMPLES {
+            self.refresh_samples.remove(0);
+        }
+        if let Some(observer) = &self.refresh_observer {
+            observer(&sample);
+        }
+    }
+
+    fn send_table(&mut self, target: TargetBinding, seq: u32, region: [f64; 4], size: [u32; 2], observed_at: f64) -> Result<(), String> {
         let tree = self.b.ax.tree(target, region, size)?;
         let (elements, truncated) = privacy::element_table(&tree, target, size);
         if self.last_table.as_ref() == Some(&(elements.clone(), size))
             && let Some((table, _)) = self.tables.back()
         {
             let table = table.clone();
-            return self.send(
+            let sent = self.send(
                 ev::AX_ELEMENTS,
                 &AxElements {
                     table,
@@ -387,6 +549,11 @@ impl<T: Transport> Client<T> {
                     unchanged: Some(true),
                 },
             );
+            if sent.is_ok() {
+                self.last_table_at = Some(observed_at);
+                self.last_refresh = Some(Instant::now());
+            }
+            return sent;
         }
         self.table_serial += 1;
         let table = format!("t{}", self.table_serial);
@@ -395,7 +562,7 @@ impl<T: Transport> Client<T> {
             self.tables.pop_front();
         }
         self.last_table = Some((elements.clone(), size));
-        self.send(
+        let sent = self.send(
             ev::AX_ELEMENTS,
             &AxElements {
                 table,
@@ -405,7 +572,12 @@ impl<T: Transport> Client<T> {
                 truncated: truncated.then_some(true),
                 unchanged: None,
             },
-        )
+        );
+        if sent.is_ok() {
+            self.last_table_at = Some(observed_at);
+            self.last_refresh = Some(Instant::now());
+        }
+        sent
     }
 
     /// Receive and handle at most one message, and carry on after a `wait`
@@ -418,9 +590,12 @@ impl<T: Transport> Client<T> {
             None => return self.run_queue().map(|_| None),
             Some(Incoming::Binary(bytes)) => {
                 // Agent voice (voice_out): hand the PCM16 24 kHz mono chunk to
-                // the app for playback.
-                if let Ok((MediaKind::VoiceOut, _ts, _seq, payload)) = media::decode(&bytes)
+                // the app for playback. A chunk of a response the user
+                // interrupted can still arrive here after the event: drop it,
+                // never queue it for playback.
+                if let Ok((MediaKind::VoiceOut, ts, _seq, payload)) = media::decode(&bytes)
                     && !payload.is_empty()
+                    && !self.voice_is_stale(ts)
                 {
                     self.voice_out.push_back(payload.to_vec());
                 }
@@ -429,12 +604,17 @@ impl<T: Transport> Client<T> {
             Some(Incoming::Closed) => return Err(closed(self.t.close_reason())),
             Some(Incoming::Text(t)) => t,
         };
-        let event = BrainEvent::parse(&text)?;
-        self.handle(&event)?;
+        let (event, ts) = BrainEvent::parse_with_ts(&text)?;
+        self.handle_at(&event, ts)?;
         Ok(Some(event))
     }
 
     fn handle(&mut self, event: &BrainEvent) -> Result<(), String> {
+        self.handle_at(event, 0.0)
+    }
+
+    /// `handle`, with the brain clock of the envelope the event came in.
+    fn handle_at(&mut self, event: &BrainEvent, ts: f64) -> Result<(), String> {
         match event {
             BrainEvent::SessionCreated(c) => self.session = Some(c.session.clone()),
             BrainEvent::Label(l) => {
@@ -498,11 +678,31 @@ impl<T: Transport> Client<T> {
             BrainEvent::TaskUpdated(_)
             | BrainEvent::LiveState(_)
             | BrainEvent::LiveTranscript(_)
-            | BrainEvent::LiveActivity(_)
             | BrainEvent::InkDraw(_)
             | BrainEvent::Other(_) => {}
+            // The user talked over the agent: what is buffered was never
+            // played and what is still in flight is the interrupted reply.
+            // Both go; the microphone keeps running.
+            BrainEvent::LiveActivity(a) => {
+                if a.interrupted == Some(true) {
+                    self.voice_out.clear();
+                    self.voice_generation = self.voice_generation.wrapping_add(1);
+                    self.voice_drop_before = Some(ts);
+                }
+            }
         }
         Ok(())
+    }
+
+    /// Is this voice chunk from a response the user interrupted?
+    fn voice_is_stale(&self, ts: f64) -> bool {
+        self.voice_drop_before.is_some_and(|before| ts <= before)
+    }
+
+    /// Changes on every `live.activity interrupted`. A caller that drained
+    /// voice chunks and sees another value afterwards drops them.
+    pub fn voice_generation(&self) -> u64 {
+        self.voice_generation
     }
 
     /// Run queued commands up to a `wait` that is not over, and send their
@@ -925,6 +1125,18 @@ impl<T: Transport> Drop for Client<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn events_merge_for_150ms_and_a_quiet_table_is_refreshed_every_3s() {
+        let t0 = Instant::now();
+        let just_before = |d: Duration| t0 + d - Duration::from_millis(1);
+        assert!(!refresh_due(Some(t0), None, just_before(REFRESH_MERGE)));
+        assert!(refresh_due(Some(t0), None, t0 + REFRESH_MERGE));
+        assert!(!refresh_due(None, Some(t0), just_before(REFRESH_FALLBACK)));
+        assert!(refresh_due(None, Some(t0), t0 + REFRESH_FALLBACK));
+        // Nothing ever refreshed and no event: the first capture brings one.
+        assert!(!refresh_due(None, None, t0 + REFRESH_FALLBACK));
+    }
 
     #[test]
     fn a_refusal_hint_needs_one_unambiguous_input_family() {

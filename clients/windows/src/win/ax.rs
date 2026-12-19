@@ -13,7 +13,7 @@
 //! none of those patterns). One action is chosen in `uia::plan_act`; never a
 //! password field.
 
-use freefall_client_core::backend::{Accessibility, AxAction};
+use freefall_client_core::backend::{Accessibility, AxAction, RefreshMark};
 use freefall_client_core::privacy::{AxNode, TargetBinding};
 use freefall_client_core::protocol::AxElement;
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
@@ -29,7 +29,10 @@ use windows::Win32::UI::Accessibility::{
 };
 use windows::core::BSTR;
 
+use std::sync::Arc;
+
 use super::probe;
+use crate::events::{PendingRefresh, WinEvents};
 use crate::uia::{self, Patterns, UiaAct, UiaElement, property};
 use crate::winlist;
 
@@ -74,6 +77,16 @@ pub struct WinAx {
     /// Live elements of the last read, indexed by `UiaElement::handle`.
     store: Vec<IUIAutomationElement>,
     last: Vec<UiaElement>,
+    /// UIA events of the target mark here; the session's refresh driver
+    /// (`Client::refresh_tick`) takes the mark and starts a read. A read that
+    /// itself is triggered by the event clears nothing: an event arriving
+    /// mid-read stays marked for the next one.
+    pending: Arc<PendingRefresh>,
+    /// Registered while the target has a window; off when it has none.
+    events: Option<WinEvents>,
+    /// Set when registering failed, so a broken provider is not asked again
+    /// on every frame.
+    events_failed: bool,
 }
 
 impl WinAx {
@@ -100,6 +113,9 @@ impl WinAx {
                 cache,
                 store: Vec::new(),
                 last: Vec::new(),
+                pending: Arc::new(PendingRefresh::new()),
+                events: None,
+                events_failed: false,
             })
         }
     }
@@ -184,6 +200,18 @@ impl WinAx {
             }
         }
     }
+    /// Register the target's UIA events once it has a window. The events
+    /// only mark; this method and the read below are what they wake.
+    fn ensure_events(&mut self, target_pid: u32) {
+        if self.events.is_some() || self.events_failed {
+            return;
+        }
+        match WinEvents::start(&self.uia, target_pid, self.pending.clone()) {
+            Ok(events) => self.events = Some(events),
+            Err(_) => self.events_failed = true, // events are an accelerator: reads still work
+        }
+    }
+
 }
 
 fn map_rects(e: &mut UiaElement, region: [f64; 4], frame: [u32; 2]) {
@@ -195,10 +223,19 @@ fn map_rects(e: &mut UiaElement, region: [f64; 4], frame: [u32; 2]) {
 }
 
 impl Accessibility for WinAx {
+    /// Hand the session's refresh driver the target's coalesced event mark.
+    /// One per burst; a tree read never consumes it, so an on-demand read
+    /// (a query or an element action) does not hide a change from the driver.
+    fn take_refresh_mark(&mut self) -> Option<RefreshMark> {
+        self.pending.take_mark()
+    }
+
     fn tree(&mut self, target: TargetBinding, region: [f64; 4], frame: [u32; 2]) -> Result<Vec<AxNode>, String> {
         self.store.clear();
         self.last.clear();
         if probe::start_time(target.pid) != Some(target.start_time) {
+            // The target is gone: its events come off too.
+            self.events = None;
             return Err("uia: the target app exited".into());
         }
         // Only the target's own top-level windows: no other process is read.
@@ -210,6 +247,7 @@ impl Accessibility for WinAx {
             .map(|(hwnd, _)| (hwnd, probe::class_name(probe::hwnd(hwnd))))
             .collect();
         let classes: Vec<(isize, &str)> = classes.iter().map(|(h, c)| (*h, c.as_str())).collect();
+        let mut read_any = false;
         for hwnd in winlist::ax_windows(&classes) {
             // A Store app is read from its CoreWindow: the frame around it
             // belongs to the frame host, and to_ax drops other processes' nodes.
@@ -217,6 +255,7 @@ impl Accessibility for WinAx {
             if pid != target.pid {
                 continue; // changed owner between the list and the read
             }
+            read_any = true;
             // SAFETY: a window of the target, checked just above.
             let root = match unsafe { self.uia.ElementFromHandleBuildCache(probe::hwnd(root), &self.cache) } {
                 Ok(r) => r,
@@ -225,6 +264,13 @@ impl Accessibility for WinAx {
             let mut e = self.read(&root, false, 0)?;
             map_rects(&mut e, region, frame);
             self.last.push(e);
+        }
+        // With a window the events are on; without one they are off, and go
+        // on again when a window comes back.
+        if read_any {
+            self.ensure_events(target.pid);
+        } else {
+            self.events = None;
         }
         let start = probe::memo_start_time();
         Ok(self.last.iter().map(|e| uia::to_ax(e, &start)).collect())

@@ -258,7 +258,12 @@ MAX_TALK_S = 120
 
 
 class Session:
-    def __init__(self, cfg, ws=None, task_ids=None):
+    def __init__(self, cfg, ws=None, task_ids=None, *, table_subscriber=None):
+        """table_subscriber (R1 injection point): an optional
+        freefall.elements.TableSubscriber announced with every accepted
+        element table. None keeps the plain behavior; nothing else in the
+        brain reads it, so an app can attach its own consumer without this
+        package depending on it."""
         self.ws = ws
         self.local = ws is None
         self.cfg = cfg
@@ -364,7 +369,10 @@ class Session:
         self.frame_guard = None  # optional per-frame privacy check (privacy.FrameGuard)
         self.ax_windows = []  # target window rects from the last ax.result, frame px
         self.ax_frame = None  # [w, h] of the frame those rects belong to
-        self.elements = ElementStore()  # accessibility element tables (ax.elements)
+        self.table_subscriber = table_subscriber
+        # Accessibility element tables (ax.elements); a subscriber, if given,
+        # sees every table after it passes the same validation as the prompt.
+        self.elements = ElementStore(subscriber=table_subscriber)
         # Acting modes: earlier tasks and how they ended, oldest first, so
         # "make it bigger" or "go back to the game" means something. Part of
         # the user's Memory: kept only while memory is on (memory.set with

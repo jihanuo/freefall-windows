@@ -22,6 +22,7 @@
 
 pub mod background;
 pub mod brain;
+pub mod events;
 pub mod frame;
 pub mod hooks;
 pub mod keys;
