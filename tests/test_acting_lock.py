@@ -6,6 +6,7 @@ import asyncio
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -54,8 +55,19 @@ def test_another_process_holds_it_until_it_dies():
     finally:
         holder.kill()  # no clean exit: the OS lets go of the lock
         holder.wait(10)
-    with acting.acting():
-        pass
+    # On Windows msvcrt.locking is released by the kernel asynchronously after
+    # the handle closes, so the lock can need a few milliseconds longer than
+    # wait() already spent. Poll instead of assuming instant release; the lock
+    # must still be held while the process lives (asserted above).
+    deadline = time.monotonic() + 5.0
+    while True:
+        try:
+            with acting.acting():
+                break
+        except AgentActing:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(0.01)
 
 
 def test_the_lock_is_fixed_per_user_not_per_data_dir(tmp_path, monkeypatch):
