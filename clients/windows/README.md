@@ -85,6 +85,22 @@ showing the largest part of the app's topmost visible window. It stays on
 that monitor for the session. If you move the app to another monitor, start
 a new session there.
 
+## UIA events (pending refresh)
+
+`src/events.rs` registers UI Automation focus, structure and property events
+for the bound target while it has a window (`WinAx::tree` starts and stops
+them). The callback does exactly one thing: read the element's process id
+from an event cache request that holds nothing else, and when it is the
+target's, set a pending flag. It never reads a control, never builds a
+payload and never logs a value, so nothing of another process and no
+password value can travel through an event (Value is never subscribed; the
+new-value argument of a property event is left unread). The existing read
+takes the flag at the start of `tree()` and reads the controls as before —
+on every frame, on `ax.query` and before an element action — so ten focus
+changes in a row end in one fresh table that shows the latest value. The
+handlers are removed when the target has no window, exits, or the backend is
+dropped; they register again when a window comes back.
+
 ## Tests
 
 ```
