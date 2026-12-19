@@ -88,8 +88,13 @@ def _task_id_start() -> int:
 
 
 class Hub:
-    def __init__(self, cfg, owner_token=None):
+    def __init__(self, cfg, owner_token=None, *, session_factory=None):
+        """session_factory (R1 injection point): an optional callable with the
+        Session signature, used for every websocket connection instead of the
+        plain class. An embedding app passes its subclass/hooks here; the
+        brain itself never imports that app. None keeps the default."""
         self.cfg = cfg
+        self.session_factory = session_factory
         self.sessions = set()
         # A session that proves this token in session.create is the app that
         # started the brain: it may set the user's settings (Drive,
@@ -131,7 +136,10 @@ class Hub:
         if ws.request.path != "/v1/session":
             await ws.close(1008, "expected /v1/session")
             return
-        s = Session(self.cfg, ws, task_ids=self.task_ids)
+        if self.session_factory is not None:
+            s = self.session_factory(self.cfg, ws, task_ids=self.task_ids)
+        else:
+            s = Session(self.cfg, ws, task_ids=self.task_ids)
         try:
             async with asyncio.timeout(10):
                 raw = await ws.recv()
