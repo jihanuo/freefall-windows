@@ -13,7 +13,7 @@
 //! none of those patterns). One action is chosen in `uia::plan_act`; never a
 //! password field.
 
-use freefall_client_core::backend::{Accessibility, AxAction};
+use freefall_client_core::backend::{Accessibility, AxAction, RefreshMark};
 use freefall_client_core::privacy::{AxNode, TargetBinding};
 use freefall_client_core::protocol::AxElement;
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
@@ -77,7 +77,10 @@ pub struct WinAx {
     /// Live elements of the last read, indexed by `UiaElement::handle`.
     store: Vec<IUIAutomationElement>,
     last: Vec<UiaElement>,
-    /// UIA events of the target mark here; `tree` takes the mark and reads.
+    /// UIA events of the target mark here; the session's refresh driver
+    /// (`Client::refresh_tick`) takes the mark and starts a read. A read that
+    /// itself is triggered by the event clears nothing: an event arriving
+    /// mid-read stays marked for the next one.
     pending: Arc<PendingRefresh>,
     /// Registered while the target has a window; off when it has none.
     events: Option<WinEvents>,
@@ -209,12 +212,6 @@ impl WinAx {
         }
     }
 
-    /// Was an event of the target seen since the last read? The app may show
-    /// it; `tree` takes it for the read itself.
-    pub fn take_pending(&self) -> bool {
-        self.pending.take()
-    }
-
 }
 
 fn map_rects(e: &mut UiaElement, region: [f64; 4], frame: [u32; 2]) {
@@ -226,12 +223,16 @@ fn map_rects(e: &mut UiaElement, region: [f64; 4], frame: [u32; 2]) {
 }
 
 impl Accessibility for WinAx {
+    /// Hand the session's refresh driver the target's coalesced event mark.
+    /// One per burst; a tree read never consumes it, so an on-demand read
+    /// (a query or an element action) does not hide a change from the driver.
+    fn take_refresh_mark(&mut self) -> Option<RefreshMark> {
+        self.pending.take_mark()
+    }
+
     fn tree(&mut self, target: TargetBinding, region: [f64; 4], frame: [u32; 2]) -> Result<Vec<AxNode>, String> {
         self.store.clear();
         self.last.clear();
-        // Taken before the read: an event that arrives during the read stays
-        // pending for the next one.
-        let _ = self.pending.take();
         if probe::start_time(target.pid) != Some(target.start_time) {
             // The target is gone: its events come off too.
             self.events = None;

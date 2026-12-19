@@ -15,6 +15,9 @@
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
+use freefall_client_core::backend::RefreshMark;
+use freefall_client_core::clock;
+
 use crate::uia::property;
 
 /// Only the process id is cached for an event element.
@@ -45,11 +48,21 @@ pub fn concerns(target_pid: u32, pid: i32) -> bool {
 }
 
 /// "Something changed, read the controls again." A callback only marks; the
-/// reader takes. Ten events in a row cause one refresh.
+/// capture thread takes. Ten events in a row cause one refresh.
+///
+/// The only state beyond the flag is bookkeeping: when the current burst
+/// started (so the reader can report the event's time) and how many events
+/// it held (so the reader can count them). No property, name or value of
+/// any element ever enters here.
 #[derive(Debug, Default)]
 pub struct PendingRefresh {
     pending: AtomicBool,
+    /// Every event since the start, for diagnostics.
     marks: AtomicU64,
+    /// Process-clock milliseconds of the current burst's first mark.
+    marked_at: AtomicU64,
+    /// Events in the current burst; reset when it is taken.
+    burst: AtomicU64,
 }
 
 impl PendingRefresh {
@@ -60,12 +73,27 @@ impl PendingRefresh {
     /// The callback: mark only. Never carries anything about the event.
     pub fn mark(&self) {
         self.marks.fetch_add(1, Ordering::Relaxed);
+        if self.burst.fetch_add(1, Ordering::Relaxed) == 0 {
+            self.marked_at.store(clock::process_ms(), Ordering::Relaxed);
+        }
         self.pending.store(true, Ordering::Release);
     }
 
     /// The reader: true once per burst.
     pub fn take(&self) -> bool {
         self.pending.swap(false, Ordering::Acquire)
+    }
+
+    /// The reader: one coalesced mark per burst, with when it started and
+    /// how many events it held. None when nothing is pending.
+    pub fn take_mark(&self) -> Option<RefreshMark> {
+        if !self.take() {
+            return None;
+        }
+        Some(RefreshMark {
+            at_ms: self.marked_at.load(Ordering::Relaxed),
+            marks: self.burst.swap(0, Ordering::Relaxed),
+        })
     }
 
     /// How many events marked since the start (diagnostics only).
@@ -246,12 +274,32 @@ mod tests {
     }
 
     #[test]
-    fn the_marker_carries_nothing_but_the_flag() {
-        // Destructured field by field: a payload added later fails to compile here.
-        let PendingRefresh { pending, marks } = PendingRefresh::new();
+    fn the_marker_carries_nothing_but_counters_and_a_time() {
+        // Destructured field by field: a payload added later fails to compile
+        // here. Counters and a timestamp are not content.
+        let PendingRefresh { pending, marks, marked_at, burst } = PendingRefresh::new();
         assert_eq!(std::mem::size_of::<AtomicBool>(), std::mem::size_of_val(&pending));
         assert_eq!(std::mem::size_of::<AtomicU64>(), std::mem::size_of_val(&marks));
-        let _ = (pending, marks);
+        assert_eq!(std::mem::size_of::<AtomicU64>(), std::mem::size_of_val(&marked_at));
+        assert_eq!(std::mem::size_of::<AtomicU64>(), std::mem::size_of_val(&burst));
+        let _ = (pending, marks, marked_at, burst);
+    }
+
+    #[test]
+    fn a_burst_reports_when_it_started_and_how_big_it_was() {
+        let p = PendingRefresh::new();
+        assert!(p.take_mark().is_none(), "nothing marked");
+        for _ in 0..10 {
+            p.mark();
+        }
+        let burst = p.take_mark().expect("a burst is pending");
+        assert!(burst.at_ms > 0, "the burst carries its start time");
+        assert_eq!(burst.marks, 10, "ten events are one mark");
+        assert!(p.take_mark().is_none(), "and only one");
+        assert_eq!(p.marks(), 10);
+        p.mark();
+        assert_eq!(p.take_mark().unwrap().marks, 1, "the next burst starts over");
+        assert_eq!(p.marks(), 11);
     }
 
     #[test]

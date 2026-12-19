@@ -10,6 +10,7 @@ use freefall_client_core::plan::PlannedEvent;
 use freefall_client_core::privacy::{AxNode, CaptureScope, TargetBinding};
 use freefall_client_core::protocol::*;
 use freefall_client_core::safety::{ConfirmPolicy, Decision, UserEvent, UserEventKind};
+use freefall_client_core::session::{RefreshCause, REFRESH_MERGE};
 use freefall_client_core::transport::{Incoming, MemTransport, Transport, mem_pair};
 use freefall_client_core::{Client, ClientConfig};
 use serde_json::{Value, json};
@@ -1096,6 +1097,68 @@ fn interrupted_activity_drops_the_old_reply_and_keeps_the_new_one() {
     // The microphone keeps working: an AudioIn frame still goes to the brain.
     c.send_audio(b"\0\0\0\0").unwrap();
     assert_eq!(brain.next().0, "media");
+}
+
+#[test]
+fn a_burst_of_ui_events_refreshes_the_table_after_the_merge_window_only() {
+    // Guide §5.1: the capture thread takes the mark and sends the table now,
+    // not at the next 450 ms period; ten events are one refresh.
+    let (mut c, mut brain, h) = session(Mode::DryRun, true);
+    assert!(c.capture_once().unwrap());
+    brain.expect("media");
+    brain.expect("media.frame.meta");
+    brain.expect("ax.elements");
+    while !brain.idle() {}
+
+    for _ in 0..10 {
+        h.events.mark();
+    }
+    assert!(!c.refresh_tick().unwrap(), "still inside the merge window");
+    assert!(!c.refresh_tick().unwrap());
+    assert!(brain.idle(), "nothing is sent while the burst merges");
+
+    std::thread::sleep(REFRESH_MERGE + Duration::from_millis(60));
+    assert!(c.refresh_tick().unwrap(), "the burst goes out after the window");
+    let table = brain.expect("ax.elements");
+    assert_eq!(table["unchanged"], json!(true), "same tree: a refresh stamp");
+    assert!(brain.idle(), "one burst, one table");
+
+    assert_eq!(c.refresh_samples.len(), 1);
+    let s = c.refresh_samples[0];
+    assert_eq!(s.cause, RefreshCause::Event);
+    assert_eq!(s.marks, 10, "the coalesced burst is counted");
+    assert!(s.event_at <= s.capture_at && s.capture_at <= s.sent_at);
+    assert!(c.last_table_at.is_some());
+}
+
+#[test]
+fn a_stopped_session_sends_no_refresh_even_with_a_pending_event() {
+    let (mut c, mut brain, h) = session(Mode::DryRun, true);
+    assert!(c.capture_once().unwrap());
+    while !brain.idle() {}
+    c.user_stop().unwrap();
+    while !brain.idle() {}
+    h.events.mark();
+    assert!(!c.refresh_tick().unwrap(), "stopped is stopped");
+    assert!(brain.idle());
+    assert!(c.refresh_samples.is_empty());
+}
+
+#[test]
+fn a_gone_target_stops_the_event_driven_refresh() {
+    let (mut c, mut brain, h) = session(Mode::DryRun, true);
+    assert!(c.capture_once().unwrap());
+    brain.expect("media");
+    brain.expect("media.frame.meta");
+    brain.expect("ax.elements");
+    while !brain.idle() {}
+    h.gone.set(true);
+    h.events.mark();
+    assert!(!c.refresh_tick().unwrap(), "the burst is still merging");
+    std::thread::sleep(REFRESH_MERGE + Duration::from_millis(60));
+    assert!(c.refresh_tick().is_err(), "the read reports the target is gone");
+    assert!(brain.idle(), "no table leaves for a gone target");
+    assert!(c.refresh_samples.is_empty());
 }
 
 #[test]

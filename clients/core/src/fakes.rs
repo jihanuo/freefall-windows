@@ -2,11 +2,12 @@
 //! recorder. They run on any OS and never touch the real screen, pointer or
 //! keyboard, so the whole client is testable on a Mac.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use crate::backend::{Accessibility, AxAction, Backends, Capture, Frame, Input};
+use crate::backend::{Accessibility, AxAction, Backends, Capture, Frame, Input, RefreshMark};
+use crate::clock;
 use crate::plan::{Held, PlannedEvent};
 use crate::privacy::{AxNode, CapturePlan, ProcessProbe, TargetBinding, WindowInfo};
 use crate::protocol::{AxElement, DisplayInfo, Mode};
@@ -75,17 +76,54 @@ impl Capture for FakeCapture {
     }
 }
 
+/// A stand-in for the platform's pending-refresh mark (Windows'
+/// `PendingRefresh`): N marks collapse into one take.
+#[derive(Default)]
+pub struct FakeEvents {
+    pending: Rc<Cell<bool>>,
+    burst: Rc<Cell<u64>>,
+    at_ms: Rc<Cell<u64>>,
+}
+
+impl FakeEvents {
+    /// The callback: mark only, as a UIA event does.
+    pub fn mark(&self) {
+        if self.burst.get() == 0 {
+            self.at_ms.set(clock::process_ms());
+        }
+        self.burst.set(self.burst.get() + 1);
+        self.pending.set(true);
+    }
+}
+
 #[derive(Default)]
 pub struct FakeAccessibility {
     pub tree: Rc<RefCell<Vec<AxNode>>>,
     pub acted: Rc<RefCell<Vec<(String, AxAction)>>>,
     pub reads: Rc<RefCell<Vec<TargetBinding>>>,
+    /// Injected UI-event marks for the refresh tests.
+    pub events: FakeEvents,
+    /// When set, `tree` reports the target is gone (a closed app).
+    pub gone: Rc<Cell<bool>>,
 }
 
 impl Accessibility for FakeAccessibility {
     fn tree(&mut self, target: TargetBinding, _region: [f64; 4], _frame: [u32; 2]) -> Result<Vec<AxNode>, String> {
+        if self.gone.get() {
+            return Err("uia: the target app exited".into());
+        }
         self.reads.borrow_mut().push(target);
         Ok(self.tree.borrow().clone())
+    }
+
+    fn take_refresh_mark(&mut self) -> Option<RefreshMark> {
+        if !self.events.pending.replace(false) {
+            return None;
+        }
+        Some(RefreshMark {
+            at_ms: self.events.at_ms.get(),
+            marks: self.events.burst.replace(0),
+        })
     }
     fn act(&mut self, _target: TargetBinding, element: &AxElement, action: &AxAction) -> Result<&'static str, String> {
         let name = element.title.clone().or(element.label.clone()).unwrap_or_default();
@@ -177,6 +215,8 @@ impl ProcessProbe for FakeProbe {
 /// Handles to inspect the fakes after they are boxed into `Backends`.
 pub struct FakeHandles {
     pub grabs: Rc<RefCell<u32>>,
+    pub events: FakeEvents,
+    pub gone: Rc<Cell<bool>>,
     pub tree: Rc<RefCell<Vec<AxNode>>>,
     pub acted: Rc<RefCell<Vec<(String, AxAction)>>>,
     pub ax_reads: Rc<RefCell<Vec<TargetBinding>>>,
@@ -205,6 +245,12 @@ pub fn backends(target: Option<TargetBinding>) -> (Backends, FakeHandles) {
     let input = FakeInput::default();
     let handles = FakeHandles {
         grabs: capture.grabs.clone(),
+        events: FakeEvents {
+            pending: ax.events.pending.clone(),
+            burst: ax.events.burst.clone(),
+            at_ms: ax.events.at_ms.clone(),
+        },
+        gone: ax.gone.clone(),
         tree: ax.tree.clone(),
         acted: ax.acted.clone(),
         ax_reads: ax.reads.clone(),
