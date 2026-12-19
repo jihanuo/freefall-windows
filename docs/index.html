@@ -3,18 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Freefall: the open-source alternative to OpenAI Skydive</title>
-<meta name="description" content="Freefall is a free, open-source (MIT) alternative to OpenAI Skydive for Mac, Windows and Linux. Talk to your computer and it sees the screen and clicks, types and scrolls in your apps, with any model: OpenAI, Anthropic, Gemini, OpenRouter or a local model.">
+<title>Freefall: the real-time Windows agent for voice and screen</title>
+<meta name="description" content="Freefall is an open-source (MIT) real-time Windows agent: it sees your screen, hears you mid-sentence and acts in your apps while you keep talking. Push-to-talk, full-duplex Live voice, any model, no telemetry.">
 <link rel="canonical" href="https://walidboulanouar.github.io/freefall/">
 <meta name="robots" content="index, follow">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Freefall">
-<meta property="og:title" content="Freefall: the open-source alternative to OpenAI Skydive">
-<meta property="og:description" content="Talk to your computer. Freefall sees the screen and acts in your apps. Free, MIT, any model, on Mac, Windows and Linux.">
+<meta property="og:title" content="Freefall: the real-time Windows agent for voice and screen">
+<meta property="og:description" content="Speak and it acts while you talk. Freefall sees your screen, hears you mid-sentence and works your apps — with any model, on your rules.">
 <meta property="og:url" content="https://walidboulanouar.github.io/freefall/">
 <meta property="og:image" content="https://walidboulanouar.github.io/freefall/og.png">
-<meta property="og:image:width" content="1200">
-<meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:image" content="https://walidboulanouar.github.io/freefall/og.png">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
@@ -27,7 +25,7 @@
       "@type": "SoftwareApplication",
       "@id": "https://walidboulanouar.github.io/freefall/#app",
       "name": "Freefall",
-      "description": "Open-source alternative to OpenAI Skydive for Mac, Windows and Linux. You talk to your computer and it sees the screen and acts (clicks, types, scrolls) in your apps. Works with OpenAI, Anthropic, Google Gemini, OpenRouter or a local model (Ollama, LM Studio).",
+      "description": "Open-source real-time Windows agent. You speak and Freefall sees the screen, plans and acts (clicks, types, scrolls) in your apps while you keep talking. Works with OpenAI, Anthropic, Google Gemini, OpenRouter or a local model (Ollama, LM Studio).",
       "url": "https://walidboulanouar.github.io/freefall/",
       "sameAs": ["https://github.com/walidboulanouar/freefall"],
       "downloadUrl": "https://github.com/walidboulanouar/freefall/releases/tag/v0.3.0",
@@ -38,21 +36,18 @@
       "isAccessibleForFree": true,
       "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
       "featureList": [
-        "Downloads for Mac, Windows and Linux (Windows and Linux in preview)",
-        "Voice and text control of your computer",
-        "Full-duplex Live voice (opt-in): talk over it and it stops, say stop and the work stops",
-        "Picks the best working model from its public benchmark on first launch",
-        "Sign in with ChatGPT on Mac",
-        "Sees the screen and clicks, types and scrolls in your apps",
+        "Real-time agent loop: perception, planning and action run concurrently",
+        "Push-to-talk with 20 ms microphone frames; it plans while you are still speaking",
+        "Full-duplex Live voice (opt-in): talk over it and it stops instantly",
+        "Sees the screen and reads the accessibility tree of the target app",
+        "Acts in any app: clicks, types, scrolls and drags, in the background without stealing your pointer",
         "Any model: OpenAI, Anthropic, Google Gemini, OpenRouter, Ollama, LM Studio",
-        "Background mode: acts inside an app without moving your mouse pointer",
-        "MCP server so Claude Code, Codex and Cursor can drive it",
-        "Confirmation before sending messages, deleting, buying or paying, enforced in code on your computer",
-        "On Windows and Linux, nothing is captured or sent before you agree",
+        "MCP server so Claude Code, Codex and Cursor can drive the same desktop",
+        "Dry-run by default; countdown confirmations enforced in code",
         "Press Esc twice to stop everything",
         "No telemetry"
       ],
-      "dateModified": "2026-12-17"
+      "dateModified": "2026-12-19"
     },
     {
       "@type": "WebSite",
@@ -72,9 +67,10 @@
       <img class="dark" src="assets/freefall-logo-dark.png" alt="Freefall" width="107" height="24">
     </a>
     <nav aria-label="Main">
-      <a href="freefall-vs-openai-skydive/">Vs OpenAI Skydive</a>
-      <a href="best-openai-skydive-alternatives/">Alternatives</a>
-      <a href="what-leaves-your-computer/">Privacy</a>
+      <a href="#realtime">Real time</a>
+      <a href="#capabilities">Capabilities</a>
+      <a href="#how">How it works</a>
+      <a href="#install">Install</a>
       <a class="nav-gh" href="https://github.com/walidboulanouar/freefall">GitHub</a>
     </nav>
   </div>
@@ -82,74 +78,178 @@
 
 <main>
   <section class="hero wrap">
-    <h1>The open-source alternative to OpenAI Skydive</h1>
-    <p class="lede">Talk to your computer. Freefall sees the screen and clicks, types and scrolls in your apps, with any model you choose. Free and open source (MIT), on Mac, Windows and Linux.</p>
-    <a class="btn" href="https://github.com/walidboulanouar/freefall">
-      <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5l2.94 5.96 6.56.95-4.75 4.63 1.12 6.54L12 17.5l-5.87 3.08 1.12-6.54L2.5 9.41l6.56-.95z"/></svg>
-      Star on GitHub
-    </a>
-    <p class="stars"><a href="https://github.com/walidboulanouar/freefall/stargazers">24,000+ GitHub stars and 4,300+ forks</a>&nbsp;(as of 17 Dec 2026)</p>
+    <div class="pills">
+      <span class="pill"><span class="dot"></span>Open source · MIT</span>
+      <span class="pill green"><span class="dot"></span>Real-time agent</span>
+      <span class="pill">Windows 10 / 11 x64</span>
+    </div>
+    <h1>Speak.<br>It&#8217;s already done.</h1>
+    <p class="lede">Freefall is a real-time Windows agent. It sees your screen, hears you mid-sentence, and acts in your apps <strong>while you keep talking</strong> — with any model, under rules enforced on your own machine.</p>
+    <div class="cta-row">
+      <a class="btn" href="https://github.com/walidboulanouar/freefall">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5l2.94 5.96 6.56.95-4.75 4.63 1.12 6.54L12 17.5l-5.87 3.08 1.12-6.54L2.5 9.41l6.56-.95z"/></svg>
+        Star on GitHub
+      </a>
+      <a class="btn ghost" href="#install">Install</a>
+    </div>
+    <p class="stars"><a href="https://github.com/walidboulanouar/freefall/stargazers">24,000+ GitHub stars</a>&nbsp;·&nbsp;free forever&nbsp;·&nbsp;no telemetry</p>
     <div class="hero-media">
-      <img src="assets/freefall-hook-talk-small.gif" alt="Freefall in motion: you say what you want, and the Freefall companion flies to the right spot on the screen and does it." width="600" height="600" loading="eager">
+      <img src="assets/freefall-hook-talk-small.gif" alt="Freefall in motion: you say what you want and the companion flies to the right spot on screen and does it." width="600" height="600" loading="eager">
     </div>
   </section>
 
-  <section class="wrap">
-    <h2 id="whats-new">What's new in v0.3.0</h2>
-    <p class="muted small">Released 17 Dec 2026. <a href="https://github.com/walidboulanouar/freefall/releases/tag/v0.3.0">Release notes and downloads</a>.</p>
-    <p>About 200 changes since 0.2.0, most of them reported or written by people testing 0.2.0.</p>
-    <ul>
-      <li><b>Mac, Windows and Linux downloads.</b> A Mac app, a Windows installer and a Linux AppImage in one release. Windows and Linux are previews.</li>
-      <li><b>Full-duplex Live voice (opt-in).</b> Google's gemini-live-duplex-1 listens while it talks: talk over it and its voice and running actions stop; say "stop" and the work stops.</li>
-      <li><b>The best model, picked for you.</b> On first launch Freefall picks the best working model from <a href="https://github.com/walidboulanouar/freefall/blob/main/BENCHMARKS.md">its public benchmark</a>, one that passed every safety check. A model you choose always wins.</li>
-      <li><b>Sign in with ChatGPT on Mac.</b> One click runs the Codex sign-in and switches to your ChatGPT plan, with the usual disclosure first.</li>
-      <li><b>Consent before the first frame on Windows and Linux.</b> Nothing is captured or sent before you agree. The client names every service that gets your screen and asks once.</li>
-      <li><b>Push to talk always hears you.</b> When your speech-to-text has no key or is down, Freefall uses a speech model already on your computer.</li>
+  <section class="wrap" id="realtime">
+    <div class="section-head">
+      <div class="kicker">Why real time changes everything</div>
+      <h2>The wait is the product</h2>
+      <p>Most tools ask you to stop, type, wait, then check. Freefall removes the round trips: perception, planning and action run in the same breathing loop, so the computer keeps up with the speed of talking.</p>
+    </div>
+    <div class="metrics">
+      <div class="metric"><b>20 ms</b><span>microphone frames streamed while you hold the key — it starts working before you finish the sentence</span></div>
+      <div class="metric"><b>&#8804;150 ms</b><span>UI-Automation change events coalesced into a fresh table, so the model reacts to the screen as it changes</span></div>
+      <div class="metric"><b>0</b><span>round trips to review: dry-run shows the plan, confirmations approve the risky step, Esc&#160;&#215;&#160;2 cancels the rest</span></div>
+    </div>
+    <ul class="loop">
+      <li><b>Hear</b><span>Global push-to-talk captures 24&#8201;kHz mono PCM in 20&#8201;ms chunks; releasing hands over your pointer position, so &#8220;click there&#8221; lands where you point.</span></li>
+      <li><b>Think</b><span>The planner streams one command per line as it thinks — you watch each step appear in the timeline instead of staring at a spinner.</span></li>
+      <li><b>Act</b><span>Commands run against the live accessibility tree: clicks, typing, scrolling and drags in the target app, without moving your pointer in Background mode.</span></li>
+      <li><b>Interrupt</b><span>In Live mode, keep talking and Freefall drops its own voice and queued audio instantly; say &#8220;stop&#8221; and the work stops.</span></li>
     </ul>
+  </section>
 
-    <h2 id="install">Install</h2>
-    <p><b>Mac</b> (macOS 14 or later, Apple silicon): download <a href="https://github.com/walidboulanouar/freefall/releases/latest/download/Freefall-macOS.dmg"><code>Freefall-macOS.dmg</code></a>, the app and its brain in one, no Python or command line tools needed. It is not signed with an Apple Developer ID yet, so open it once, then click <b>Open Anyway</b> in System Settings &gt; Privacy &amp; Security. Or install with one line in Terminal, which checks the download against the release's <code>SHA256SUMS</code> and skips that step:</p>
+  <section class="wrap" id="capabilities">
+    <div class="section-head">
+      <div class="kicker">Capabilities</div>
+      <h2>What happens while you watch</h2>
+      <p>Eight jobs the agent does continuously, so you don&#8217;t have to.</p>
+    </div>
+    <div class="cards">
+      <div class="card">
+        <h3>Sees the real screen</h3>
+        <p>Captures the display and reads the target app&#8217;s UI-Automation tree — buttons, fields, lists, dialogs — as stable numbered controls, never by guessing pixels. Password fields are filtered out.</p>
+      </div>
+      <div class="card">
+        <h3>Listens while you talk</h3>
+        <p>A global push-to-talk shortcut drives a low-level keyboard hook that never swallows your keys, feeding WASAPI audio to speech recognition in real time. Hold, speak, release.</p>
+      </div>
+      <div class="card">
+        <h3>Talks back, live</h3>
+        <p>Optional full-duplex Live mode listens while it speaks, shows rolling transcripts, reads answers aloud with the built-in Windows voice, and yields the floor the moment you barge in.</p>
+      </div>
+      <div class="card">
+        <h3>Works inside your apps</h3>
+        <p>Clicks, types, scrolls and drags through UI Automation and SendInput. Background mode acts without touching your mouse; Drive mode borrows the real input devices after an explicit consent.</p>
+      </div>
+      <div class="card">
+        <h3>Stays reversible</h3>
+        <p>Dry-run is the default: it plans every step and posts nothing. Risky actions open an always-on-top countdown card — only your click approves, a timeout denies.</p>
+      </div>
+      <div class="card">
+        <h3>Stops on a word</h3>
+        <p>Esc twice, the Stop button or saying &#8220;stop&#8221; releases held keys and buttons, clears confirmation cards, silences audio and kills the running job.</p>
+      </div>
+      <div class="card">
+        <h3>Brings your model</h3>
+        <p>OpenAI, Anthropic, Gemini, OpenRouter, DeepSeek, a local model through Ollama or LM Studio, or the offline demo with no key at all. Keys live in Windows Credential Manager, not in files.</p>
+      </div>
+      <div class="card">
+        <h3>Joins your toolchain</h3>
+        <p>An MCP server exposes observe and act tools, so Claude Code, Codex and Cursor can drive the same verified desktop session instead of shelling out blind.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="wrap" id="how">
+    <div class="section-head">
+      <div class="kicker">How it works</div>
+      <h2>Two processes, one loop, zero cloud required</h2>
+      <p>A native Windows shell owns input, screen and windows; a local Python brain plans and checks safety. They talk over a loopback socket on 127.0.0.1 — nothing leaves your machine unless you approved a provider.</p>
+    </div>
+<pre><code>freefall.exe <span class="c">(Rust · WebView2 + Win32)</span>
+ &#9500;&#9472;&#9472; session worker &#9656; capture · UI Automation · SendInput · low-level hooks
+ &#9500;&#9472;&#9472; audio         &#9656; WASAPI mic &#8594; 24 kHz PCM16 &#8594; 20 ms frames
+ &#9500;&#9472;&#9472; overlay/tray  &#9656; click-through drawing, confirmations, single instance
+ &#9492;&#9472;&#9472; brain client  &#9656; owner-token handshake, verified per session
+        <span class="c">loopback WebSocket (127.0.0.1) + binary media frames</span>
+        &#9662;
+brain <span class="c">(Python child process, started with a fresh owner token)</span>
+ &#9500;&#9472;&#9472; planner    &#9656; streams commands one per line as it thinks
+ &#9500;&#9472;&#9472; safety gate &#9656; local rules first &#183; confirm.request &#183; deny
+ &#9492;&#9472;&#9472; speech     &#9656; push-to-talk STT · full-duplex Live · spoken replies</code></pre>
+    <p>On Windows, accessibility change events (focus, structure, properties) are marked without reading control contents, coalesced for 150&#8201;ms and turned into exactly one fresh element-table refresh — so the model reacts to the screen as it changes, not one polling cycle late.</p>
+    <ul class="ticks">
+      <li>Everything local: consent records, settings and logs stay under <code>~/.freefall</code>.</li>
+      <li>Owners only: the app proves an owner token to the brain before it may change settings or send a frame.</li>
+      <li>No telemetry: no crash reporting, no usage beacons, no phone-home.</li>
+      <li>Auditable: MIT source, a Rust core shared with the upstream project, and a regression suite of 5,000+ automated checks.</li>
+    </ul>
+  </section>
+
+  <section class="wrap" id="modes">
+    <div class="section-head">
+      <div class="kicker">Four ways to run</div>
+      <h2>Watch it first, then let go</h2>
+    </div>
+    <div class="modes">
+      <div class="mode"><b>Dry-run</b><span>Default. Plans every step, posts nothing — read the plan before anything moves.</span></div>
+      <div class="mode"><b>Background</b><span>Acts inside the target app without moving your pointer, so you keep working alongside it.</span></div>
+      <div class="mode"><b>Drive</b><span>Uses the real mouse and keyboard, unlocked by an explicit consent dialog.</span></div>
+      <div class="mode"><b>Guide</b><span>Explains, points and draws on a transparent overlay — never touches the app.</span></div>
+    </div>
+  </section>
+
+  <section class="wrap" id="install">
+    <div class="section-head">
+      <div class="kicker">Install</div>
+      <h2>Up and running in a minute</h2>
+    </div>
+    <p><b>Windows</b> (x64, preview): <a href="https://github.com/walidboulanouar/freefall/releases/latest/download/Freefall-windows-x64.msi"><code>Freefall-windows-x64.msi</code></a> — the native client and its brain in one installer. SmartScreen may warn the first time because it is not signed yet.</p>
+    <p><b>Mac</b> (macOS 14+, Apple silicon): <a href="https://github.com/walidboulanouar/freefall/releases/latest/download/Freefall-macOS.dmg"><code>Freefall-macOS.dmg</code></a>, the app and its brain in one, no Python or command-line tools needed.</p>
+    <p><b>Linux</b> x86_64 (preview): <a href="https://github.com/walidboulanouar/freefall/releases/latest/download/Freefall-linux-x86_64.AppImage"><code>Freefall-linux-x86_64.AppImage</code></a> — make it executable (<code>chmod +x</code>) and run.</p>
+    <p>Or let the one-line installer check the download against the release&#8217;s <code>SHA256SUMS</code>:</p>
 <pre><code>curl -fsSL https://walidboulanouar.github.io/freefall/install.sh | sh</code></pre>
-    <p><b>Windows</b> (preview): <a href="https://github.com/walidboulanouar/freefall/releases/latest/download/Freefall-windows-x64.msi"><code>Freefall-windows-x64.msi</code></a>, the Windows client and its brain in one installer. It is not signed yet, so SmartScreen may warn the first time.</p>
-    <p><b>Linux</b> x86_64 (preview): <a href="https://github.com/walidboulanouar/freefall/releases/latest/download/Freefall-linux-x86_64.AppImage"><code>Freefall-linux-x86_64.AppImage</code></a>. Make it executable (<code>chmod +x Freefall-linux-x86_64.AppImage</code>) and run it, or use the same one-line installer.</p>
-    <p>On the Mac, onboarding signs you in with an agent you already use (or a key, saved in your login Keychain), asks for permissions and picks a speech model. "See it work first" shows a safe dry run before any setup. To build from source instead, see the <a href="https://github.com/walidboulanouar/freefall#readme">README</a>.</p>
+    <p>Onboarding picks a model (or the offline demo), stores keys in your system credential store, asks for screen and accessibility permissions, and offers a safe dry run before anything else. Build from source: see the <a href="https://github.com/walidboulanouar/freefall#readme">README</a>.</p>
+  </section>
 
-    <h2>Why Freefall</h2>
-    <ul>
-      <li><b>Mac, Windows and Linux.</b> One open-source agent on all three; Windows and Linux are in preview. OpenAI Skydive launched for macOS only.</li>
-      <li><b>Any model, the best one by default.</b> OpenAI, Anthropic, Google Gemini, OpenRouter, your ChatGPT plan, or a local model with Ollama or LM Studio. On first launch it picks the best working model from its public benchmark. OpenAI Skydive works only with OpenAI's model.</li>
-      <li><b>Free.</b> MIT licensed. You pay only your own model API usage, or nothing with a local model. Skydive needs a ChatGPT Pro plan ($100+ a month) or a Business Premium seat.</li>
-      <li><b>A voice you can interrupt.</b> Full-duplex Live voice (opt-in) stops when you talk over it, and "stop" stops the work.</li>
-      <li><b>Background mode.</b> Acts inside an app without moving your mouse pointer, so you keep working.</li>
-      <li><b>Safety checks in code.</b> A confirmation before sending messages, deleting, buying or paying is enforced on your computer, not left to the model. Quitting an app or closing a window always asks. Press Esc twice to stop everything.</li>
-      <li><b>You know what it sends.</b> Freefall names every hosted service that gets your screen, text or audio, you can limit capture to the one app you pick, and there is no telemetry. <a href="what-leaves-your-computer/">What leaves your computer</a>.</li>
-      <li><b>Other agents can drive it.</b> An MCP server lets Claude Code, Codex and Cursor use it.</li>
-    </ul>
+  <section class="wrap" id="faq">
+    <div class="section-head">
+      <div class="kicker">FAQ</div>
+      <h2>Straight answers</h2>
+    </div>
+    <div class="faq">
+      <details open>
+        <summary>Do I need a ChatGPT Pro plan?</summary>
+        <p>No. Freefall is MIT-licensed and free. It works with OpenAI, Anthropic, Gemini, OpenRouter, DeepSeek, or a local model through Ollama or LM Studio — you only pay the API usage you choose, or nothing at all.</p>
+      </details>
+      <details>
+        <summary>Can I interrupt it mid-task?</summary>
+        <p>Yes — that is the point of the design. In Live mode, talking over Freefall stops its voice and running actions immediately. Esc twice or saying &#8220;stop&#8221; halts everything at any moment, releases held keys and clears pending confirmations.</p>
+      </details>
+      <details>
+        <summary>What does it send off my computer?</summary>
+        <p>Only what you approve. Before the first frame to any hosted service, Freefall names every recipient and asks once. Capture can be limited to the single app you pick, there is no telemetry, and everything else stays on disk under your profile.</p>
+      </details>
+      <details>
+        <summary>Which Windows versions?</summary>
+        <p>Windows 10 and 11, x64. The Mac and Linux builds exist too, but this repository&#8217;s focus is the native Windows experience.</p>
+      </details>
+    </div>
+  </section>
 
-    <h2>Since launch</h2>
-    <p class="muted small">As of 17 Dec 2026.</p>
-    <ul class="facts">
-      <li><b>24,000+ stars</b>on GitHub</li>
-      <li><b>4,300+ forks</b>on GitHub</li>
-      <li><b>About 200 changes</b>in v0.3.0, most from people testing 0.2.0</li>
-      <li><b>3 platforms</b>Mac, Windows and Linux</li>
-    </ul>
-    <p>Freefall was built in about 30 minutes on the night OpenAI Skydive launched (14 Dec 2026), using Skydive itself. Three days later, v0.3.0 ships for Mac, Windows and Linux (<a href="https://github.com/walidboulanouar/freefall/releases/tag/v0.3.0">release</a>).</p>
+  <section class="wrap cta">
+    <h2>Talk to your PC like it&#8217;s already listening.</h2>
+    <p>Freefall is open source under the MIT license. If it saves you an afternoon, star it — it helps other people find it.</p>
+    <a class="btn" href="https://github.com/walidboulanouar/freefall">Star on GitHub</a>
+  </section>
 
-    <h2>Read next</h2>
+  <section class="wrap">
+    <h2 id="read">Read next</h2>
     <ul class="links">
-      <li><a href="best-openai-skydive-alternatives/">Best OpenAI Skydive alternatives</a><br><span class="muted small">Verdict, comparison table with Opensky, DeskDive, Open Skydive and OpenDive, and FAQ, dated 17 Dec 2026.</span></li>
+      <li><a href="best-openai-skydive-alternatives/">Best OpenAI Skydive alternatives</a><br><span class="muted small">Verdict, comparison table and FAQ.</span></li>
       <li><a href="freefall-vs-openai-skydive/">Freefall vs OpenAI Skydive</a><br><span class="muted small">Models, price, platforms, region limits and safety, side by side.</span></li>
-      <li><a href="freefall-vs-opensky/">Freefall vs Opensky</a><br><span class="muted small">The two open-source OpenAI Skydive alternatives, compared.</span></li>
-      <li><a href="openai-skydive-alternative-windows/">OpenAI Skydive alternative for Windows</a> and <a href="openai-skydive-alternative-linux/">for Linux</a><br><span class="muted small">What runs there today. Freefall v0.3.0 has a Windows installer and a Linux AppImage (preview).</span></li>
-      <li><a href="openai-skydive-alternative-france-eu/">OpenAI Skydive alternative in France and the EU</a><br><span class="muted small">No Business Premium seat needed, and data can stay on your computer.</span></li>
+      <li><a href="openai-skydive-alternative-windows/">OpenAI Skydive alternative for Windows</a><br><span class="muted small">What runs there today, and how Freefall approaches it.</span></li>
       <li><a href="what-leaves-your-computer/">What leaves your computer</a><br><span class="muted small">Frames, audio and accessibility text, per provider.</span></li>
     </ul>
-
-    <div class="cta">
-      <p>If Freefall is useful to you, star it on GitHub. It helps other people find it.</p>
-      <a class="btn" href="https://github.com/walidboulanouar/freefall">Star on GitHub</a>
-    </div>
   </section>
 </main>
 

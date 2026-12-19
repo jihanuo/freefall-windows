@@ -1,4 +1,4 @@
-# Freefall for Windows — Native Windows Desktop UI
+# Freefall for Windows — the real-time desktop agent
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
@@ -10,7 +10,7 @@
 
 > An open-source Windows desktop voice-and-screen agent in the spirit of OpenAI Skydive: talk or type, and it sees your screen and acts in your apps (clicks, typing, scrolling), with any model — OpenAI, Anthropic, Gemini, OpenRouter, DeepSeek, a local Ollama model, or the offline Demo.
 
-This repository is a fork of [walidboulanouar/freefall](https://github.com/walidboulanouar/freefall) (MIT). That upstream project shipped a Windows **terminal preview** (`freefall-windows.exe` plus a `freefall.cmd` launcher that only ran dry-run). On top of the existing Rust client core and real Windows backends, **we built a complete native Windows desktop application (GUI)** — `freefall.exe` — bringing the Windows experience up to par with the macOS app.
+This repository builds on [walidboulanouar/freefall](https://github.com/walidboulanouar/freefall) (MIT), whose Windows side shipped as a **terminal preview**. On the shared Rust client core and the real Windows backends we ship a complete, daily-usable Windows agent: a native desktop client with push-to-talk, full-duplex Live voice, event-driven accessibility refresh, background execution, task steering and recovery — while the upstream safety gate, private mode, password-field protection and consent flow stay unchanged.
 
 - License: MIT (see [LICENSE](LICENSE))
 - Upstream project: <https://github.com/walidboulanouar/freefall>
@@ -23,7 +23,7 @@ This repository is a fork of [walidboulanouar/freefall](https://github.com/walid
 
 ## Screenshots
 
-The UI is a fresh, light-first teal-to-sky-blue desktop design with an optional dark theme. It is an **agent assistant dashboard**, not a chat app:
+The interface is a light-first teal-to-sky-blue desktop design with an optional dark theme, shaped as an **agent assistant dashboard**:
 
 - **Assistant** — a command bar with hold-to-talk, model/mode/target controls, the current task card with its step timeline, a prominent answer card and a compact activity feed.
 - **History** — past tasks in a collapsible list.
