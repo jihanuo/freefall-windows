@@ -40,6 +40,16 @@ pub enum AxAction {
     Insert(String),
 }
 
+/// One coalesced "the tree changed" mark from a platform UI event (guide
+/// §5.1). `at_ms` is when the first event of the burst landed, on
+/// [`crate::clock`]; `marks` is how many events the platform collapsed into
+/// this one mark. A backend with no event source never returns one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct RefreshMark {
+    pub at_ms: u64,
+    pub marks: u64,
+}
+
 pub trait Accessibility {
     /// The bound target's accessibility tree, rects in pixels of the frame
     /// that shows `region` at `frame` size. Reads only that process.
@@ -48,6 +58,12 @@ pub trait Accessibility {
     /// Act on an element without the pointer (invoke, focus, set value).
     /// Returns the `observed.via` value: ax-press, ax-focus, ax-insert, ax-value.
     fn act(&mut self, target: TargetBinding, element: &AxElement, action: &AxAction) -> Result<&'static str, String>;
+    /// Take the platform's pending UI-event mark, once per burst. Called by
+    /// the capture thread (`Client::refresh_tick`), never by the callback:
+    /// a callback only marks. Default: no event source.
+    fn take_refresh_mark(&mut self) -> Option<RefreshMark> {
+        None
+    }
 }
 
 pub trait Input {

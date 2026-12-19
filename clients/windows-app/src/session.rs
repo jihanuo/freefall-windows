@@ -598,6 +598,35 @@ impl Worker {
                     }
                 }
             }
+            // A UIA event of the target arrived: re-read its tree and send the
+            // table now, instead of waiting for the next 450 ms period. The
+            // periodic capture below stays as the fallback; both go through
+            // send_table's de-duplication, so one change is sent once.
+            let mut refresh_failed = None;
+            let refreshed = if (self.active || self.live) && !drop_run {
+                match run.client.refresh_tick() {
+                    Ok(sent) => sent,
+                    Err(e) => {
+                        refresh_failed = Some(e);
+                        false
+                    }
+                }
+            } else {
+                false
+            };
+            if refreshed {
+                self.last_capture_error = None;
+                self.last_frame = Instant::now();
+            }
+            if let Some(e) = refresh_failed {
+                let once = self
+                    .last_capture_error
+                    .is_none_or(|t| t.elapsed() >= Duration::from_secs(5));
+                if once {
+                    self.last_capture_error = Some(Instant::now());
+                    (self.emit)(SessionEvent::Log(format!("refresh: {e}")));
+                }
+            }
             // Agent voice chunks from the brain are queued after the events
             // below: an interrupted reply stops the speaker first, so nothing
             // of it reaches the queue (the client already dropped its chunks).
