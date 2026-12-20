@@ -27,18 +27,33 @@ const TRAY_TITLE: &str = "FreefallTray";
 const WM_TRAY: u32 = WM_APP + 1;
 const WM_APP_SHOW: u32 = WM_APP + 2;
 const CMD_OPEN: usize = 1;
-const CMD_STOP: usize = 2;
-const CMD_QUIT: usize = 3;
+const CMD_QUICK: usize = 2;
+const CMD_STOP: usize = 3;
+const CMD_QUIT: usize = 4;
 const MUTEX_NAME: &str = "Local\\FreefallAppWindows";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TrayEvent {
     /// Left click or "Open Freefall": show the main window.
     Show,
+    /// "Quick input": open the floating quick panel without the Manager.
+    Quick,
     /// "Stop": stop the running task / live voice.
     Stop,
     /// "Quit Freefall": exit.
     Quit,
+}
+
+/// The tray menu item id mapped to its event. Kept as a function so the
+/// mapping is testable without a window procedure.
+fn command_event(id: usize) -> Option<TrayEvent> {
+    match id {
+        CMD_OPEN => Some(TrayEvent::Show),
+        CMD_QUICK => Some(TrayEvent::Quick),
+        CMD_STOP => Some(TrayEvent::Stop),
+        CMD_QUIT => Some(TrayEvent::Quit),
+        _ => None,
+    }
 }
 
 static SINK: OnceLock<Mutex<Option<Sender<TrayEvent>>>> = OnceLock::new();
@@ -76,6 +91,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                 unsafe {
                     if let Ok(menu) = CreatePopupMenu() {
                         let _ = AppendMenuW(menu, MF_STRING, CMD_OPEN, w!("Open Freefall"));
+                        let _ = AppendMenuW(menu, MF_STRING, CMD_QUICK, w!("Quick input"));
                         let _ = AppendMenuW(menu, MF_STRING, CMD_STOP, w!("Stop"));
                         let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
                         let _ = AppendMenuW(menu, MF_STRING, CMD_QUIT, w!("Quit Freefall"));
@@ -100,11 +116,10 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             LRESULT(0)
         }
         WM_COMMAND => {
-            match wparam.0 & 0xFFFF {
-                CMD_OPEN => emit(TrayEvent::Show),
-                CMD_STOP => emit(TrayEvent::Stop),
-                CMD_QUIT => emit(TrayEvent::Quit),
-                _ => {}
+            // The menu item id is the low word of wparam; unknown ids (another
+            // window's command) are ignored.
+            if let Some(ev) = command_event(wparam.0 & 0xFFFF) {
+                emit(ev);
             }
             LRESULT(0)
         }
@@ -281,5 +296,28 @@ pub fn message_box(title: &str, text: &str) {
     // SAFETY: both strings are NUL-terminated; MB_OK shows and returns after OK.
     unsafe {
         MessageBoxW(None, PCWSTR(m.as_ptr()), PCWSTR(t.as_ptr()), MB_OK | MB_ICONINFORMATION);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn menu_items_map_to_events() {
+        // The four items the menu adds, and the Windows ids they carry.
+        assert_eq!(command_event(CMD_OPEN), Some(TrayEvent::Show));
+        assert_eq!(command_event(CMD_QUICK), Some(TrayEvent::Quick));
+        assert_eq!(command_event(CMD_STOP), Some(TrayEvent::Stop));
+        assert_eq!(command_event(CMD_QUIT), Some(TrayEvent::Quit));
+        assert_eq!(command_event(0), None);
+        assert_eq!(command_event(99), None);
+        // Ids must not collide, or "Quick input" would open the Manager.
+        let ids = [CMD_OPEN, CMD_QUICK, CMD_STOP, CMD_QUIT];
+        for (i, a) in ids.iter().enumerate() {
+            for b in &ids[i + 1..] {
+                assert_ne!(a, b);
+            }
+        }
     }
 }
