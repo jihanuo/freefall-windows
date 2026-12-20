@@ -21,6 +21,18 @@ This repository builds on [walidboulanouar/freefall](https://github.com/walidbou
 
 ---
 
+## Status
+
+The website and this README share the same three-state table.
+
+| State | Items |
+|---|---|
+| Source preview | Application, build scripts and docs are public; no signed Windows installer is published yet |
+| Being verified | Event-driven UIA refresh, audio interruption and input paths have automated cases; real-machine recordings are pending |
+| In development | Authenticode signing, per-monitor overlays, packaged release artifacts |
+
+---
+
 ## Screenshots
 
 The interface is a light-first teal-to-sky-blue desktop design with an optional dark theme, shaped as an **agent assistant dashboard**:
