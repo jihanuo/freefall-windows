@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en" data-theme="light" data-view="icon">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Freefall Floating</title>
+<!-- FF_STYLE_BEGIN -->
+<style>
+/* In release builds `src/floating.rs` replaces this whole block with the text
+   of ui/floating.css between the FF_STYLE_BEGIN / FF_STYLE_END markers, so the
+   window never needs the source directory. The block here is only a marker and
+   a readable standalone fallback. */
+.placeholder { display: none; }
+</style>
+<!-- FF_STYLE_END -->
+</head>
+<body>
+<!-- One document, three views (icon, capsule, quick); the active one has
+     `data-active`. The host switches with window.__floating.mode("..."). -->
+<div id="view-icon" class="view" data-view="icon" hidden>
+  <button id="icon-btn" class="icon-btn" type="button" aria-label="Open Freefall quick panel" aria-haspopup="dialog" tabindex="0">
+    <span class="icon-mark" aria-hidden="true"></span>
+  </button>
+  <span id="icon-ring" class="icon-ring" aria-hidden="true"></span>
+</div>
+
+<div id="view-capsule" class="view" data-view="capsule" hidden>
+  <div id="capsule" class="capsule" role="group" aria-label="Freefall status">
+    <span id="cap-mic" class="cap-mic" data-mic="off" aria-hidden="true">
+      <svg class="mic-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/></svg>
+      <span class="bars" id="cap-bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+    </span>
+    <div class="cap-body">
+      <div id="cap-title" class="cap-title">Freefall</div>
+      <div id="cap-sub" class="cap-sub" hidden></div>
+    </div>
+    <div class="cap-actions">
+      <button id="cap-confirm" class="cap-btn cap-btn-ghost" type="button" hidden aria-label="Needs your confirmation: open the confirmation card" tabindex="0">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/><path d="m9 12 2 2 4-4"/></svg>
+        Confirm
+      </button>
+      <button id="cap-pause" class="cap-btn cap-btn-ghost" type="button" hidden aria-label="Pause the task" tabindex="0">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M9 5v14"/><path d="M15 5v14"/></svg>
+      </button>
+      <button id="cap-resume" class="cap-btn cap-btn-ghost" type="button" hidden aria-label="Resume the task" tabindex="0">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 4 13 8-13 8Z"/></svg>
+      </button>
+      <button id="cap-stop" class="cap-btn cap-btn-stop" type="button" hidden aria-label="Stop" tabindex="0">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
+      </button>
+    </div>
+  </div>
+</div>
+
+<div id="view-quick" class="view" data-view="quick" hidden>
+  <form id="quick" class="quick" role="dialog" aria-label="Ask Freefall">
+    <div class="quick-head">
+      <span class="quick-brand" aria-hidden="true"><span class="icon-mark"></span></span>
+      <label class="sr-only" for="q-input">Ask Freefall</label>
+      <input id="q-input" class="q-input" type="text" autocomplete="off" spellcheck="false" maxlength="4000"
+             placeholder="Ask Freefall&hellip;" enterkeyhint="send" tabindex="0">
+      <button id="q-send" class="q-send" type="submit" aria-label="Send" tabindex="0">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4Z"/></svg>
+      </button>
+    </div>
+    <div class="quick-body" role="log" aria-label="Conversation" aria-live="polite"></div>
+    <div class="quick-foot">
+      <button id="q-live" class="q-toggle" type="button" aria-pressed="false" aria-label="Live listening" tabindex="0" disabled>
+        <span class="live-dot" aria-hidden="true"></span>
+        <span class="q-toggle-label">Live</span>
+      </button>
+      <span id="q-status" class="q-status" role="status" aria-live="polite">Ready</span>
+      <span class="q-spacer"></span>
+      <button id="q-stop" class="q-stop" type="button" aria-label="Stop everything" tabindex="0" disabled>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
+        <span>Stop</span>
+      </button>
+      <button id="q-close" class="q-close" type="button" aria-label="Close (Escape)" tabindex="0">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+      </button>
+    </div>
+  </form>
+</div>
+
+<div id="offline" class="offline" hidden>Host not connected</div>
+<!-- FF_SCRIPT_BEGIN -->
+<script>
+/* In release builds `src/floating.rs` replaces this block with the text of
+   ui/floating.js between the FF_SCRIPT_BEGIN / FF_SCRIPT_END markers. */
+window.__floating = { state() {}, mode() {}, mock() {} };
+document.getElementById('offline').hidden = false;
+</script>
+<!-- FF_SCRIPT_END -->
+</body>
+</html>
