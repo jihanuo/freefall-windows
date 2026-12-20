@@ -143,7 +143,25 @@ fn apply_effects(
             }
         }
     }
+    if let Some(slot) = DESKTOP_SLICE.get()
+        && let Ok(mut slice) = slot.lock()
+    {
+        // The Manager's copy of the same facts: the reducer's state, not a
+        // second one.
+        let snap = interaction::snapshot_stored(interaction, interaction.settings());
+        *slice = json!({
+            "surface": snap.get("surface").cloned().unwrap_or(Value::Null),
+            "mic": snap.get("mic").cloned().unwrap_or(Value::Null),
+            "speech": snap.get("speech").cloned().unwrap_or(Value::Null),
+            "task_phase": snap.get("task").and_then(|t| t.get("phase")).cloned().unwrap_or(Value::Null),
+            "capabilities": snap.get("capabilities").cloned().unwrap_or(Value::Null),
+        });
+    }
 }
+
+/// The Manager's copy of the desktop slice; `apply_effects` writes it and the
+/// snapshot reads it, so both windows show one truth.
+static DESKTOP_SLICE: std::sync::OnceLock<std::sync::Mutex<Value>> = std::sync::OnceLock::new();
 
 /// Re-arm the single auto-hide timer when the reducer set one. The reducer
 /// owns the deadline (a local `Instant`), so the loop's `Tick` is only a wake
@@ -330,6 +348,12 @@ impl UiState {
             "mic_available": self.mic_available,
             "hotkey": self.hotkey_label,
             "icon": icon_data_url(),
+            // The Manager reads this slice for the desktop card and the
+            // honest capability hints (contract section 8).
+            "desktop": DESKTOP_SLICE
+                .get()
+                .and_then(|m| m.lock().ok().map(|v| v.clone()))
+                .unwrap_or(Value::Null),
         })
     }
 }
