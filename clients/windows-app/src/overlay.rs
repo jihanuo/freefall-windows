@@ -93,6 +93,9 @@ impl Rect {
 /// overlay never draws it, so it is not repeated here.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Annotation {
+    /// The wire key is `annotation_id` (contract section 9); the Rust field
+    /// keeps the shorter name.
+    #[serde(rename = "annotation_id")]
     pub id: String,
     /// Global physical pixels.
     pub rect: Rect,
@@ -217,11 +220,19 @@ pub fn validate(a: &Annotation, overlay: Rect) -> Result<(), Reject> {
     if right > i64::from(i32::MAX) || bottom > i64::from(i32::MAX) {
         return Err(Reject::Invalid);
     }
-    if right <= i64::from(overlay.x)
-        || bottom <= i64::from(overlay.y)
-        || i64::from(a.rect.x) >= overlay.right()
-        || i64::from(a.rect.y) >= overlay.bottom()
-    {
+    // Reject a rect that is entirely outside this window. A rect that
+    // merely starts exactly on the right/bottom edge has no overlap at all
+    // and is outside too (exclusive edges); one that starts inside and runs
+    // past the edge is kept — the overlay clips it and the browser drops the
+    // off-canvas part, so a slightly overshooting target stays visible.
+    if right <= i64::from(overlay.x) || bottom <= i64::from(overlay.y) {
+        return Err(Reject::OutOfBounds); // no left/top overlap
+    }
+    if i64::from(a.rect.x) >= overlay.right() || i64::from(a.rect.y) >= overlay.bottom() {
+        return Err(Reject::OutOfBounds); // starts on or past the right/bottom edge
+    }
+    // An edge landing exactly on the overlay's edge has zero overlap: outside.
+    if right == overlay.right() || bottom == overlay.bottom() {
         return Err(Reject::OutOfBounds);
     }
     Ok(())
@@ -258,6 +269,15 @@ pub fn script_for(command: &Value) -> Option<String> {
 
 /// An [`Annotation`] from an `upsert` object or from an `annotation` string.
 fn annotation_of(v: &Value) -> Option<Annotation> {
+    // A zero-area rect is not an annotation (validate() would say so later;
+    // refusing it here keeps a bad command off the WebView entirely).
+    if let Some(rect) = v.get("rect") {
+        let w = rect.get("w").and_then(Value::as_i64).unwrap_or(0);
+        let h = rect.get("h").and_then(Value::as_i64).unwrap_or(0);
+        if w <= 0 || h <= 0 {
+            return None;
+        }
+    }
     match v.get("annotation").and_then(Value::as_str) {
         Some(text) => serde_json::from_str(text).ok(),
         None => serde_json::from_value(v.clone()).ok(),
@@ -266,10 +286,7 @@ fn annotation_of(v: &Value) -> Option<Annotation> {
 
 fn id_of(v: &Value) -> Option<String> {
     let id = v.get("annotation_id").or_else(|| v.get("id"))?;
-    if let Some(s) = id.as_str().filter(|s| !s.is_empty()) {
-        return Some(s.to_string());
-    }
-    id.as_u64().map(|n| n.to_string())
+    id.as_str().filter(|s| !s.is_empty()).map(str::to_string)
 }
 
 fn gen_of(v: &Value) -> Option<u64> {
@@ -299,8 +316,8 @@ fn remove_script(id: String) -> String {
     format!("window.__overlay && window.__overlay.remove({});", escape_inline_script(&arg))
 }
 
-fn clear_script(gen: u64, seq: u64) -> String {
-    format!("window.__overlay && window.__overlay.clear({gen}, {seq});")
+fn clear_script(generation: u64, seq: u64) -> String {
+    format!("window.__overlay && window.__overlay.clear({generation}, {seq});")
 }
 
 fn origin_script(x: i32, y: i32) -> String {
@@ -350,14 +367,14 @@ mod tests {
 
     const OVERLAY: Rect = Rect::new(0, 0, 1920, 1080);
 
-    fn ann(id: &str, x: i32, y: i32, w: i32, h: i32, gen: u64, seq: u64) -> Annotation {
+    fn ann(id: &str, x: i32, y: i32, w: i32, h: i32, generation: u64, seq: u64) -> Annotation {
         Annotation {
             id: id.to_string(),
             rect: Rect::new(x, y, w, h),
             label: None,
             style: "outline".to_string(),
             ttl_ms: DEFAULT_TTL_MS,
-            generation: gen,
+            generation,
             seq,
             task_revision: 2,
         }

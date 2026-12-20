@@ -222,7 +222,20 @@ window.__overlay = {
     if (items.length > 48) items.splice(0, items.length - 48);
     kick();
   },
-  clear() { items = []; kick(); },
+  // `add`/`clear` are path 1 (legacy Draw): `clear()` with no arguments
+  // drops the frame-pixel items. The contract's path-2 `clear(gen, seq)` is
+  // dispatched by argument count, so one name has one documented meaning.
+  clear(gen, seq) {
+    if (arguments.length >= 2) {
+      annotations.clear();
+      currentGen = Math.max(currentGen, Number(gen) || 0);
+      clearedSeq = Math.max(clearedSeq, Number(seq) || lastSeq);
+      kick();
+      return;
+    }
+    items = [];
+    kick();
+  },
   setOrigin(origin) {
     if (Array.isArray(origin) && origin.length === 2) overlayOrigin = [Number(origin[0]) || 0, Number(origin[1]) || 0];
     kick();
@@ -255,11 +268,9 @@ window.__overlay = {
   remove(id) {
     if (annotations.delete(String(id))) kick();
   },
+  /// Explicit alias, for callers that prefer a name without a dispatch.
   clearAnnotations(gen, seq) {
-    annotations.clear();
-    currentGen = Math.max(currentGen, Number(gen) || 0);
-    clearedSeq = Math.max(clearedSeq, Number(seq) || lastSeq);
-    kick();
+    return this.clear(gen, seq);
   },
   selfTest() {
     // QA entry: a host evaluates this and reads the counts back.

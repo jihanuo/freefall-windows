@@ -12,7 +12,12 @@
 
 mod audio;
 mod brain;
+mod floating;
 mod hotkey;
+mod interaction;
+mod overlay;
+mod placement;
+mod presentation_settings;
 mod session;
 mod settings;
 mod tray;
@@ -20,7 +25,7 @@ mod tts;
 
 use std::path::PathBuf;
 use std::sync::mpsc::Sender;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use freefall_client_core::protocol::Mode;
 use serde::Serialize;
@@ -35,7 +40,8 @@ use wry::{WebView, WebViewBuilder};
 use audio::Mic;
 use brain::BrainHandle;
 use hotkey::{Hotkey, HotkeyEvent, HotkeyMonitor};
-use session::{AppInfo, Configure, SessionEvent, UiCommand};
+use interaction::{ControlKind, InteractionEvent, Notice, Surface, TaskPhase, TaskView};
+use session::{AppInfo, Configure, SessionEvent, TaskOp, UiCommand};
 use settings::{KEY_ACCOUNTS, PROVIDERS, Settings, delete_key, set_launch_at_login, settings_for_ui, store_key};
 use tray::{Tray, TrayEvent};
 
@@ -45,16 +51,122 @@ const OVERLAY_HTML: &str = include_str!("../ui/overlay.html");
 const ICON_RGBA: &[u8] = include_bytes!("../assets/icon-48.rgba");
 const ICON_PNG: &[u8] = include_bytes!("../assets/icon-64.png");
 
+/// The loop's messages. `Clone` exists because tao clones the window target
+/// that owns the proxy, not because a message is ever duplicated.
+#[derive(Clone)]
 enum MainMsg {
     Session(SessionEvent),
     Tray(TrayEvent),
     Hotkey(HotkeyEvent),
-    Brain(Result<BrainHandle, String>),
+    /// The brain handle arrives here by reference-counted slot (`None` when
+    /// cloning a message, which never happens).
+    Brain(Option<std::sync::Arc<std::sync::Mutex<BrainHandle>>>, Option<String>),
     Watch,
     Ipc(Value),
     IpcConfirm(Value),
     IpcOverlay(Value),
+    IpcFloating(Value),
+    /// The auto-hide timer the reducer scheduled for a result notice.
+    Tick,
 }
+
+/// Run the effects a reduction asks for. The windows are touched only here,
+/// never from the reducer: a render failure cannot change task or capture
+/// state.
+fn apply_effects(
+    interaction: &mut interaction::Interaction,
+    effects: Vec<interaction::Effect>,
+    floating: &Option<floating::Floating>,
+    main_window: &tao::window::Window,
+    session_tx: &Sender<UiCommand>,
+    speaker: &Option<tts::Speaker>,
+) {
+    use interaction::Effect;
+    let idle_icon = interaction.settings().idle_visibility == presentation_settings::IdleVisibility::Icon;
+    for effect in effects {
+        match effect {
+            Effect::ShowCapsule | Effect::HideToIcon | Effect::HideAll => {
+                if let Some(f) = floating {
+                    let _ = f.set_surface(interaction.surface(), idle_icon);
+                }
+            }
+            Effect::ShowQuick => {
+                if let Some(f) = floating
+                    && let Err(e) = f.set_surface(Surface::QuickPanel, idle_icon)
+                {
+                    eprintln!("{e}");
+                }
+            }
+            Effect::ShowManager => {
+                main_window.set_visible(true);
+                main_window.set_minimized(false);
+                main_window.set_focus();
+            }
+            Effect::OpenConfirm | Effect::CloseConfirm => {
+                // The confirmation card is owned by the existing confirm flow
+                // (SessionEvent::Confirm / ConfirmDone); nothing here approves.
+            }
+            Effect::StopSpeaking => {
+                let _ = session_tx.send(UiCommand::StopSpeaking);
+                if let Some(sp) = speaker {
+                    sp.stop();
+                }
+            }
+            Effect::Send(cmd) => {
+                let _ = session_tx.send(cmd);
+            }
+            Effect::TaskControl {
+                task_id,
+                revision,
+                kind,
+                instruction,
+            } => {
+                let op = match kind {
+                    ControlKind::Pause => TaskOp::Pause,
+                    ControlKind::Resume => TaskOp::Resume,
+                    ControlKind::Cancel => TaskOp::Cancel,
+                    ControlKind::Revise => TaskOp::Revise {
+                        instruction: instruction.unwrap_or_default(),
+                    },
+                };
+                let _ = session_tx.send(UiCommand::TaskControl {
+                    task_id,
+                    revision,
+                    op,
+                });
+            }
+            Effect::Refresh => {
+                if let Some(f) = floating {
+                    let snap = interaction::snapshot_stored(interaction, interaction.settings());
+                    f.push(&snap);
+                }
+            }
+        }
+    }
+}
+
+/// Re-arm the single auto-hide timer when the reducer set one. The reducer
+/// owns the deadline (a local `Instant`), so the loop's `Tick` is only a wake
+/// signal: `apply_interaction` posts it, and a firing `Tick` after a new task
+/// started is a no-op in the reducer.
+fn schedule_tick(interaction: &interaction::Interaction) {
+    if let Some(left) = interaction.auto_hide_left(Instant::now()) {
+        // One dispatcher per process: the thread posts a weak-style event.
+        if let Some(tx) = TICK_SENDER.get() {
+            let tx = tx.clone();
+            std::thread::Builder::new()
+                .name("freefall-tick".into())
+                .spawn(move || {
+                    std::thread::sleep(left);
+                    let _ = tx.send(());
+                })
+                .ok();
+        }
+    }
+}
+
+/// The event loop's proxy, parked where `schedule_tick` can reach it.
+static TICK_SENDER: std::sync::OnceLock<Sender<()>> = std::sync::OnceLock::new();
 
 #[derive(Clone, Serialize)]
 struct ConfirmUi {
@@ -317,8 +429,11 @@ fn start_brain_async(settings: Settings, proxy: EventLoopProxy<MainMsg>) {
         .name("freefall-brain-start".into())
         .spawn(move || {
             let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("freefall.exe"));
-            let result = BrainHandle::start(&settings, &exe);
-            let _ = proxy.send_event(MainMsg::Brain(result));
+            let result = match BrainHandle::start(&settings, &exe) {
+                Ok(h) => (Some(std::sync::Arc::new(std::sync::Mutex::new(h))), None),
+                Err(e) => (None, Some(e)),
+            };
+            let _ = proxy.send_event(MainMsg::Brain(result.0, result.1));
         })
         .ok();
 }
@@ -382,6 +497,91 @@ fn exclude_from_capture(title: &str) {
     }
 }
 
+/// The physical rectangles of every monitor (`rcMonitor` and `rcWork`) plus
+/// the effective DPI, read once per placement. tao 0.38 exposes position and
+/// size only, so the work area (taskbar, app bars) comes from Win32: the same
+/// monitor list judging the geometry is the one the shell is placed on.
+fn monitor_infos(window: &tao::window::Window) -> Vec<placement::MonitorInfo> {
+    use windows::Win32::Foundation::RECT;
+    use windows::Win32::Graphics::Gdi::{
+        EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITORINFO,
+        MonitorFromPoint, MonitorFromWindow,
+    };
+    use windows::Win32::UI::HiDpi::GetDpiForMonitor;
+    use windows::Win32::UI::WindowsAndMessaging::MONITORINFOF_PRIMARY;
+
+    fn wide(s: &std::ffi::OsStr) -> Vec<u16> {
+        use std::os::windows::ffi::OsStrExt;
+        s.encode_wide().chain(std::iter::once(0)).collect()
+    }
+
+    fn info_of(mon: HMONITOR, primary_hint: bool) -> Option<placement::MonitorInfo> {
+        let mut mi = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        // SAFETY: `mi` is a valid out-parameter with cbSize set.
+        if unsafe { GetMonitorInfoW(mon, &mut mi) }.as_bool() == false {
+            return None;
+        }
+        let mut dpi_x = 96u32;
+        let mut dpi_y = 96u32;
+        // SAFETY: valid handle and out-parameters; MDT_EFFECTIVE_DPI = 0.
+        let _ = unsafe { GetDpiForMonitor(mon, windows::Win32::UI::HiDpi::MDT_EFFECTIVE_DPI, &mut dpi_x, &mut dpi_y) };
+        let rect = |r: RECT| placement::Rect::new(r.left, r.top, r.right - r.left, r.bottom - r.top);
+        Some(placement::MonitorInfo {
+            // The bounds are stable for a given display arrangement and need
+            // no wide-string conversion of MONITORINFOEXW.
+            id: format!("{},{},{}x{}", mi.rcMonitor.left, mi.rcMonitor.top,
+                        mi.rcMonitor.right - mi.rcMonitor.left,
+                        mi.rcMonitor.bottom - mi.rcMonitor.top),
+            work: rect(mi.rcWork),
+            scale: (dpi_x as f64 / 96.0).clamp(0.5, 4.0),
+            primary: primary_hint || (mi.dwFlags & MONITORINFOF_PRIMARY) != 0,
+            bounds: rect(mi.rcMonitor),
+        })
+    }
+
+    let mut out: Vec<placement::MonitorInfo> = Vec::new();
+    // SAFETY: the callback only pushes owned data; lparam points at `out`.
+    unsafe extern "system" fn cb(mon: HMONITOR, _dc: HDC, _r: *mut RECT, data: windows::Win32::Foundation::LPARAM) -> windows::core::BOOL {
+        let out = unsafe { &mut *(data.0 as *mut Vec<placement::MonitorInfo>) };
+        if let Some(m) = info_of(mon, false) {
+            out.push(m);
+        }
+        windows::core::BOOL::from(true)
+    }
+    // SAFETY: `out` outlives the enumeration; the closure type matches.
+    unsafe {
+        let _ = EnumDisplayMonitors(None, None, Some(cb), windows::Win32::Foundation::LPARAM(&mut out as *mut _ as isize));
+    }
+    if out.is_empty() {
+        // Fall back to the window's own monitor, then the primary.
+        // SAFETY: valid window handle; MONITOR_DEFAULTTONEAREST returns the
+        // nearest monitor even for an off-screen window.
+        let hwnd = windows::Win32::Foundation::HWND(tao::platform::windows::WindowExtWindows::hwnd(window) as *mut core::ffi::c_void);
+        let mon = unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) };
+        if let Some(m) = info_of(mon, true) {
+            out.push(m);
+        }
+        let _ = MonitorFromPoint;
+    }
+    out
+}
+
+/// Where the floating shell goes, in physical pixels: the contract's
+/// placement rules over the real monitor list, with the saved anchor.
+fn floating_geometry(window: &tao::window::Window, settings: &Settings) -> (i32, i32, u32, u32) {
+    let mons = monitor_infos(window);
+    let primary = mons.iter().position(|m| m.primary).unwrap_or(0);
+    let anchor = settings.floating_anchor.clone();
+    let placement = placement::place_floating(&mons, None, None, primary, (floating::CAPSULE_DIP.0 as f64, floating::CAPSULE_DIP.1 as f64), &anchor, &[]);
+    let scale = placement::scale_at(&mons, placement.monitor_index);
+    let w = (floating::CAPSULE_DIP.0 as f64 * scale).round() as u32;
+    let h = (floating::CAPSULE_DIP.1 as f64 * scale).round() as u32;
+    (placement.origin.0, placement.origin.1, w, h)
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let start_minimized = args.iter().any(|a| a == "--minimized" || a == "--hidden");
@@ -418,6 +618,24 @@ fn main() {
     let event_loop = EventLoopBuilder::<MainMsg>::with_user_event().build();
     let proxy = event_loop.create_proxy();
 
+    // One wake channel for the auto-hide timer: a sleeper thread sends on it
+    // and the loop translates a wake into MainMsg::Tick.
+    let (tick_tx, tick_rx) = std::sync::mpsc::channel::<()>();
+    let _ = TICK_SENDER.set(tick_tx);
+    {
+        let p = proxy.clone();
+        std::thread::Builder::new()
+            .name("freefall-ticks".into())
+            .spawn(move || {
+                while tick_rx.recv().is_ok() {
+                    if p.send_event(MainMsg::Tick).is_err() {
+                        break;
+                    }
+                }
+            })
+            .ok();
+    }
+
     // Tray icon and its menu.
     let mut tray_icon: Option<Tray> = tray::Tray::start(icon_path().as_deref(), {
         let p = proxy.clone();
@@ -441,9 +659,17 @@ fn main() {
     // Microphone (built paused; PTT and Live play/pause it).
     let mic: Option<Mic> = {
         let tx = session_tx.clone();
-        match Mic::new(move |chunk| {
-            let _ = tx.send(UiCommand::AudioChunk(chunk));
-        }) {
+        // The level tap feeds the worker, which throttles it to ~15 Hz; no
+        // PCM ever reaches a WebView (contract section 7).
+        let level_tx = session_tx.clone();
+        match Mic::new_with_level(
+            move |chunk| {
+                let _ = tx.send(UiCommand::AudioChunk(chunk));
+            },
+            move |level| {
+                let _ = level_tx.send(UiCommand::MicLevel(level));
+            },
+        ) {
             Ok(m) => Some(m),
             Err(e) => {
                 eprintln!("microphone: {e}");
@@ -475,13 +701,16 @@ fn main() {
     let window_icon = Icon::from_rgba(ICON_RGBA.to_vec(), 48, 48).ok();
 
     // Main popover window (frameless dark card like the Mac app).
+    // V1.2: after onboarding the app starts with no big window; first-run
+    // setup and an explicit --minimized-free start stay visible.
+    let start_hidden = start_minimized || (settings.onboarded && settings.start_in_background);
     let main_window = WindowBuilder::new()
         .with_title("Freefall")
         .with_inner_size(LogicalSize::new(860.0, 660.0))
         .with_min_inner_size(LogicalSize::new(760.0, 560.0))
         .with_resizable(true)
         .with_decorations(false)
-        .with_visible(!start_minimized)
+        .with_visible(!start_hidden)
         .with_always_on_top(settings.always_on_top)
         .with_window_icon(window_icon.clone())
         .build(&event_loop)
@@ -510,7 +739,7 @@ fn main() {
         .with_decorations(false)
         .with_visible(false)
         .with_always_on_top(true)
-        .with_window_icon(window_icon)
+        .with_window_icon(window_icon.clone())
         .build(&event_loop)
         .expect("confirm window");
     round_corners("Freefall Confirmation");
@@ -572,8 +801,17 @@ fn main() {
         .build(&overlay_window)
         .expect("overlay webview");
 
+    // The floating shell (icon / capsule / quick panel), built hidden. Its IPC
+    // arrives as MainMsg::IpcFloating; nothing here starts capture or a task.
+    let floating = floating::Floating::build(&event_loop, window_icon.clone(), proxy.clone()).ok();
+    if floating.is_none() {
+        eprintln!("floating shell unavailable: the Manager and tray stay usable");
+    }
+    let presentation = presentation_settings::PresentationSettings::from_json(&settings_for_ui(&settings));
+    let mut interaction = interaction::Interaction::with_settings(presentation.clone());
+
     let mut state = UiState::new(settings.clone(), mic_available, hotkey_label);
-    let mut brain: Option<BrainHandle> = None;
+    let mut brain: Option<std::sync::Arc<std::sync::Mutex<BrainHandle>>> = None;
     let mut ui_ready = false;
     let mut confirm_ready = false;
     let mut last_json = String::new();
@@ -583,6 +821,8 @@ fn main() {
     let mut overlay_ready = false;
     let mut overlay_queue: Vec<Value> = Vec::new();
     let mut overlay_visible = false;
+
+    let mut show_feedback = state.settings.show_screen_feedback;
 
     event_loop.run(move |event, _target, control_flow| {
         *control_flow = ControlFlow::Wait;
@@ -595,35 +835,55 @@ fn main() {
             }
             Event::UserEvent(msg) => {
                 match msg {
-                    MainMsg::Brain(Ok(handle)) => {
-                        let notes = handle.notes.clone();
-                        brain = Some(handle);
+                    MainMsg::Tick => {
+                        // The reducer owns the deadline: a stale wake is a no-op.
+                        let reduction = interaction.reduce_at(InteractionEvent::Tick(Instant::now()), Instant::now());
+                        apply_effects(
+                            &mut interaction,
+                            reduction.effects,
+                            &floating,
+                            &main_window,
+                            &session_tx,
+                            &speaker,
+                        );
+                        schedule_tick(&interaction);
+                        push_main(&main_webview, &state, &mut last_json, ui_ready);
+                    }
+                    MainMsg::Brain(Some(slot), _) => {
+                        let notes = slot.lock().map(|h| h.notes.clone()).unwrap_or_default();
+                        brain = Some(slot);
                         state.brain_state = "ready".into();
                         state.brain_error = None;
                         state.brain_notes = notes;
                         if let Some(b) = &brain {
-                            let cfg = configure_for(&state.settings, b);
+                            let Ok(b) = b.lock() else { return };
+                            let cfg = configure_for(&state.settings, &b);
                             let _ = session_tx.send(UiCommand::Configure(cfg));
                         }
                     }
-                    MainMsg::Brain(Err(e)) => {
+                    MainMsg::Brain(None, None) => {}
+                    MainMsg::Brain(_, Some(e)) => {
                         brain = None;
                         state.brain_state = "error".into();
                         state.brain_error = Some(e);
                         state.session_detail = "Brain not available".into();
                     }
                     MainMsg::Watch => {
-                        if let Some(b) = brain.as_mut() {
+                        let mut stopped = None;
+                        if let Some(slot) = brain.as_ref()
+                            && let Ok(mut b) = slot.lock()
+                        {
                             let notes = b.refresh_notes();
                             if notes != state.brain_notes {
                                 state.brain_notes = notes;
                             }
-                            if let Some(why) = b.exited() {
-                                brain = None;
-                                state.brain_state = "error".into();
-                                state.brain_error = Some(why);
-                                state.session_detail = "The brain stopped".into();
-                            }
+                            stopped = b.exited();
+                        }
+                        if let Some(why) = stopped {
+                            brain = None;
+                            state.brain_state = "error".into();
+                            state.brain_error = Some(why);
+                            state.session_detail = "The brain stopped".into();
                         }
                     }
                     MainMsg::Session(ev) => match ev {
@@ -847,6 +1107,161 @@ fn main() {
                         SessionEvent::Log(line) => {
                             state.entry("log", line);
                         }
+                        // V1.2 desktop interaction: live facts, each reduced into
+                        // the one floating-state snapshot (contract section 4).
+                        SessionEvent::MicLevel(level) => {
+                            {
+                                let reduction = interaction.reduce_at(InteractionEvent::Level(level), Instant::now());
+                                apply_effects(&mut interaction, reduction.effects, &floating, &main_window, &session_tx, &speaker);
+                                schedule_tick(&interaction);
+                            }
+                        }
+                        SessionEvent::SpeechState { playing, interrupted } => {
+                            let speech = if playing {
+                                interaction::Speech::Playing
+                            } else if interrupted {
+                                interaction::Speech::Interrupting
+                            } else {
+                                interaction::Speech::Silent
+                            };
+                            {
+                                let reduction = interaction.reduce_at(InteractionEvent::Speech(speech), Instant::now());
+                                apply_effects(&mut interaction, reduction.effects, &floating, &main_window, &session_tx, &speaker);
+                                schedule_tick(&interaction);
+                            }
+                        }
+                        SessionEvent::CaptureState { streaming, scope } => {
+                            {
+                                let reduction = interaction.reduce_at(InteractionEvent::Screen {
+                                state: if streaming {
+                                    interaction::Screen::Streaming
+                                } else if scope.is_some() {
+                                    interaction::Screen::Authorized
+                                } else {
+                                    interaction::Screen::Off
+                                },
+                                scope_label: scope.clone(),
+                            }, Instant::now());
+                                apply_effects(&mut interaction, reduction.effects, &floating, &main_window, &session_tx, &speaker);
+                                schedule_tick(&interaction);
+                            }
+                        }
+                        SessionEvent::TaskState {
+                            id,
+                            revision,
+                            phase,
+                            title,
+                            verified_count,
+                            total,
+                        } => {
+                            let mapped = interaction::phase_from_str(&phase);
+                            if mapped == TaskPhase::Idle && matches!(phase.as_str(), "stopped" | "cancelled") {
+                                {
+                                let reduction = interaction.reduce_at(InteractionEvent::TaskClosed {
+                                    id: id.clone(),
+                                    phase: TaskPhase::Idle,
+                                }, Instant::now());
+                                apply_effects(&mut interaction, reduction.effects, &floating, &main_window, &session_tx, &speaker);
+                                schedule_tick(&interaction);
+                            }
+                            } else {
+                                {
+                                let reduction = interaction.reduce_at(InteractionEvent::Task(TaskView {
+                                    id,
+                                    revision: Some(revision),
+                                    phase: mapped,
+                                    title,
+                                    verified_count,
+                                    total,
+                                    source: interaction::TaskSource::Session,
+                                }), Instant::now());
+                                apply_effects(&mut interaction, reduction.effects, &floating, &main_window, &session_tx, &speaker);
+                                schedule_tick(&interaction);
+                            }
+                            }
+                        }
+                        SessionEvent::TaskControl {
+                            task_id,
+                            revision,
+                            kind,
+                            accepted,
+                            error,
+                            phase: _,
+                        } => {
+                            let kind = match kind.as_str() {
+                                "pause" => Some(ControlKind::Pause),
+                                "resume" => Some(ControlKind::Resume),
+                                "revise" => Some(ControlKind::Revise),
+                                "cancel" => Some(ControlKind::Cancel),
+                                _ => None,
+                            };
+                            if let Some(kind) = kind {
+                                {
+                                let reduction = interaction.reduce_at(InteractionEvent::ControlAck {
+                                    task_id,
+                                    revision,
+                                    kind,
+                                    accepted,
+                                    error,
+                                }, Instant::now());
+                                apply_effects(&mut interaction, reduction.effects, &floating, &main_window, &session_tx, &speaker);
+                                schedule_tick(&interaction);
+                            }
+                            }
+                        }
+                        SessionEvent::Capabilities {
+                            pause,
+                            resume,
+                            revise,
+                            cancel,
+                            target_tracking,
+                        } => {
+                            let caps = interaction::Capabilities {
+                                pause,
+                                resume,
+                                revise,
+                                cancel,
+                                target_tracking,
+                            };
+                            let r = interaction::set_capabilities(&mut interaction, caps);
+                            apply_effects(
+                                &mut interaction,
+                                r.effects,
+                                &floating,
+                                &main_window,
+                                &session_tx,
+                                &speaker,
+                            );
+                        }
+                        SessionEvent::Overlay(cmd) => {
+                            // Path 2: absolute-pixel annotations. Without the
+                            // feedback setting on, nothing is drawn (capture is
+                            // untouched).
+                            if show_feedback {
+                                use session::OverlayCommand as Oc;
+                                let value = match cmd {
+                                    Oc::Upsert(v) => Some(v),
+                                    Oc::Remove(id) => {
+                                        Some(json!({"op": "remove", "annotation_id": id}))
+                                    }
+                                    Oc::Clear { generation, seq } => {
+                                        Some(json!({"op": "clear", "generation": generation, "seq": seq}))
+                                    }
+                                };
+                                if let Some(mut value) = value
+                                    && overlay_ready
+                                {
+                                    if let Some(obj) = value.as_object_mut() {
+                                        obj.insert("origin".into(), json!([ov_x, ov_y]));
+                                    }
+                                    if let Some(script) = overlay::script_for(&value) {
+                                        overlay_window.set_visible(true);
+                                        overlay_visible = true;
+                                        let _ = overlay_webview.evaluate_script(&script);
+                                    }
+                                }
+                            }
+                        }
                     },
                     MainMsg::Tray(ev) => match ev {
                         TrayEvent::Show => {
@@ -854,7 +1269,25 @@ fn main() {
                             main_window.set_minimized(false);
                             main_window.set_focus();
                         }
+                        TrayEvent::Quick => {
+                            // Quick input never needs the Manager: the small
+                            // panel is raised next to the user's screen corner.
+                            {
+                                let reduction = interaction.reduce_at(InteractionEvent::Open(Surface::QuickPanel), Instant::now());
+                                apply_effects(&mut interaction, reduction.effects, &floating, &main_window, &session_tx, &speaker);
+                                schedule_tick(&interaction);
+                            }
+                            let rect = floating_geometry(&main_window, &state.settings);
+                            if let Some(f) = &floating {
+                                f.position(rect.0, rect.1, rect.2, rect.3);
+                            }
+                        }
                         TrayEvent::Stop => {
+                            {
+                                let reduction = interaction.reduce_at(InteractionEvent::Close(Surface::QuickPanel), Instant::now());
+                                apply_effects(&mut interaction, reduction.effects, &floating, &main_window, &session_tx, &speaker);
+                                schedule_tick(&interaction);
+                            }
                             stop_now(
                                 &session_tx,
                                 &mic,
@@ -908,6 +1341,206 @@ fn main() {
                                     confirm_id: id,
                                     approved,
                                 });
+                            }
+                        }
+                        _ => {}
+                    },
+                    MainMsg::IpcFloating(v) => match v.get("cmd").and_then(Value::as_str).unwrap_or("") {
+                        // The contract's command table (section 10): JS sends an
+                        // intent, Rust re-checks it against the current state.
+                        "floating_ready" => {
+                            if let Some(f) = &floating {
+                                let snap = interaction::snapshot_stored(&interaction, &interaction.settings());
+                                f.push(&snap);
+                            }
+                        }
+                        "open_quick" => {
+                            {
+                                let reduction = interaction.reduce_at(InteractionEvent::Open(Surface::QuickPanel), Instant::now());
+                                apply_effects(&mut interaction, reduction.effects, &floating, &main_window, &session_tx, &speaker);
+                                schedule_tick(&interaction);
+                            }
+                            let rect = floating_geometry(&main_window, &state.settings);
+                            if let Some(f) = &floating {
+                                f.position(rect.0, rect.1, rect.2, rect.3);
+                            }
+                        }
+                        "hide_quick" | "quick_closed" => {
+                            {
+                                let reduction = interaction.reduce_at(InteractionEvent::Close(Surface::QuickPanel), Instant::now());
+                                apply_effects(&mut interaction, reduction.effects, &floating, &main_window, &session_tx, &speaker);
+                                schedule_tick(&interaction);
+                            }
+                        }
+                        "open_manager" => {
+                            {
+                                let reduction = interaction.reduce_at(InteractionEvent::Close(Surface::QuickPanel), Instant::now());
+                                apply_effects(&mut interaction, reduction.effects, &floating, &main_window, &session_tx, &speaker);
+                                schedule_tick(&interaction);
+                            }
+                            {
+                                let reduction = interaction.reduce_at(InteractionEvent::Open(Surface::Manager), Instant::now());
+                                apply_effects(&mut interaction, reduction.effects, &floating, &main_window, &session_tx, &speaker);
+                                schedule_tick(&interaction);
+                            }
+                        }
+                        "submit" => {
+                            let text = v.get("text").and_then(Value::as_str).unwrap_or("").trim().to_string();
+                            if text.is_empty() || text.chars().count() > 4000 {
+                                let notice = Notice::error("That message is empty or too long.", None);
+                                {
+                                let reduction = interaction.reduce_at(InteractionEvent::Notice(notice), Instant::now());
+                                apply_effects(&mut interaction, reduction.effects, &floating, &main_window, &session_tx, &speaker);
+                                schedule_tick(&interaction);
+                            }
+                            } else {
+                                if let Some(sp) = &speaker {
+                                    sp.stop();
+                                }
+                                state.entry("user", text.clone());
+                                state.steps.clear();
+                                state.say.clear();
+                                state.current_task = None;
+                                let _ = session_tx.send(UiCommand::Submit(text));
+                                {
+                                let reduction = interaction.reduce_at(InteractionEvent::Close(Surface::QuickPanel), Instant::now());
+                                apply_effects(&mut interaction, reduction.effects, &floating, &main_window, &session_tx, &speaker);
+                                schedule_tick(&interaction);
+                            }
+                            }
+                        }
+                        "ptt_start" => {
+                            if !ptt_active
+                                && let Some(m) = &mic
+                            {
+                                m.start();
+                                ptt_active = true;
+                                state.ptt = true;
+                                state.ptt_error = None;
+                                let _ = session_tx.send(UiCommand::PttStart);
+                                {
+                                let reduction = interaction.reduce_at(InteractionEvent::Ptt(true), Instant::now());
+                                apply_effects(&mut interaction, reduction.effects, &floating, &main_window, &session_tx, &speaker);
+                                schedule_tick(&interaction);
+                            }
+                            }
+                        }
+                        "ptt_stop" => {
+                            if ptt_active {
+                                ptt_active = false;
+                                state.ptt = false;
+                                if let Some(m) = &mic {
+                                    m.stop();
+                                }
+                                let _ = session_tx.send(UiCommand::AudioEnd);
+                                {
+                                let reduction = interaction.reduce_at(InteractionEvent::Ptt(false), Instant::now());
+                                apply_effects(&mut interaction, reduction.effects, &floating, &main_window, &session_tx, &speaker);
+                                schedule_tick(&interaction);
+                            }
+                            }
+                        }
+                        "live" => {
+                            let on = v.get("on").and_then(Value::as_bool).unwrap_or(false);
+                            if on {
+                                if let Some(m) = &mic {
+                                    m.start();
+                                    live_on = true;
+                                    let speak = state.settings.live_speak;
+                                    let _ = session_tx.send(UiCommand::Live {
+                                        on: true,
+                                        provider: None,
+                                        speak,
+                                    });
+                                }
+                            } else {
+                                live_on = false;
+                                if let Some(m) = &mic {
+                                    m.stop();
+                                }
+                                let _ = session_tx.send(UiCommand::Live {
+                                    on: false,
+                                    provider: None,
+                                    speak: false,
+                                });
+                            }
+                            {
+                                let reduction = interaction.reduce_at(InteractionEvent::Live(on), Instant::now());
+                                apply_effects(&mut interaction, reduction.effects, &floating, &main_window, &session_tx, &speaker);
+                                schedule_tick(&interaction);
+                            }
+                        }
+                        "pause" | "resume" | "cancel" | "revise" => {
+                            let verb = v.get("cmd").and_then(Value::as_str).unwrap_or("");
+                            let task_id = v.get("task_id").and_then(Value::as_str).unwrap_or("");
+                            let revision = v.get("revision").and_then(Value::as_u64).unwrap_or(0);
+                            let kind = match verb {
+                                "pause" => Some(ControlKind::Pause),
+                                "resume" => Some(ControlKind::Resume),
+                                "cancel" => Some(ControlKind::Cancel),
+                                "revise" => Some(ControlKind::Revise),
+                                _ => None,
+                            };
+                            if let Some(kind) = kind {
+                                let instruction =
+                                    v.get("instruction").and_then(Value::as_str).map(str::to_string);
+                                // Re-check capability, task id and revision before
+                                // anything reaches the worker (T07).
+                                let verdict = if kind == ControlKind::Revise {
+                                    interaction::revise_allowed(
+                                        &interaction,
+                                        task_id,
+                                        revision,
+                                        instruction.as_deref().unwrap_or(""),
+                                    )
+                                } else {
+                                    interaction::control_allowed(&interaction, task_id, revision, kind)
+                                };
+                                match verdict {
+                                    Ok(effect) => apply_effects(
+                                        &mut interaction,
+                                        vec![effect],
+                                        &floating,
+                                        &main_window,
+                                        &session_tx,
+                                        &speaker,
+                                    ),
+                                    Err(why) => {
+                                        {
+                                let reduction = interaction.reduce_at(InteractionEvent::Notice(Notice::error(why, None)), Instant::now());
+                                apply_effects(&mut interaction, reduction.effects, &floating, &main_window, &session_tx, &speaker);
+                                schedule_tick(&interaction);
+                            }
+                                    }
+                                }
+                            }
+                        }
+                        "stop" => {
+                            if let Some(sp) = &speaker {
+                                sp.stop();
+                            }
+                            stop_now(
+                                &session_tx,
+                                &mic,
+                                &mut ptt_active,
+                                &mut live_on,
+                                &state,
+                                &main_webview,
+                                &mut last_json,
+                                ui_ready,
+                            );
+                        }
+                        "open_confirmation" => {
+                            // Raises the existing confirm card; it never approves.
+                            if state.confirm.is_some() {
+                                confirm_window.set_visible(true);
+                            }
+                        }
+                        "drag" => {
+                            if let Some(f) = &floating
+                                && let Err(e) = f.drag()
+                            {
+                                eprintln!("{e}");
                             }
                         }
                         _ => {}
@@ -982,7 +1615,7 @@ fn main() {
                                     state.settings.mode = m.as_str().into();
                                 }
                                 let _ = state.settings.save();
-                                send_configure(&session_tx, &state.settings, brain.as_ref());
+                                send_configure(&session_tx, &state.settings, brain.as_ref().and_then(|b| b.lock().ok()));
                             }
                         }
                         "set_private" => {
@@ -992,7 +1625,7 @@ fn main() {
                                 state.settings.mode = "dry-run".into();
                             }
                             let _ = state.settings.save();
-                            send_configure(&session_tx, &state.settings, brain.as_ref());
+                            send_configure(&session_tx, &state.settings, brain.as_ref().and_then(|b| b.lock().ok()));
                             state.entry(
                                 "system",
                                 if app.is_empty() {
@@ -1013,7 +1646,7 @@ fn main() {
                                 state.settings.mode = "dry-run".into();
                             }
                             let _ = state.settings.save();
-                            send_configure(&session_tx, &state.settings, brain.as_ref());
+                            send_configure(&session_tx, &state.settings, brain.as_ref().and_then(|b| b.lock().ok()));
                         }
                         "live" => {
                             let on = v.get("on").and_then(Value::as_bool).unwrap_or(false);
@@ -1088,6 +1721,13 @@ fn main() {
                         }
                         "settings" | "save_settings" => match apply_settings(&mut state.settings, &v) {
                             Ok(brain_changed) => {
+                                // The floating shell follows the saved preferences
+                                // at once: no window is restarted for a theme or an
+                                // idle-visibility change.
+                                show_feedback = state.settings.show_screen_feedback;
+                                let prefs = presentation_settings::PresentationSettings::from_json(&settings_for_ui(&state.settings));
+                                let reduction = interaction.set_settings(prefs);
+                                apply_effects(&mut interaction, reduction.effects, &floating, &main_window, &session_tx, &speaker);
                                 if let Err(e) = set_launch_at_login(state.settings.launch_at_login) {
                                     state.entry("error", e);
                                 }
@@ -1106,7 +1746,7 @@ fn main() {
                                     state.session_detail = "Starting the brain…".into();
                                     start_brain_async(state.settings.clone(), proxy.clone());
                                 } else {
-                                    send_configure(&session_tx, &state.settings, brain.as_ref());
+                                    send_configure(&session_tx, &state.settings, brain.as_ref().and_then(|b| b.lock().ok()));
                                 }
                                 state.entry("system", "Settings saved.");
                             }
@@ -1149,9 +1789,9 @@ fn main() {
     });
 }
 
-fn send_configure(tx: &Sender<UiCommand>, settings: &Settings, brain: Option<&BrainHandle>) {
+fn send_configure<'a>(tx: &Sender<UiCommand>, settings: &Settings, brain: Option<std::sync::MutexGuard<'a, BrainHandle>>) {
     if let Some(b) = brain {
-        let cfg = configure_for(settings, b);
+        let cfg = configure_for(settings, &b);
         let _ = tx.send(UiCommand::Configure(cfg));
     }
 }
@@ -1192,7 +1832,7 @@ fn stop_now(
 fn quit_now(
     session_tx: &Sender<UiCommand>,
     mic: &Option<Mic>,
-    brain: &mut Option<BrainHandle>,
+    brain: &mut Option<std::sync::Arc<std::sync::Mutex<BrainHandle>>>,
     tray_icon: &mut Option<Tray>,
     hotkey_monitor: &mut Option<HotkeyMonitor>,
 ) -> ! {
@@ -1276,6 +1916,30 @@ fn apply_settings(settings: &mut Settings, v: &Value) -> Result<bool, String> {
     }
     if let Some(b) = v.get("always_on_top").and_then(Value::as_bool) {
         settings.always_on_top = b;
+    }
+    // V1.2 presentation preferences (contract section 8): accepted as read,
+    // stored with the rest. A value the build does not know keeps the default.
+    if let Some(b) = v.get("start_in_background").and_then(Value::as_bool) {
+        settings.start_in_background = b;
+    }
+    if let Some(b) = v.get("show_screen_feedback").and_then(Value::as_bool) {
+        settings.show_screen_feedback = b;
+    }
+    if let Some(b) = v.get("auto_hide_result").and_then(Value::as_bool) {
+        settings.auto_hide_result = b;
+    }
+    if let Some(b) = v.get("reduced_motion").and_then(Value::as_bool) {
+        settings.reduced_motion = b;
+    }
+    if let Some(idle) = v.get("idle_visibility").and_then(Value::as_str)
+        && matches!(idle, "hidden" | "icon")
+    {
+        settings.idle_visibility = idle.to_string();
+    }
+    if let Some(theme) = v.get("theme").and_then(Value::as_str)
+        && matches!(theme, "system" | "light" | "dark")
+    {
+        settings.theme = theme.to_string();
     }
     if let Some(b) = v.get("launch_at_login").and_then(Value::as_bool) {
         settings.launch_at_login = b;

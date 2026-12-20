@@ -131,6 +131,23 @@ pub struct Settings {
     pub hotkey: String,
     /// Keep the main window on top of other windows.
     pub always_on_top: bool,
+    /// V1.2 desktop interaction (contract section 8). Written by the Manager
+    /// and read by the floating shell; `#[serde(default)]` above keeps an
+    /// older settings file loadable.
+    /// "hidden" or "icon": what the spare desktop shows when nothing runs.
+    pub idle_visibility: String,
+    /// Hide the Manager on start once onboarding is done.
+    pub start_in_background: bool,
+    /// Saved floating-shell placement (edge, monitor, normalised position).
+    pub floating_anchor: crate::placement::Anchor,
+    /// Draw the on-screen highlights. Never changes capture permission.
+    pub show_screen_feedback: bool,
+    /// Retract the capsule three seconds after a successful result.
+    pub auto_hide_result: bool,
+    /// "system", "light" or "dark", handed to the WebViews.
+    pub theme: String,
+    /// Skip the non-essential pulses and fades.
+    pub reduced_motion: bool,
 }
 
 impl Default for Settings {
@@ -150,6 +167,13 @@ impl Default for Settings {
             onboarded: false,
             hotkey: "ctrl+alt+space".into(),
             always_on_top: false,
+            idle_visibility: "hidden".into(),
+            start_in_background: true,
+            floating_anchor: crate::placement::Anchor::default(),
+            show_screen_feedback: true,
+            auto_hide_result: true,
+            theme: "system".into(),
+            reduced_motion: false,
         }
     }
 }
@@ -457,6 +481,12 @@ pub fn settings_for_ui(s: &Settings) -> serde_json::Value {
         "onboarded": s.onboarded,
         "hotkey": s.hotkey,
         "always_on_top": s.always_on_top,
+        "idle_visibility": s.idle_visibility,
+        "start_in_background": s.start_in_background,
+        "show_screen_feedback": s.show_screen_feedback,
+        "auto_hide_result": s.auto_hide_result,
+        "theme": s.theme,
+        "reduced_motion": s.reduced_motion,
         "provider_name": p.name,
         "provider_key_env": p.key_env,
         "key_saved": p.key_env.map(|e| load_key(e).is_some()).unwrap_or(false),

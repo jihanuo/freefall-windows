@@ -482,6 +482,13 @@ impl Interaction {
         state_fold(self, ev, now)
     }
 
+    /// How long until the pending result auto-hide fires, or `None` when no
+    /// timer is armed. The loop sleeps this long and posts a `Tick`; the
+    /// deadline itself stays here, so a stale sleep cannot hide a new task.
+    pub fn auto_hide_left(&self, now: Instant) -> Option<Duration> {
+        self.auto_hide_at.map(|at| at.saturating_duration_since(now))
+    }
+
     /// Recompute the surface from the current fields, appending the window
     /// transition to `effects` if the surface moved, and a refresh when
     /// anything changed. The handler's own effects are kept, in order.
