@@ -593,6 +593,37 @@ fn monitor_infos(window: &tao::window::Window) -> Vec<placement::MonitorInfo> {
     out
 }
 
+/// After a drag the shell reports where it ended up; this turns that into a
+/// persisted anchor (monitor id + normalised position) so the next start puts
+/// it back. A save is skipped when the position did not move.
+fn save_floating_anchor(
+    window: &tao::window::Window,
+    settings: &mut Settings,
+    rect: placement::Rect,
+    last: &mut Option<(i32, i32)>,
+) {
+    if *last == Some((rect.x, rect.y)) {
+        return;
+    }
+    *last = Some((rect.x, rect.y));
+    let mons = monitor_infos(window);
+    if mons.is_empty() {
+        return;
+    }
+    let primary = mons.iter().position(|m| m.primary).unwrap_or(0);
+    let placement = placement::place_floating(
+        &mons,
+        None,
+        Some((rect.x + rect.w / 2, rect.y + rect.h / 2)),
+        primary,
+        (rect.w as f64, rect.h as f64),
+        &settings.floating_anchor,
+        &[],
+    );
+    settings.floating_anchor = placement.to_anchor(&mons, (rect.w, rect.h));
+    let _ = settings.save();
+}
+
 /// Where the floating shell goes, in physical pixels: the contract's
 /// placement rules over the real monitor list, with the saved anchor.
 fn floating_geometry(window: &tao::window::Window, settings: &Settings) -> (i32, i32, u32, u32) {
@@ -847,6 +878,7 @@ fn main() {
     let mut overlay_visible = false;
 
     let mut show_feedback = state.settings.show_screen_feedback;
+    let mut last_anchor: Option<(i32, i32)> = None;
 
     event_loop.run(move |event, _target, control_flow| {
         *control_flow = ControlFlow::Wait;
@@ -1561,10 +1593,15 @@ fn main() {
                             }
                         }
                         "drag" => {
-                            if let Some(f) = &floating
-                                && let Err(e) = f.drag()
-                            {
-                                eprintln!("{e}");
+                            if let Some(f) = &floating {
+                                if let Err(e) = f.drag() {
+                                    eprintln!("{e}");
+                                }
+                                // `drag()` returns when the user let go: save the
+                                // place the shell ended up in (contract section 5.2).
+                                if let Some(rect) = f.outer_rect() {
+                                    save_floating_anchor(&main_window, &mut state.settings, rect, &mut last_anchor);
+                                }
                             }
                         }
                         _ => {}

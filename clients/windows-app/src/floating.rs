@@ -54,6 +54,9 @@ use tao::window::{Icon, Window, WindowBuilder, WindowId};
 use wry::{WebView, WebViewBuilder};
 
 use crate::MainMsg;
+// The pure rectangle geometry lives in placement.rs; the shell only reports
+// where it is.
+use crate::placement as placement_rect;
 use crate::interaction::Surface;
 
 const FLOATING_HTML: &str = include_str!("../ui/floating.html");
@@ -378,6 +381,14 @@ impl Floating {
         } else {
             self.evaluate_primary(js);
         }
+    }
+
+    /// Where the primary window is now, in physical pixels: the caller saves
+    /// it as the anchor after a drag. `None` while the window does not exist.
+    pub fn outer_rect(&self) -> Option<placement_rect::Rect> {
+        let pos = self.window.outer_position().ok()?;
+        let size = self.window.outer_size();
+        Some(placement_rect::Rect::new(pos.x, pos.y, size.width as i32, size.height as i32))
     }
 
     /// Start an OS window drag on the primary window (contract `drag`).
