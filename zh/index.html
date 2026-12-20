@@ -3,12 +3,18 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Freefall for Windows — 说话，它就点击。</title>
-<meta name="description" content="Freefall for Windows 是原生 Windows 桌面语音与屏幕操作智能体，对标 OpenAI Skydive：清新的薄荷绿到天蓝 Agent 助手工作台（不是聊天软件）、托盘应用、按住说话、确认卡片与屏幕绘制覆盖层。开源 MIT，支持任意模型。">
-<meta property="og:title" content="Freefall for Windows — 说话，它就点击。">
-<meta property="og:description" content="开源 Windows 桌面语音与屏幕操作智能体，支持任意模型。清新助手工作台、按住说话、Live 语音、确认卡片、屏幕绘制。">
-<meta property="og:image" content="../assets/home.png">
+<title>Freefall for Windows｜开源桌面语音助手</title>
+<meta name="description" content="按住快捷键问一句，在屏幕上找到按钮。查看 Windows 操作示例、构建说明与开源贡献。Freefall for Windows 是一个开源、独立的 Windows 桌面语音与屏幕智能体。">
+<link rel="canonical" href="https://jihanuo.github.io/freefall-windows/zh/">
+<link rel="alternate" hreflang="en" href="https://jihanuo.github.io/freefall-windows/">
+<link rel="alternate" hreflang="zh-Hans" href="https://jihanuo.github.io/freefall-windows/zh/">
+<link rel="alternate" hreflang="x-default" href="https://jihanuo.github.io/freefall-windows/">
+<meta property="og:title" content="Freefall for Windows｜开源桌面语音助手">
+<meta property="og:description" content="按住快捷键问一句，在屏幕上找到按钮。查看 Windows 操作示例、构建说明与开源贡献。">
+<meta property="og:url" content="https://jihanuo.github.io/freefall-windows/zh/">
+<meta property="og:image" content="https://jihanuo.github.io/freefall-windows/assets/home.png">
 <meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="../assets/favicon.ico">
 <link rel="stylesheet" href="../style.css">
 </head>
@@ -23,12 +29,11 @@
       Freefall <small>for Windows</small>
     </a>
     <nav class="nav-links" aria-label="导航">
-      <a href="#features">功能</a>
-      <a href="#compare">为什么做这个 Fork</a>
-      <a href="#screenshots">截图</a>
-      <a href="#how">工作原理</a>
+      <a href="#demo">Windows 实录</a>
+      <a href="#modes">操作模式</a>
       <a href="#start">快速开始</a>
-      <a href="#safety">安全</a>
+      <a href="#contrib">项目贡献</a>
+      <a href="#faq">常见问题</a>
     </nav>
     <div class="nav-actions">
       <div class="lang" aria-label="语言">
@@ -49,172 +54,112 @@
       <div>
         <div class="eyebrow">
           <span class="pill"><span class="dot"></span> 开源 · MIT</span>
-          <span class="pill">Fork 自 walidboulanouar/freefall</span>
-          <span class="pill green"><span class="dot"></span> Windows 桌面 UI</span>
-          <span class="pill green"><span class="dot"></span> 全新助手界面</span>
+          <span class="pill">独立社区项目</span>
+          <span class="pill green"><span class="dot"></span> Windows 10 / 11 x64</span>
         </div>
-        <h1>说话，它就点击。<br><span class="grad">现已登陆 Windows。</span></h1>
+        <h1>按住说话，<br><span class="grad">少找几层菜单。</span></h1>
         <p class="lede">
-          Freefall for Windows 是一个<strong>原生 Windows 桌面语音与屏幕操作智能体</strong>，对标 OpenAI Skydive。
-          它看懂你的屏幕，理解你的请求，并在你的应用里执行操作 —— 支持任意模型，包括本地模型。全新界面采用<strong>清新的薄荷绿到天蓝色 Agent 助手工作台</strong>，支持浅色与深色主题 —— 是助手工作台，不是聊天软件。
+          选定窗口，按住 <strong>Ctrl + Alt + Space</strong> 说出要求。让 Freefall 指出按钮在哪里、先预览步骤，或在你授权后执行点击和输入。
         </p>
         <div class="cta">
-          <a class="btn primary" href="https://github.com/jihanuo/freefall-windows" target="_blank" rel="noopener">在 GitHub 查看</a>
-          <a class="btn ghost" href="#start">快速开始</a>
-          <a class="btn ghost" href="https://github.com/walidboulanouar/freefall/pull/2129" target="_blank" rel="noopener">上游 PR #2129</a>
+          <a class="btn primary" href="#demo">看 Windows 操作示例</a>
+          <a class="btn ghost" href="#start">从源码运行</a>
         </div>
         <div class="hero-meta">
           <span>Windows 10 / 11 x64</span>
-          <span>Rust + WebView2</span>
-          <span>任意模型 / 本地 Ollama</span>
-          <span>浅色 / 深色主题</span>
-          <span>无遥测</span>
+          <span>MIT 开源</span>
+          <span>基于 Freefall 的独立社区项目</span>
         </div>
       </div>
       <div class="hero-art" aria-hidden="true">
         <div class="shot-frame hero-shot">
-          <img src="../assets/home.png" alt="">
+          <img src="../assets/home.png" alt="Freefall for Windows 主窗口：目标窗口选择与模式区域">
         </div>
-        <div class="float-chip"><span class="rec"></span> 按住说话 <kbd>Ctrl+Alt+Space</kbd></div>
+        <div class="float-chip"><kbd>Ctrl+Alt+Space</kbd> 按住说话</div>
         <div class="shot-frame float-confirm">
-          <img src="../assets/confirm.png" alt="">
+          <img src="../assets/confirm.png" alt="Freefall 置顶确认卡：批准或取消">
         </div>
       </div>
     </div>
   </section>
 
-  <div class="wrap">
-    <div class="stats reveal">
-      <div class="stat"><b>1 个 freefall.exe</b><span>单一原生桌面可执行文件</span></div>
-      <div class="stat"><b>4 种模式</b><span>Dry-run · Background · Drive · Guide</span></div>
-      <div class="stat"><b>7 家模型提供商</b><span>OpenAI、Anthropic、Gemini、OpenRouter、DeepSeek、Ollama、Demo</span></div>
-      <div class="stat"><b>MIT</b><span>免费开源，端到端可审计</span></div>
-    </div>
-  </div>
-
-  <section class="block" id="compare">
+  <section class="block" id="demo">
     <div class="wrap">
       <div class="sec-head reveal">
-        <div class="kicker">为什么做这个 Fork</div>
-        <h2>从终端预览版，到真正的 Windows 桌面应用</h2>
-        <p>上游 Freefall 的 Windows 版本只有命令行客户端。我们完整保留了它的 Rust 客户端核心与真实 Windows 后端，并在其上补齐了缺失的桌面层。</p>
+        <div class="kicker">Windows 操作示例</div>
+        <h2>找不到按钮？直接问。</h2>
+        <p>选中测试应用，说“帮我找到导出按钮”。先在屏幕上看到它指的是哪里，再决定由谁点击。以下画面均为本仓真实界面截图。</p>
       </div>
-      <div class="table-wrap reveal">
-        <div class="table-scroll">
-          <table class="compare">
-            <thead>
-              <tr><th>能力</th><th>上游 Windows 预览版</th><th>本 Windows UI 版本</th></tr>
-            </thead>
-            <tbody>
-              <tr><td>界面</td><td><span class="cross">✕</span>只有终端 CLI</td><td><span class="tick">✓</span><strong>原生托盘 + WebView2 桌面应用</strong>：窄图标栏、清新助手工作台（非聊天）、History 历史页、Settings 设置页、三步 onboarding、浅色/深色主题</td></tr>
-              <tr><td>模型与密钥</td><td><span class="cross">✕</span>仅环境变量</td><td><span class="tick">✓</span>图形化选择 provider / model；密钥存入 <strong>Windows Credential Manager</strong>，不落盘</td></tr>
-              <tr><td>语音输入</td><td><span class="cross">✕</span>客户端无音频</td><td><span class="tick">✓</span>全局按住说话（<strong>Ctrl+Alt+Space</strong>）+ WASAPI 采集，24kHz PCM16 流式发送</td></tr>
-              <tr><td>语音输出</td><td><span class="cross">✕</span>无</td><td><span class="tick">✓</span>Live 语音 <code>voice_out</code> 播放 + SAPI 朗读 <code>say</code> 回复</td></tr>
-              <tr><td>确认交互</td><td><span class="cross">✕</span>无 UI，一律拒绝</td><td><span class="tick">✓</span>置顶<strong>倒计时确认卡片</strong>；只有用户点击才批准，超时自动拒绝</td></tr>
-              <tr><td>隐私同意</td><td>终端按 Enter</td><td><span class="tick">✓</span>图形化同意弹窗，列出所有托管服务接收方</td></tr>
-              <tr><td>Drive 模式</td><td><span class="cross">✕</span>被拒绝（缺少同意流程）</td><td><span class="tick">✓</span>显式同意弹窗后可用（真实鼠标键盘）</td></tr>
-              <tr><td>屏幕绘制</td><td><span class="cross">✕</span>无</td><td><span class="tick">✓</span>透明点击穿透覆盖层：伙伴指针、圆圈、箭头、高亮、<code>ink.draw</code></td></tr>
-              <tr><td>系统集成</td><td><span class="cross">✕</span>无</td><td><span class="tick">✓</span>托盘菜单、单实例、开机自启、窗口置顶、开始菜单项</td></tr>
-              <tr><td>目标应用选择</td><td>手工传 <code>--private APP</code></td><td><span class="tick">✓</span>下拉列表自动枚举可见窗口</td></tr>
-              <tr><td>安全核心</td><td>模式门、Private 模式、密码保护</td><td><span class="tick">✓</span><strong>完全继承</strong>上游，未放宽任何策略</td></tr>
-            </tbody>
-          </table>
+      <div class="steps reveal">
+        <div class="step">
+          <b>1 · 选窗口、说要求</b>
+          <p>按住快捷键，用一句话说明要找的东西或想做的事。Freefall 先读懂当前窗口里的控件，再决定下一步。</p>
         </div>
-      </div>
-    </div>
-  </section>
-
-  <section class="block" id="features">
-    <div class="wrap">
-      <div class="sec-head reveal">
-        <div class="kicker">功能特性</div>
-        <h2>一个 Windows 桌面智能体该有的一切</h2>
-        <p>构建在共享的 Rust 客户端核心和真实 Windows API 之上 —— UI 是全新的，安全与隐私引擎与上游完全一致。</p>
-      </div>
-      <div class="features">
-        <div class="feature reveal">
-          <div class="ficon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="14" rx="2.5"/><path d="M8 21h8M12 18v3"/></svg></div>
-          <h3>清新的 Agent 助手界面</h3>
-          <p>默认浅色的薄荷绿→天蓝桌面布局，可一键切换深色主题：左侧窄图标栏（Assistant / History / Settings），主页面包含命令栏与按住说话、当前任务进度卡片、Freefall says 回答卡片和紧凑活动记录 —— 是助手工作台，不是聊天软件。纯 HTML/CSS/JS，无打包器，完全离线。</p>
+        <div class="step">
+          <b>2 · 先看它在哪儿</b>
+          <p>Guide 模式会在真实窗口上指出目标位置。调整窗口大小或布局后再问一次，它会基于当前界面重新检查，不需要你重新指一遍。</p>
         </div>
-        <div class="feature reveal">
-          <div class="ficon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8"/></svg></div>
-          <h3>按住说话（PTT）</h3>
-          <p>按住 Ctrl+Alt+Space 说话。低级键盘钩子从不吞键，WASAPI 采集输出 20ms 音频块，松开发送指针位置。</p>
+        <div class="step">
+          <b>3 · 关键一步，等你点头</b>
+          <p>需要批准的操作会单独弹出确认卡：动作内容一目了然。点批准才会执行；点取消或倒计时结束，这一步就取消，应用保持原样。</p>
         </div>
-        <div class="feature reveal">
-          <div class="ficon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2"/></svg></div>
-          <h3>Live 语音</h3>
-          <p>持续向 brain 的 Live 模型流式传输，实时字幕、活动指示，并播放 <code>voice_out</code> 语音。</p>
-        </div>
-        <div class="feature reveal">
-          <div class="ficon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z"/><path d="M9 12l2 2 4-4"/></svg></div>
-          <h3>会询问的确认机制</h3>
-          <p>风险操作弹出置顶倒计时卡片。确认不会自批准，提前键入的按键无法回答它，超时视为拒绝。</p>
-        </div>
-        <div class="feature reveal">
-          <div class="ficon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2.5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></div>
-          <h3>覆盖层与绘制</h3>
-          <p>透明、点击穿透的覆盖层绘制伙伴指针、圆圈、箭头和高亮。排除在屏幕捕获之外，不会污染模型看到的画面。</p>
-        </div>
-        <div class="feature reveal">
-          <div class="ficon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 9h4M7 13h7"/></svg></div>
-          <h3>Onboarding 与设置</h3>
-          <p>左侧渐变面板 + 右侧表单的三步引导、provider 与模型选择，以及应用内 Settings 设置页（Model &amp; keys / Voice / Behavior 标签）：语音识别、快捷键、开机自启、窗口置顶、Drive 同意与语音朗读。</p>
-        </div>
-        <div class="feature reveal">
-          <div class="ficon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v3a2 2 0 0 0 0 4v3a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-3a2 2 0 0 0 0-4V7z"/><path d="M9 9h6M9 13h4"/></svg></div>
-          <h3>Brain 生命周期管理</h3>
-          <p>应用使用一次性 owner token 启动自己的 Python brain，只传入 Credential Manager 中的密钥，端口被占用自动顺延，退出时结束 brain。</p>
-        </div>
-        <div class="feature reveal">
-          <div class="ficon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 12l4 4 10-10"/><circle cx="12" cy="12" r="9.5"/></svg></div>
-          <h3>Private 模式与安全</h3>
-          <p>绑定单个应用实例，其余全部遮蔽；永不读取密码字段；窗口消失即失败关闭。Esc 两次停止一切。</p>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <section class="block" id="screenshots">
-    <div class="wrap">
-      <div class="sec-head reveal">
-        <div class="kicker">界面截图</div>
-        <h2>清新、通透、专注的新界面</h2>
-        <p>薄荷绿到天蓝色的助手工作台，默认浅色并可切换深色；History 与 Settings 都是应用内页面，配上一张浮动确认卡片 —— 智能体工作时没有聊天式的杂乱。</p>
       </div>
       <div class="shots-lead reveal">
         <div class="shot-card shot-big">
-          <img src="../assets/home.png" alt="Freefall for Windows 主窗口，已完成一个任务">
+          <img src="../assets/home.png" alt="主窗口：目标窗口选择、模式与当前任务">
         </div>
         <div class="shot-copy">
-          <h3>一个助手工作台，尽在掌握</h3>
-          <p>Hero 卡片集中了命令栏、按住说话麦克风、模式选择、目标应用选择、Live 开关与 Stop 按钮；下方依次是当前任务时间线、醒目的 <strong>Freefall says</strong> 回答卡片、Live 字幕和紧凑的 Activity 活动记录。</p>
+          <h3>先看计划，再决定是否执行</h3>
+          <p>Dry-run 是默认模式：Freefall 把每一步列出来给你看，不点击、不输入。想让它动手时，再单独切换模式并发出新的指令。</p>
           <ul class="ticks">
-            <li>窄图标栏：Assistant、History、Settings 与浅色/深色主题切换</li>
-            <li>步骤时间线带 ✓ / ✕ / 进行中 标记、notes 与错误信息</li>
-            <li>页脚显示托管服务披露与 <code>brain verified</code> 徽标</li>
-            <li>History 与 Settings 是应用内视图，整个界面不是聊天窗口</li>
+            <li>目标窗口选择器列出当前可见窗口，可只共享其中一个应用</li>
+            <li>模式明确区分：只看计划、屏幕指示、后台操作、真实鼠标键盘</li>
+            <li>确认卡倒计时结束即拒绝，不会自行批准</li>
           </ul>
         </div>
       </div>
       <div class="shots-grid">
         <figure class="shot-mini reveal" style="margin:0">
-          <img src="../assets/onboarding.png" alt="Freefall onboarding 界面">
-          <figcaption>分栏式三步 Onboarding —— 选模型、填密钥、阅读隐私披露。</figcaption>
+          <img src="../assets/confirm.png" alt="确认卡：动作摘要与倒计时">
+          <figcaption>需要批准时单独弹出的确认卡。取消或超时都不会执行这一步。</figcaption>
         </figure>
         <figure class="shot-mini reveal" style="margin:0">
-          <img src="../assets/history.png" alt="Freefall 历史记录页">
-          <figcaption>History 历史页 —— 可折叠的历史任务卡片、状态徽标与 notes。</figcaption>
+          <img src="../assets/history.png" alt="历史任务列表">
+          <figcaption>历史记录按任务归档，带状态标记，便于回看它做了什么。</figcaption>
         </figure>
-        <figure class="shot-mini reveal" style="margin:0">
-          <img src="../assets/settings.png" alt="Freefall 设置页">
-          <figcaption>应用内 Settings 设置页 —— Model &amp; keys、Voice、Behavior 三个标签。</figcaption>
-        </figure>
-        <figure class="shot-mini confirm reveal" style="margin:0">
-          <img src="../assets/confirm.png" alt="Freefall 确认卡片" style="background:#fff; padding: 10px 12px;">
-          <figcaption>新配色的浮动确认卡片，带倒计时 —— 批准、取消，或等待超时拒绝。</figcaption>
-        </figure>
+      </div>
+      <p class="arch-note reveal">没有真实屏幕标注截图的演示场景，本站不会用示意图冒充实录；录制补齐后会更新此处。</p>
+    </div>
+  </section>
+
+  <section class="block" id="modes">
+    <div class="wrap">
+      <div class="sec-head reveal">
+        <div class="kicker">操作模式</div>
+        <h2>这一次，想让助手做到哪一步？</h2>
+        <p>从只看计划到使用真实鼠标键盘，每种模式都明确写出操作范围。模式越高，越需要你的授权与确认。</p>
+      </div>
+      <div class="features">
+        <div class="feature reveal">
+          <div class="ficon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 12l4 4 10-10"/><circle cx="12" cy="12" r="9.5"/></svg></div>
+          <h3>Dry-run · 默认</h3>
+          <p>只规划、只展示：列出全部步骤，不点击、不输入。新会话从这里开始。</p>
+        </div>
+        <div class="feature reveal">
+          <div class="ficon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2.5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></div>
+          <h3>Guide · 指路</h3>
+          <p>在屏幕上指出位置、画出示意，但不操作应用。适合第一次使用或不熟悉的地方。</p>
+        </div>
+        <div class="feature reveal">
+          <div class="ficon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 9h4M7 13h7"/></svg></div>
+          <h3>Background · 后台</h3>
+          <p>在目标应用内部点击、输入、滚动，不移动你的鼠标指针，你可以继续干自己的事。</p>
+        </div>
+        <div class="feature reveal">
+          <div class="ficon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></div>
+          <h3>Drive · 真实输入</h3>
+          <p>使用真实鼠标和键盘，需要先明确同意。高风险动作仍会进入确认流程。</p>
+        </div>
       </div>
     </div>
   </section>
@@ -223,41 +168,50 @@
     <div class="wrap">
       <div class="sec-head reveal">
         <div class="kicker">工作原理</div>
-        <h2>桌面壳用 Rust，大脑仍是 Python</h2>
-        <p>一个原生可执行文件负责窗口、托盘、钩子、音频与覆盖层；它复用上游 Rust 客户端核心和真实 Windows 后端，通过回环 WebSocket 媒体帧与自带的 Python brain 通信。</p>
+        <h2>窗口变了，它怎么知道下一步点哪里？</h2>
+        <p>先说结论：助手在授权范围内持续检查当前窗口，每次要点击前都会重新核对目标。下面是机制。</p>
       </div>
+      <details class="fold reveal">
+        <summary>查看技术细节</summary>
+        <ul class="ticks">
+          <li><b>控件表约束</b>：元素表只做形状整理；编号只在当前表内有效，点击前重新检查。见 <a href="https://github.com/jihanuo/freefall-windows/blob/main/src/freefall/elements.py">src/freefall/elements.py</a>。</li>
+          <li><b>事件驱动刷新</b>：焦点、结构、属性变化按标记收集、150&#8201;ms 合并为一次新表，3&#8201;s 兜底，不靠固定轮询硬猜。见 <a href="https://github.com/jihanuo/freefall-windows/blob/main/clients/windows/src/events.rs">clients/windows/src/events.rs</a> 与 <a href="https://github.com/jihanuo/freefall-windows/blob/main/clients/core/src/session.rs">core session</a>。</li>
+          <li><b>本地回环</b>：壳与大脑只在 127.0.0.1 上通信，密钥只经凭据管理器注入子进程。</li>
+          <li><b>验证记录</b>：控件校验、事件合并与丢帧行为有自动化用例；最新回归结果与证据目录在发布说明中给出。</li>
+        </ul>
+      </details>
       <div class="arch reveal">
         <div class="arch-box">
           <h3>freefall.exe</h3>
-          <p class="sub">原生 Rust 桌面壳 · WebView2 + Win32</p>
+          <p class="sub">原生 Rust 外壳 · WebView2 + Win32</p>
           <div class="arch-app-grid">
-            <div class="node"><b>WebView2 UI</b>助手工作台、History、Settings、Onboarding、浅色/深色主题</div>
-            <div class="node"><b>托盘 &amp; 单实例</b>Shell_NotifyIcon 菜单、互斥量、开机自启</div>
-            <div class="node"><b>PTT 钩子 + WASAPI</b>全局 Ctrl+Alt+Space，24kHz PCM16 音频块</div>
-            <div class="node"><b>SAPI TTS</b>朗读 <code>say</code> 回复，立即打断</div>
-            <div class="node"><b>覆盖层窗口</b>透明、点击穿透、排除截屏</div>
-            <div class="node"><b>确认卡片</b>置顶倒计时，永不自动批准</div>
-            <div class="node wide accent"><b>会话工作线程</b>freefall-client-core Client + 真实 Windows 后端：捕获、UI Automation、SendInput、低级钩子、模式门与安全门、隐私守卫</div>
+            <div class="node"><b>WebView2 工作台</b>任务面板、历史、设置、引导</div>
+            <div class="node"><b>托盘与单实例</b>托盘菜单、互斥体、开机启动</div>
+            <div class="node"><b>PTT 钩子 + WASAPI</b>全局快捷键、24&#8201;kHz PCM16</div>
+            <div class="node"><b>SAPI 朗读</b>回复语音播报，可随时打断</div>
+            <div class="node"><b>覆盖层</b>点击穿透、不进入截屏</div>
+            <div class="node"><b>确认卡</b>置顶倒计时，绝不自行批准</div>
+            <div class="node wide accent"><b>会话工作器</b>共享客户端内核 + 真实 Windows 后端：捕获、UI Automation、SendInput、低级钩子、模式门、安全门、隐私守卫</div>
           </div>
         </div>
         <div class="arch-link" aria-hidden="true">
           <div class="line"></div>
-          <span>回环 WebSocket + 媒体帧</span>
+          <span>loopback WebSocket + 媒体帧</span>
           <div class="line"></div>
         </div>
         <div class="arch-box">
-          <h3>Python brain</h3>
-          <p class="sub">由应用使用全新 owner token 启动</p>
+          <h3>Python 大脑</h3>
+          <p class="sub">由应用以全新所有者令牌启动</p>
           <div class="brain-list">
-            <div class="node"><b>规划器（Planner）</b>流式输出每行一条指令</div>
-            <div class="node"><b>安全门</b>先本地规则检查；风险操作请求确认</div>
-            <div class="node"><b>语音识别</b>云端或本地，支持按住说话与 Live</div>
-            <div class="node"><b>Live 语音</b>实时语音与屏幕交互</div>
+            <div class="node"><b>规划器</b>边想边按行输出命令</div>
+            <div class="node"><b>安全门</b>本地规则先行，风险动作先确认</div>
+            <div class="node"><b>语音识别</b>云端或本地，服务按住说话与 Live</div>
+            <div class="node"><b>Live 语音</b>实时语音 + 屏幕互动</div>
           </div>
-          <div class="providers"><b>支持任意模型：</b>OpenAI · Anthropic · Gemini · OpenRouter · DeepSeek · 本地 Ollama / LM Studio · 离线 Demo</div>
+          <div class="providers"><b>可用的模型服务：</b>OpenAI · Anthropic · Gemini · OpenRouter · DeepSeek · 本地 Ollama / LM Studio · 离线 Demo</div>
         </div>
       </div>
-      <p class="arch-note reveal">模型提供商拿不到写入磁盘的密钥：密钥来自 Windows Credential Manager，只注入 brain 子进程环境；应用退出时 brain 随之退出。</p>
+      <p class="arch-note reveal">模型提供方看不到磁盘上的密钥：密钥来自 Windows 凭据管理器，只注入本地子进程；未经同意不发送任何内容，也没有遥测。</p>
     </div>
   </section>
 
@@ -265,22 +219,22 @@
     <div class="wrap">
       <div class="sec-head reveal">
         <div class="kicker">快速开始</div>
-        <h2>一条命令构建</h2>
-        <p>前置条件：Windows 10/11 x64、WebView2 Runtime（Windows 11 自带 / Edge 安装）、Rust 工具链、Python 3.11+ 的 brain（仓库自带的 <code>.venv</code> 即可）。</p>
+        <h2>没有模型密钥？先走一遍离线示例。</h2>
+        <p>编译运行后选择 Demo，体验预设步骤与引导流程。真实语音与自主任务需要另外配置可用的模型服务。</p>
       </div>
       <div class="start-grid">
         <div class="start-card reveal">
-          <h3>便携版目录</h3>
-          <p>推荐本地试用。生成包含应用、CLI、WebView2 加载器和图标的 <code>Freefall-win-x64\</code> 目录。</p>
+          <h3>便携文件夹</h3>
+          <p>推荐本地使用：生成 <code>Freefall-win-x64\</code>，内含应用、CLI、WebView2 加载器与图标。</p>
           <pre id="cmd-portable">powershell -ExecutionPolicy Bypass -File clients\windows-app\packaging\build-portable.ps1</pre>
           <div class="copy-row">
-            <span class="pill"><span class="dot"></span> 无需安装</span>
+            <span class="pill"><span class="dot"></span> 无需安装器</span>
             <button class="copy-btn" data-copy="cmd-portable">复制</button>
           </div>
         </div>
         <div class="start-card reveal">
-          <h3>MSI 安装包</h3>
-          <p>打包应用、CLI 与 brain（官方签名 embeddable Python + 哈希锁依赖）。需要 PowerShell 7、.NET SDK / WiX 和 Python 3.13 宿主。</p>
+          <h3>MSI 安装器</h3>
+          <p>打包应用、CLI 与大脑（签名嵌入式 Python + 锁定依赖）。需要 PowerShell 7、.NET SDK / WiX 与 Python 3.13 宿主。</p>
           <pre id="cmd-msi">pwsh clients/windows/packaging/build-msi.ps1 -HostPython python</pre>
           <div class="copy-row">
             <span class="pill"><span class="dot"></span> 开始菜单：Freefall</span>
@@ -288,69 +242,134 @@
           </div>
         </div>
         <div class="start-card reveal">
-          <h3>源码运行</h3>
-          <p>准备锁定版本的 Python brain，然后直接用 Cargo 启动桌面应用。</p>
+          <h3>从源码运行</h3>
+          <p>准备锁定的 Python 大脑，然后直接用 Cargo 启动桌面应用。</p>
           <pre id="cmd-source">uv venv --python 3.12 .venv
 uv pip install --python .venv\Scripts\python.exe -e ".[dev]"
 cargo run --manifest-path clients\Cargo.toml -p freefall-app</pre>
           <div class="copy-row">
-            <span class="pill green"><span class="dot"></span> Debug 构建输出日志</span>
+            <span class="pill green"><span class="dot"></span> Debug 构建日志到控制台</span>
             <button class="copy-btn" data-copy="cmd-source">复制</button>
           </div>
         </div>
       </div>
-      <p class="start-note reveal">首次启动进入 Onboarding。没有 API Key？选择 <strong>Demo</strong>（离线脚本模型）即可体验完整流程。架构、环境变量与打包细节见 <a href="https://github.com/jihanuo/freefall-windows/blob/main/clients/windows-app/README.md" style="color:var(--accent-2)">crate README</a>。</p>
+      <div class="shots-grid reveal" style="margin-top:18px">
+        <figure class="shot-mini" style="margin:0">
+          <img src="../assets/onboarding.png" alt="三步引导：选择模型、隐私说明">
+          <figcaption>首次启动的三步引导：用途说明、选择模型服务、隐私告知。</figcaption>
+        </figure>
+        <figure class="shot-mini" style="margin:0">
+          <img src="../assets/settings.png" alt="设置页：模型与密钥、语音、行为">
+          <figcaption>设置页：模型与密钥、语音、行为三个标签；密钥只存凭据管理器。</figcaption>
+        </figure>
+      </div>
+      <p class="start-note reveal">想先看看再决定？引导过程中可以只用 Dry-run 与 Guide。完整架构、环境变量与打包细节见 <a href="https://github.com/jihanuo/freefall-windows/blob/main/clients/windows-app/README.md" style="color:var(--accent-2)">crate README</a>。</p>
+    </div>
+  </section>
+
+  <section class="block" id="contrib">
+    <div class="wrap">
+      <div class="sec-head reveal">
+        <div class="kicker">项目贡献</div>
+        <h2>我们为 Windows 补上了哪些能力？</h2>
+        <p>桌面工作台与托盘、全局语音快捷键、置顶确认卡与屏幕标注——这些都在本仓实现，并以单一干净提交提交给上游审阅。</p>
+      </div>
+      <div class="status-grid reveal">
+        <div class="status-card">
+          <span class="tag open">已提交 · 待上游审阅</span>
+          <h3>上游 PR #2129</h3>
+          <p>向 <a href="https://github.com/walidboulanouar/freefall/pull/2129" target="_blank" rel="noopener">walidboulanouar/freefall</a> 提交 Windows 桌面端贡献。是否合入由上游决定，本站不代表官方采纳或背书。</p>
+        </div>
+        <div class="status-card">
+          <span class="tag warn">源码预览</span>
+          <h3>当前公开状态</h3>
+          <p>目前公开交付物为源码与构建脚本；尚未提供已签名的 Windows 安装包。SmartScreen 首次运行可能提示。</p>
+        </div>
+        <div class="status-card">
+          <span class="tag plan">开发中</span>
+          <h3>签名与多显示器</h3>
+          <p>Authenticode 签名、逐显示器覆盖层与发布产物整理排在后续里程碑。</p>
+        </div>
+        <div class="status-card">
+          <span class="tag plan">欢迎参与</span>
+          <h3>带一个 Windows 场景来测试</h3>
+          <p>告诉我们应用版本、所用模式与复现步骤；截图前请遮住私人内容。反馈入口：<a href="https://github.com/jihanuo/freefall-windows/issues" target="_blank" rel="noopener">Issues</a>。</p>
+        </div>
+      </div>
+      <details class="fold reveal compare-fold">
+        <summary>查看与上游 Windows 预览版的完整对比（基线：2026-12-19，本仓 main）</summary>
+        <div class="table-wrap" style="margin-top:14px">
+          <div class="table-scroll">
+            <table class="compare">
+              <thead>
+                <tr><th>能力</th><th>上游 Windows 预览版</th><th>本 Windows 桌面版</th></tr>
+              </thead>
+              <tbody>
+                <tr><td>界面</td><td><span class="cross">✕</span>仅终端 CLI</td><td><span class="tick">✓</span><strong>原生托盘 + WebView2 工作台</strong>：任务面板、历史、设置、引导、明暗主题</td></tr>
+                <tr><td>模型与密钥</td><td><span class="cross">✕</span>仅环境变量</td><td><span class="tick">✓</span>图形化选择器；密钥存 Windows 凭据管理器，不落盘</td></tr>
+                <tr><td>语音输入</td><td><span class="cross">✕</span>无客户端音频</td><td><span class="tick">✓</span>全局按住说话（Ctrl+Alt+Space）+ WASAPI 24&#8201;kHz PCM16</td></tr>
+                <tr><td>语音输出</td><td><span class="cross">✕</span>无</td><td><span class="tick">✓</span>Live <code>voice_out</code> 播放与 SAPI 朗读</td></tr>
+                <tr><td>确认交互</td><td><span class="cross">✕</span>无头，全部拒绝</td><td><span class="tick">✓</span>置顶<strong>倒计时确认卡</strong>：仅显式点击批准，超时拒绝</td></tr>
+                <tr><td>Drive 模式</td><td><span class="cross">✕</span>直接拒绝（无同意流程）</td><td><span class="tick">✓</span>明确同意后可用真实鼠标键盘</td></tr>
+                <tr><td>屏幕标注</td><td><span class="cross">✕</span>无</td><td><span class="tick">✓</span>透明点击穿透覆盖层：指针、圆、箭头、高亮、<code>ink.draw</code></td></tr>
+                <tr><td>系统整合</td><td><span class="cross">✕</span>无</td><td><span class="tick">✓</span>托盘、单实例、开机启动、置顶、开始菜单</td></tr>
+                <tr><td>目标绑定</td><td><code>--private APP</code> 手工指定</td><td><span class="tick">✓</span>应用下拉框自动列出可见窗口</td></tr>
+                <tr><td>安全内核</td><td>模式门、Private、密码字段</td><td><span class="tick">✓</span><strong>完整沿用</strong>上游策略，未放宽</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </details>
     </div>
   </section>
 
   <section class="block" id="safety">
     <div class="wrap">
       <div class="sec-head reveal">
-        <div class="kicker">安全与隐私</div>
-        <h2>替你行动的智能体，也绝不打扰你</h2>
-        <p>以下保证全部在你的电脑上以代码强制执行。</p>
+        <div class="kicker">隐私与控制</div>
+        <h2>你决定它能看到哪里、能做到哪一步</h2>
+        <p>下面每条都由本机代码执行，而不是写在服务条款里。</p>
       </div>
       <div class="safety-grid">
-        <div class="safety-item reveal"><div class="shield"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z"/></svg></div><div><b>默认干跑（Dry-run）</b><span>新会话只规划步骤、不发送任何输入，直到你切换到其他模式。</span></div></div>
-        <div class="safety-item reveal"><div class="shield"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z"/></svg></div><div><b>确认永不自动批准</b><span>只有显式点击才能回答确认；超时和停止一律视为拒绝。</span></div></div>
-        <div class="safety-item reveal"><div class="shield"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z"/></svg></div><div><b>Drive 模式显式同意</b><span>未在弹窗中同意前，不使用真实鼠标和键盘。</span></div></div>
-        <div class="safety-item reveal"><div class="shield"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z"/></svg></div><div><b>Private 模式失败关闭</b><span>绑定单一进程（pid + 启动时间）；来源不符即无帧。</span></div></div>
-        <div class="safety-item reveal"><div class="shield"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z"/></svg></div><div><b>密码字段永不读取</b><span>密码与安全字段的值不会进入元素表格，也不会发送。</span></div></div>
-        <div class="safety-item reveal"><div class="shield"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z"/></svg></div><div><b>Owner 证明</b><span>应用以一次性 owner token 启动 brain，并以 HMAC 握手双向验证。</span></div></div>
-        <div class="safety-item reveal"><div class="shield"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z"/></svg></div><div><b>密钥只进子进程环境</b><span>保存在 Windows Credential Manager，仅通过环境变量交给 brain。</span></div></div>
-        <div class="safety-item reveal"><div class="shield"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z"/></svg></div><div><b>Esc 两次停止一切</b><span>释放按住的键与按钮，停止 Live 与朗读，关闭确认卡片。无任何遥测。</span></div></div>
+        <div class="safety-item reveal"><div class="shield"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z"/></svg></div><div><b>限定范围</b><span>先选目标窗口；Private 模式绑定单个应用实例（pid + 启动时间），其余内容不进画面。</span></div></div>
+        <div class="safety-item reveal"><div class="shield"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z"/></svg></div><div><b>先看计划</b><span>Dry-run 默认开启；切换执行模式需要单独授权，风险动作再单独确认。</span></div></div>
+        <div class="safety-item reveal"><div class="shield"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z"/></svg></div><div><b>确认不自行放行</b><span>只有显式点击批准；取消或倒计时结束都视为拒绝。</span></div></div>
+        <div class="safety-item reveal"><div class="shield"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z"/></svg></div><div><b>密码不进入控件表</b><span>密码与受保护字段的值不会被读取或发送。</span></div></div>
+        <div class="safety-item reveal"><div class="shield"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z"/></svg></div><div><b>所有者校验</b><span>应用以一次性所有者令牌启动大脑，并完成 HMAC 握手后才允许发送画面。</span></div></div>
+        <div class="safety-item reveal"><div class="shield"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z"/></svg></div><div><b>密钥只在子进程</b><span>存于 Windows 凭据管理器，仅注入本地大脑进程环境。</span></div></div>
+        <div class="safety-item reveal"><div class="shield"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z"/></svg></div><div><b>Esc 连按两次</b><span>释放按住的键与鼠标键、停止 Live 与朗读、清掉待确认卡片。</span></div></div>
+        <div class="safety-item reveal"><div class="shield"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z"/></svg></div><div><b>无遥测</b><span>没有崩溃上报、使用统计或回传信标。是否发送画面取决于你选择的模型服务与你批准的接收方。</span></div></div>
       </div>
     </div>
   </section>
 
-  <section class="block" id="status">
+  <section class="block" id="faq">
     <div class="wrap">
       <div class="sec-head reveal">
-        <div class="kicker">项目状态</div>
-        <h2>开源，公开开发</h2>
-        <p>这个 Fork 公开托管在 GitHub，并已向上游提交 Pull Request 审核。</p>
+        <div class="kicker">常见问题</div>
+        <h2>直接回答</h2>
       </div>
-      <div class="status-grid">
-        <div class="status-card reveal">
-          <span class="tag open">Open PR</span>
-          <h3>上游 PR #2129</h3>
-          <p>为 <a href="https://github.com/walidboulanouar/freefall/pull/2129" target="_blank" rel="noopener">walidboulanouar/freefall</a> 添加 Windows 桌面 UI。单一干净提交，未改动上游根 README。</p>
-        </div>
-        <div class="status-card reveal">
-          <span class="tag warn">预览</span>
-          <h3>尚未代码签名</h3>
-          <p>首次运行可能遇到 SmartScreen 提示。MSI 脚本已更新并通过测试，签名在路线图中。</p>
-        </div>
-        <div class="status-card reveal">
-          <span class="tag plan">下一步</span>
-          <h3>覆盖层与绘制</h3>
-          <p>目前覆盖主显示器；更丰富的 <code>x-draw</code> 语法（box、step、label、card、pen、marker、erase）计划支持。</p>
-        </div>
-        <div class="status-card reveal">
-          <span class="tag plan">路线图</span>
-          <h3>多屏与签名发布</h3>
-          <p>多显示器覆盖层、Authenticode 签名和正式发布产物是接下来的里程碑。</p>
-        </div>
+      <div class="faq reveal">
+        <details open>
+          <summary>它会一直看我的桌面吗？</summary>
+          <p>使用前先选好范围。需要只看一个应用时，选择 Private 并确认绑定的窗口。实时模式下会持续获取授权范围内的画面；结束后关闭对应会话。</p>
+        </details>
+        <details>
+          <summary>哪些内容可能发到云端？</summary>
+          <p>取决于你选择的服务。语音识别可能收到音频，视觉模型可能收到屏幕画面，规划模型可能收到任务文字与控件信息。使用前查看接收方和范围。离线 Demo 只演示预设流程。</p>
+        </details>
+        <details>
+          <summary>我可以随时接手吗？</summary>
+          <p>可以按停止按钮，或在快捷键可用时连按两次 Esc。已经提交给应用的操作可能生效。Windows 管理员窗口可能限制快捷键，测试前先确认停止方式。</p>
+        </details>
+        <details>
+          <summary>开源就能免费用所有功能吗？</summary>
+          <p>源码按 MIT 许可开放。云模型可能收费，实时语音、图像与工具调用的支持情况因模型而异。请按版本说明确认。</p>
+        </details>
+        <details>
+          <summary>能在所有软件里操作吗？</summary>
+          <p>不同软件开放的控件信息不同。建议先在引导或预览模式下试一下。目标无法确认时，需要你重新选择或手动完成。</p>
+        </details>
       </div>
     </div>
   </section>
@@ -361,33 +380,31 @@ cargo run --manifest-path clients\Cargo.toml -p freefall-app</pre>
     <div class="foot-grid">
       <div class="foot-brand">
         <a class="brand" href="#top"><img src="../assets/logo.png" alt=""> Freefall <small>for Windows</small></a>
-        <p>原生 Windows 桌面语音与屏幕操作智能体，基于 walidboulanouar/freefall（MIT）的开源 Fork。</p>
+        <p>一个开源、独立的 Windows 桌面语音与屏幕智能体，源自 Freefall 原项目（MIT）。</p>
       </div>
       <div class="foot-links">
         <div class="foot-col">
           <h4>项目</h4>
           <a href="https://github.com/jihanuo/freefall-windows" target="_blank" rel="noopener">GitHub 仓库</a>
-          <a href="https://github.com/walidboulanouar/freefall/pull/2129" target="_blank" rel="noopener">上游 PR #2129</a>
           <a href="https://github.com/jihanuo/freefall-windows/releases" target="_blank" rel="noopener">Releases</a>
           <a href="https://github.com/jihanuo/freefall-windows/issues" target="_blank" rel="noopener">Issues</a>
+          <a href="https://github.com/jihanuo/freefall-windows/blob/main/LICENSE">MIT 许可证</a>
         </div>
         <div class="foot-col">
           <h4>文档</h4>
-          <a href="https://github.com/jihanuo/freefall-windows/blob/main/README.md">README（English）</a>
-          <a href="https://github.com/jihanuo/freefall-windows/blob/main/README.zh-CN.md">README（中文）</a>
-          <a href="https://github.com/jihanuo/freefall-windows/blob/main/clients/windows-app/README.md">Windows 应用文档</a>
-          <a href="https://github.com/jihanuo/freefall-windows/blob/main/LICENSE">MIT License</a>
+          <a href="https://github.com/jihanuo/freefall-windows/blob/main/README.md">README (English)</a>
+          <a href="https://github.com/jihanuo/freefall-windows/blob/main/README.zh-CN.md">README (中文)</a>
+          <a href="https://github.com/jihanuo/freefall-windows/blob/main/clients/windows-app/README.md">Windows 应用 README</a>
         </div>
         <div class="foot-col">
-          <h4>上游</h4>
-          <a href="https://github.com/walidboulanouar/freefall" target="_blank" rel="noopener">walidboulanouar/freefall</a>
-          <a href="https://github.com/walidboulanouar/freefall/blob/main/README.md" target="_blank" rel="noopener">上游 README</a>
-          <a href="https://github.com/walidboulanouar/freefall/blob/main/LICENSE" target="_blank" rel="noopener">上游许可证</a>
+          <h4>来源与同源项目</h4>
+          <a href="https://github.com/walidboulanouar/freefall" target="_blank" rel="noopener">Freefall 原项目（上游）</a>
+          <a href="https://jihanuo.github.io/aivela/" target="_blank" rel="noopener">独立项目 Aivela（同团队维护）</a>
         </div>
       </div>
     </div>
     <div class="foot-bottom">
-      <span>Freefall for Windows · MIT License · 与 OpenAI 无关联</span>
+      <span>Freefall for Windows · MIT 许可证 · 与 OpenAI 无关联 · 非官方</span>
       <span><a href="../index.html">English</a> · <a href="#top">回到顶部 ↑</a></span>
     </div>
   </div>

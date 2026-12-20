@@ -1,5 +1,6 @@
 // Copy-to-clipboard buttons and reveal-on-scroll animations.
 (function () {
+  document.documentElement.classList.add('js');
   document.querySelectorAll('.copy-btn').forEach(function (btn) {
     btn.addEventListener('click', function () {
       var el = document.getElementById(btn.getAttribute('data-copy'));
