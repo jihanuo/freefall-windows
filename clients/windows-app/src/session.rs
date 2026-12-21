@@ -935,6 +935,7 @@ impl Worker {
         let monitor = Monitor::start()?;
         let mut client = Client::new(client_cfg, transport, backends);
         client.set_user_monitor(Box::new(move || monitor.drain()));
+        client.set_opener(Box::new(open_with_shell));
         let created = client.start(Duration::from_secs(5))?;
         self.on_created(&created, &cfg);
         self.run = Some(Run { client });
@@ -1503,6 +1504,50 @@ fn notes_of(notes: Option<&Value>) -> Vec<String> {
         Some(Value::Array(items)) => items.iter().filter_map(|v| v.as_str().map(str::to_string)).collect(),
         Some(Value::String(s)) => vec![s.clone()],
         _ => Vec::new(),
+    }
+}
+
+
+/// Launch an app, folder or URL for the brain's `open "Name"` line. Drive
+/// mode and a matching Background target reach here only after the session's
+/// own mode/scope gate. ShellExecuteW returns a value above 32 on success.
+fn open_with_shell(target: &str) -> Result<(), String> {
+    use windows::Win32::UI::Shell::ShellExecuteW;
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    use windows::core::PCWSTR;
+    fn wide(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+    let name = target.trim();
+    if name.is_empty() || name.chars().any(char::is_control) {
+        return Err("bad_command: open needs an app or folder name".into());
+    }
+    let verb = wide("open");
+    let try_file = |file_name: &str| -> isize {
+        let file = wide(file_name);
+        // SAFETY: NUL-terminated wide strings and a valid show command.
+        let result = unsafe {
+            ShellExecuteW(
+                None,
+                PCWSTR(verb.as_ptr()),
+                PCWSTR(file.as_ptr()),
+                PCWSTR::null(),
+                PCWSTR::null(),
+                SW_SHOWNORMAL,
+            )
+        };
+        result.0 as isize
+    };
+    let mut rc = try_file(name);
+    // ShellExecute resolves URLs, folders and existing paths; a bare app name
+    // such as "Notepad" is retried with ".exe" when it has no extension.
+    if rc <= 32 && !name.contains('.') && !name.contains('\\') && !name.contains('/') && !name.contains(':') {
+        rc = try_file(&format!("{name}.exe"));
+    }
+    if rc > 32 {
+        Ok(())
+    } else {
+        Err(format!("bad_command: cannot open {name:?} (ShellExecute {rc})"))
     }
 }
 

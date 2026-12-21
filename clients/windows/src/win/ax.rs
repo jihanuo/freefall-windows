@@ -16,7 +16,7 @@
 use freefall_client_core::backend::{Accessibility, AxAction, RefreshMark};
 use freefall_client_core::privacy::{AxNode, TargetBinding};
 use freefall_client_core::protocol::AxElement;
-use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
+use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx};
 use windows::Win32::UI::Accessibility::{
     CUIAutomation, IUIAutomation, IUIAutomationCacheRequest, IUIAutomationElement, IUIAutomationExpandCollapsePattern,
     IUIAutomationInvokePattern, IUIAutomationLegacyIAccessiblePattern, IUIAutomationSelectionItemPattern,
@@ -29,7 +29,9 @@ use windows::Win32::UI::Accessibility::{
 };
 use windows::core::BSTR;
 
+use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::Arc;
+use std::time::Duration;
 
 use super::probe;
 use crate::events::{PendingRefresh, WinEvents};
@@ -69,7 +71,127 @@ unsafe fn cached_bool(e: &IUIAutomationElement, id: i32) -> bool {
         .unwrap_or(false)
 }
 
+/// Timeout for one accessibility read or action. A Windows 11 packaged app's
+/// UIA provider can block inside a single COM call (observed with Notepad's
+/// cached subtree); the call runs on a dedicated MTA thread so a hang never
+/// blocks the session worker.
+const UIA_TIMEOUT: Duration = Duration::from_millis(1500);
+
+enum AxCmd {
+    Tree {
+        target: TargetBinding,
+        region: [f64; 4],
+        frame: [u32; 2],
+        reply: Sender<Result<Vec<AxNode>, String>>,
+    },
+    Act {
+        target: TargetBinding,
+        element: AxElement,
+        action: AxAction,
+        reply: Sender<Result<&'static str, String>>,
+    },
+}
+
+struct AxHelper {
+    tx: Sender<AxCmd>,
+    /// The target whose call is still blocked on this helper thread. A call
+    /// for another target replaces the stuck thread, so one app's hanging
+    /// provider never disables accessibility for the rest of the desktop.
+    hung_for: Option<TargetBinding>,
+}
+
+/// The UIA helper thread's owner: all COM calls happen on its own thread.
 pub struct WinAx {
+    background: bool,
+    helper: Option<AxHelper>,
+    pending: Arc<PendingRefresh>,
+}
+
+impl WinAx {
+    pub fn new(background: bool) -> Result<WinAx, String> {
+        let pending = Arc::new(PendingRefresh::new());
+        let helper = Self::spawn(background, &pending)?;
+        Ok(WinAx {
+            background,
+            helper: Some(helper),
+            pending,
+        })
+    }
+
+    fn spawn(background: bool, pending: &Arc<PendingRefresh>) -> Result<AxHelper, String> {
+        let pending_worker = Arc::clone(pending);
+        let (tx, rx) = mpsc::channel::<AxCmd>();
+        let (ready_tx, ready_rx) = mpsc::channel::<Result<(), String>>();
+        std::thread::Builder::new()
+            .name("freefall-uia".into())
+            .spawn(move || {
+                // SAFETY: COM is initialized on this helper thread before any
+                // UIA object is created; failure only means UIA is unavailable.
+                let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+                let mut worker = match AxWorker::new_with_pending(background, pending_worker) {
+                    Ok(w) => {
+                        let _ = ready_tx.send(Ok(()));
+                        w
+                    }
+                    Err(e) => {
+                        let _ = ready_tx.send(Err(e));
+                        return;
+                    }
+                };
+                while let Ok(cmd) = rx.recv() {
+                    match cmd {
+                        AxCmd::Tree { target, region, frame, reply } => {
+                            let _ = reply.send(worker.tree(target, region, frame));
+                        }
+                        AxCmd::Act { target, element, action, reply } => {
+                            let _ = reply.send(worker.act(target, &element, &action));
+                        }
+                    }
+                }
+            })
+            .map_err(|e| format!("uia: thread: {e}"))?;
+        ready_rx
+            .recv_timeout(Duration::from_secs(5))
+            .map_err(|_| "uia: helper did not start".to_string())??;
+        Ok(AxHelper { tx, hung_for: None })
+    }
+
+    fn call<T>(&mut self, target: TargetBinding, make: impl FnOnce(Sender<Result<T, String>>) -> AxCmd) -> Result<T, String> {
+        let replace = match &self.helper {
+            None => true,
+            Some(h) if h.hung_for == Some(target) => {
+                return Err("uia: unavailable (the app's accessibility tree stopped answering)".into());
+            }
+            Some(h) => h.hung_for.is_some(),
+        };
+        if replace {
+            self.helper = Some(Self::spawn(self.background, &self.pending)?);
+        }
+        let helper = self.helper.as_ref().expect("helper was just spawned");
+        let (reply_tx, reply_rx) = mpsc::channel();
+        if helper.tx.send(make(reply_tx)).is_err() {
+            self.helper = None;
+            return Err("uia: helper stopped".into());
+        }
+        match reply_rx.recv_timeout(UIA_TIMEOUT) {
+            Ok(result) => result,
+            Err(RecvTimeoutError::Timeout) => {
+                if let Some(h) = &mut self.helper {
+                    h.hung_for = Some(target);
+                }
+                Err("uia: timed out waiting for the app's accessibility tree".into())
+            }
+            Err(RecvTimeoutError::Disconnected) => {
+                if let Some(h) = &mut self.helper {
+                    h.hung_for = Some(target);
+                }
+                Err("uia: helper stopped".into())
+            }
+        }
+    }
+}
+
+struct AxWorker {
     /// Background mode (#747): focus-stealing UIA actions are refused.
     background: bool,
     uia: IUIAutomation,
@@ -89,9 +211,9 @@ pub struct WinAx {
     events_failed: bool,
 }
 
-impl WinAx {
-    pub fn new(background: bool) -> Result<WinAx, String> {
-        // SAFETY: COM is initialized (MTA) by win::init.
+impl AxWorker {
+    fn new_with_pending(background: bool, pending: Arc<PendingRefresh>) -> Result<AxWorker, String> {
+        // SAFETY: COM is initialized (MTA) on the helper thread before this.
         unsafe {
             let uia: IUIAutomation =
                 CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).map_err(err("CUIAutomation"))?;
@@ -107,13 +229,13 @@ impl WinAx {
             cache
                 .SetTreeFilter(&uia.ControlViewCondition().map_err(err("control view"))?)
                 .map_err(err("tree filter"))?;
-            Ok(WinAx {
+            Ok(AxWorker {
                 background,
                 uia,
                 cache,
                 store: Vec::new(),
                 last: Vec::new(),
-                pending: Arc::new(PendingRefresh::new()),
+                pending,
                 events: None,
                 events_failed: false,
             })
@@ -223,6 +345,30 @@ fn map_rects(e: &mut UiaElement, region: [f64; 4], frame: [u32; 2]) {
 }
 
 impl Accessibility for WinAx {
+    fn take_refresh_mark(&mut self) -> Option<RefreshMark> {
+        self.pending.take_mark()
+    }
+
+    fn tree(&mut self, target: TargetBinding, region: [f64; 4], frame: [u32; 2]) -> Result<Vec<AxNode>, String> {
+        self.call(target, |reply| AxCmd::Tree {
+            target,
+            region,
+            frame,
+            reply,
+        })
+    }
+
+    fn act(&mut self, target: TargetBinding, element: &AxElement, action: &AxAction) -> Result<&'static str, String> {
+        self.call(target, |reply| AxCmd::Act {
+            target,
+            element: element.clone(),
+            action: action.clone(),
+            reply,
+        })
+    }
+}
+
+impl Accessibility for AxWorker {
     /// Hand the session's refresh driver the target's coalesced event mark.
     /// One per burst; a tree read never consumes it, so an on-demand read
     /// (a query or an element action) does not hide a change from the driver.
