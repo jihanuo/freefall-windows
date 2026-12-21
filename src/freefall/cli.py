@@ -1559,6 +1559,11 @@ def build_parser() -> argparse.ArgumentParser:
     serve.add_argument("--runs-dir", help="write a JSONL timing log per app session here (local only)")
     serve.add_argument("--pointer", help="pointer lane for `point` lines: dexter or dexter:ws://host:port/ws")
     serve.add_argument(
+        "--runtime-hook",
+        metavar="MODULE:FACTORY",
+        help="optional product runtime hook factory (receives cfg, host, port; default: FREEFALL_RUNTIME_HOOK)",
+    )
+    serve.add_argument(
         "--only-named-hosted",
         action="store_true",
         help="use a hosted safety checker or speech-to-text only when you named it (config file, "
@@ -1803,6 +1808,21 @@ def exit_with_app(stdin=None) -> None:
     threading.Thread(target=watch, name="exit-with-app", daemon=True).start()
 
 
+def _load_runtime_hook(spec, cfg, host, port):
+    """Resolve a generic ``module:factory`` runtime hook (``cfg, *, host, port``).
+
+    The public brain never imports a product package by name; the CLI only
+    imports what the launching app explicitly names.
+    """
+    import importlib
+
+    module_name, sep, attr = spec.partition(":")
+    if not sep or not module_name or not attr:
+        raise ValueError("expected module:factory")
+    factory = getattr(importlib.import_module(module_name), attr)
+    return factory(cfg, host=host, port=port)
+
+
 def cmd_serve(args):
     from .server import serve
 
@@ -1844,12 +1864,20 @@ def cmd_serve(args):
     if not 0 <= args.port <= 65535:
         print(f"error: port must be 0-65535, got {args.port}", file=sys.stderr)
         return 2
+    hook_spec = getattr(args, "runtime_hook", None) or os.environ.get("FREEFALL_RUNTIME_HOOK", "")
+    hook = None
+    if hook_spec.strip():
+        try:
+            hook = _load_runtime_hook(hook_spec.strip(), cfg, args.host, args.port)
+        except Exception as exc:  # noqa: BLE001 - a bad hook is a startup error
+            print(f"error: cannot load runtime hook {hook_spec!r}: {exc}", file=sys.stderr)
+            return 2
     print(
         f"brain listening on ws://{args.host}:{args.port}/v1/session (provider={cfg.provider} decider={cfg.decider})",
         flush=True,
     )
     try:
-        asyncio.run(serve(args.host, args.port, cfg))
+        asyncio.run(serve(args.host, args.port, cfg, session_hook=hook))
     except OSError as exc:
         # 48 on macOS, 98 on Linux; Windows sockets report WSAEADDRINUSE (10048).
         if exc.errno in (errno.EADDRINUSE, getattr(errno, "WSAEADDRINUSE", None)):
