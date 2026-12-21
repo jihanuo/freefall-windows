@@ -105,145 +105,137 @@ impl PendingRefresh {
 #[cfg(windows)]
 pub use windows_events::WinEvents;
 
+/// Win32 out-of-context window event hooks on a dedicated message-pump
+/// thread. The UIA client's AddFocusChangedEventHandler blocks forever on a
+/// session worker thread that has no message loop (verified on this machine
+/// for both classic Win32 dialogs and modern apps), which used to stall the
+/// first Private-mode table read; a WinEvent hook thread gives the same
+/// refresh marks without ever crossing the session worker.
 #[cfg(windows)]
 mod windows_events {
-    use super::{CACHE, PROPERTY_EVENTS, PROPERTY_EVENTS_OLD, PendingRefresh, concerns};
+    use super::{PendingRefresh, concerns};
+    use std::cell::RefCell;
     use std::sync::Arc;
-    use windows::core::implement;
-    use windows::core::{Ref, Result};
-    use windows::Win32::System::Variant::VARIANT;
+    use std::sync::mpsc;
+    use std::time::Duration;
+    use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+    use windows::Win32::System::Threading::GetCurrentThreadId;
     use windows::Win32::UI::Accessibility::{
-        IUIAutomation, IUIAutomationCacheRequest, IUIAutomationElement, IUIAutomationEventHandler,
-        IUIAutomationEventHandler_Impl, IUIAutomationFocusChangedEventHandler,
-        IUIAutomationFocusChangedEventHandler_Impl, IUIAutomationPropertyChangedEventHandler,
-        IUIAutomationPropertyChangedEventHandler_Impl, TreeScope_Element, TreeScope_Subtree, UIA_EVENT_ID,
-        UIA_PROPERTY_ID, UIA_StructureChangedEventId,
+        HWINEVENTHOOK, IUIAutomation, SetWinEventHook, UnhookWinEvent,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{
+        DispatchMessageW, GetMessageW, MSG, PostThreadMessageW, TranslateMessage, WINEVENT_OUTOFCONTEXT, WM_QUIT,
     };
 
-    /// One agile object for the three handler interfaces: one thing to keep
-    /// alive, one thing to remove.
-    #[implement(
-        IUIAutomationFocusChangedEventHandler,
-        IUIAutomationEventHandler,
-        IUIAutomationPropertyChangedEventHandler
-    )]
-    #[derive(Clone)]
-    struct Handler {
-        target_pid: u32,
-        pending: Arc<PendingRefresh>,
+    use crate::hooks::{self, Pumped};
+
+    // EVENT_OBJECT_CREATE (0x8000) .. EVENT_OBJECT_NAMECHANGE (0x800C):
+    // create/destroy/show/hide/reorder/focus/selection/state/location/name.
+    // Value events (0x800E+) are never hooked, so field text can never travel
+    // through an event; the callback only marks.
+    const EVENT_OBJECT_CREATE: u32 = 0x8000;
+    const EVENT_OBJECT_NAMECHANGE: u32 = 0x800C;
+
+    thread_local! {
+        static SINK: RefCell<Option<(u32, Arc<PendingRefresh>)>> = const { RefCell::new(None) };
     }
 
-    impl Handler {
-        /// The whole callback: is this the target's process? Then mark.
-        fn note(&self, element: Option<IUIAutomationElement>) {
-            let Some(e) = element else { return };
-            // SAFETY: a cached read of ProcessId, the only property the
-            // event cache request holds, on this thread's element.
-            match unsafe { e.CachedProcessId() } {
-                Ok(pid) if concerns(self.target_pid, pid) => self.pending.mark(),
-                _ => {}
-            }
+    unsafe extern "system" fn on_event(
+        _hook: HWINEVENTHOOK,
+        _event: u32,
+        hwnd: HWND,
+        _id_object: i32,
+        _id_child: i32,
+        _thread: u32,
+        _time: u32,
+    ) {
+        if hwnd.0.is_null() {
+            return;
+        }
+        let Some((target_pid, pending)) = SINK.with(|s| s.borrow().clone()) else {
+            return;
+        };
+        // SAFETY: a plain pid query on a window handle; no element content.
+        let pid = unsafe { windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId(hwnd, None) };
+        if concerns(target_pid, pid as i32) {
+            pending.mark();
         }
     }
 
-    impl IUIAutomationFocusChangedEventHandler_Impl for Handler_Impl {
-        fn HandleFocusChangedEvent(&self, sender: Ref<'_, IUIAutomationElement>) -> Result<()> {
-            self.note(sender.as_ref().cloned());
-            Ok(())
-        }
-    }
-
-    impl IUIAutomationEventHandler_Impl for Handler_Impl {
-        fn HandleAutomationEvent(&self, sender: Ref<'_, IUIAutomationElement>, _eventid: UIA_EVENT_ID) -> Result<()> {
-            self.note(sender.as_ref().cloned());
-            Ok(())
-        }
-    }
-
-    impl IUIAutomationPropertyChangedEventHandler_Impl for Handler_Impl {
-        fn HandlePropertyChangedEvent(
-            &self,
-            sender: Ref<'_, IUIAutomationElement>,
-            _propertyid: UIA_PROPERTY_ID,
-            _newvalue: &VARIANT,
-        ) -> Result<()> {
-            // The new value is left unread whatever the property is.
-            self.note(sender.as_ref().cloned());
-            Ok(())
-        }
-    }
-
-    /// The registered handlers of one target, removed on `stop` or drop.
+    /// The registered hook thread of one target, stopped on drop.
     pub struct WinEvents {
-        uia: IUIAutomation,
-        /// Kept alive for the handlers that were registered with it.
-        _cache: IUIAutomationCacheRequest,
-        root: IUIAutomationElement,
-        focus: IUIAutomationFocusChangedEventHandler,
-        structure: IUIAutomationEventHandler,
-        properties: IUIAutomationPropertyChangedEventHandler,
-        live: bool,
+        thread: u32,
     }
 
     impl WinEvents {
-        /// Register on the desktop root (so windows the target opens later
-        /// are covered), filtered by pid in the callback. An older system
-        /// that refuses IsDialog gets the list without it.
+        /// Install the WinEvent hook on its own thread (with the message loop
+        /// the hook needs). The UIA client passed by the caller is unused now
+        /// but kept in the signature so the caller's wiring stays unchanged.
         pub fn start(
-            uia: &IUIAutomation,
+            _uia: &IUIAutomation,
             target_pid: u32,
             pending: Arc<PendingRefresh>,
         ) -> std::result::Result<WinEvents, String> {
-            let handler = Handler { target_pid, pending };
-            let focus: IUIAutomationFocusChangedEventHandler = handler.clone().into();
-            let structure: IUIAutomationEventHandler = handler.clone().into();
-            let properties: IUIAutomationPropertyChangedEventHandler = handler.clone().into();
-            // SAFETY: UIA calls on this thread's client; COM is initialized by win::init.
-            let (cache, root) = unsafe {
-                let cache = uia.CreateCacheRequest().map_err(|e| format!("events: cache request: {e}"))?;
-                for id in CACHE {
-                    cache.AddProperty(UIA_PROPERTY_ID(id)).map_err(|e| format!("events: cache property: {e}"))?;
-                }
-                cache.SetTreeScope(TreeScope_Element).map_err(|e| format!("events: tree scope: {e}"))?;
-                let root = uia.GetRootElement().map_err(|e| format!("events: root element: {e}"))?;
-                (cache, root)
-            };
-            unsafe {
-                uia.AddFocusChangedEventHandler(&cache, &focus)
-                    .map_err(|e| format!("events: focus handler: {e}"))?;
-                uia.AddAutomationEventHandler(UIA_StructureChangedEventId, &root, TreeScope_Subtree, &cache, &structure)
-                    .map_err(|e| format!("events: structure handler: {e}"))?;
-                let props: Vec<UIA_PROPERTY_ID> = PROPERTY_EVENTS.iter().map(|id| UIA_PROPERTY_ID(*id)).collect();
-                let added = uia.AddPropertyChangedEventHandlerNativeArray(&root, TreeScope_Subtree, &cache, &properties, &props);
-                if added.is_err() {
-                    let props: Vec<UIA_PROPERTY_ID> = PROPERTY_EVENTS_OLD.iter().map(|id| UIA_PROPERTY_ID(*id)).collect();
-                    uia.AddPropertyChangedEventHandlerNativeArray(&root, TreeScope_Subtree, &cache, &properties, &props)
-                        .map_err(|e| format!("events: property handler: {e}"))?;
-                }
-            }
-            Ok(WinEvents {
-                uia: uia.clone(),
-                _cache: cache,
-                root,
-                focus,
-                structure,
-                properties,
-                live: true,
-            })
+            let (ready_tx, ready_rx) = mpsc::channel::<std::result::Result<u32, String>>();
+            std::thread::Builder::new()
+                .name("freefall-uia-events".into())
+                .spawn(move || {
+                    SINK.with(|s| *s.borrow_mut() = Some((target_pid, pending)));
+                    // SAFETY: hook installed and removed on the same thread,
+                    // which runs the message loop the hook is delivered on.
+                    let hook = unsafe {
+                        SetWinEventHook(
+                            EVENT_OBJECT_CREATE,
+                            EVENT_OBJECT_NAMECHANGE,
+                            None,
+                            Some(on_event),
+                            0,
+                            0,
+                            WINEVENT_OUTOFCONTEXT,
+                        )
+                    };
+                    if hook.0.is_null() {
+                        SINK.with(|s| *s.borrow_mut() = None);
+                        let _ = ready_tx.send(Err("events: cannot install the window-event hook".into()));
+                        return;
+                    }
+                    // SAFETY: plain query of the current thread id.
+                    let thread = unsafe { GetCurrentThreadId() };
+                    let _ = ready_tx.send(Ok(thread));
+                    let mut msg = MSG::default();
+                    loop {
+                        // SAFETY: one message loop for the hook thread.
+                        match hooks::pumped(unsafe { GetMessageW(&mut msg, None, 0, 0).0 }) {
+                            Pumped::Message => unsafe {
+                                let _ = TranslateMessage(&msg);
+                                DispatchMessageW(&msg);
+                            },
+                            Pumped::Quit | Pumped::Failed => break,
+                        }
+                    }
+                    // SAFETY: removing the hook this thread installed.
+                    unsafe {
+                        let _ = UnhookWinEvent(hook);
+                    }
+                    SINK.with(|s| *s.borrow_mut() = None);
+                })
+                .map_err(|e| format!("events: thread: {e}"))?;
+            let thread = ready_rx
+                .recv_timeout(Duration::from_secs(5))
+                .map_err(|_| "events: hook thread did not start".to_string())??;
+            Ok(WinEvents { thread })
         }
 
         /// Unregister. Idempotent; a target that is gone, a detach or an
         /// exit all come through here.
         pub fn stop(&mut self) {
-            if !self.live {
-                return;
-            }
-            self.live = false;
-            // SAFETY: removing the handlers this object added.
-            unsafe {
-                let _ = self.uia.RemoveFocusChangedEventHandler(&self.focus);
-                let _ = self.uia.RemoveAutomationEventHandler(UIA_StructureChangedEventId, &self.root, &self.structure);
-                let _ = self.uia.RemovePropertyChangedEventHandler(&self.root, &self.properties);
+            if self.thread != 0 {
+                let thread = self.thread;
+                self.thread = 0;
+                // SAFETY: ends the hook thread's message loop; it unhooks itself.
+                unsafe {
+                    let _ = PostThreadMessageW(thread, WM_QUIT, WPARAM(0), LPARAM(0));
+                }
             }
         }
     }
