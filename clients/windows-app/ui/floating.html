@@ -31,7 +31,13 @@
       <span class="bars" id="cap-bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
     </span>
     <div class="cap-body">
-      <div id="cap-title" class="cap-title">Freefall</div>
+      <div class="cap-headline">
+        <div id="cap-title" class="cap-title">Freefall</div>
+        <span id="cap-screen" class="cap-screen" hidden aria-label="Screen capture active">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/></svg>
+          <span class="cap-screen-label">Sharing</span>
+        </span>
+      </div>
       <div id="cap-sub" class="cap-sub" hidden></div>
     </div>
     <div class="cap-actions">
@@ -69,6 +75,10 @@
         <span class="live-dot" aria-hidden="true"></span>
         <span class="q-toggle-label">Live</span>
       </button>
+      <span id="q-capture" class="q-capture" hidden aria-label="Screen capture active">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/></svg>
+        <span id="q-capture-label">Sharing</span>
+      </span>
       <span id="q-status" class="q-status" role="status" aria-live="polite">Ready</span>
       <span class="q-spacer"></span>
       <button id="q-stop" class="q-stop" type="button" aria-label="Stop everything" tabindex="0" disabled>
@@ -87,7 +97,7 @@
 <script>
 /* In release builds `src/floating.rs` replaces this block with the text of
    ui/floating.js between the FF_SCRIPT_BEGIN / FF_SCRIPT_END markers. */
-window.__floating = { state() {}, mode() {}, mock() {} };
+window.__floating = { state() {}, mode() {}, quick_closed() {} };
 document.getElementById('offline').hidden = false;
 </script>
 <!-- FF_SCRIPT_END -->

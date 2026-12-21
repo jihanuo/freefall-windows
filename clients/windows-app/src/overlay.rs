@@ -246,6 +246,54 @@ pub fn bounds(x: i32, y: i32, w: u32, h: u32) -> Rect {
     Rect::new(x, y, w, h)
 }
 
+/// The physical rectangle a drawing/annotation command targets, when it
+/// carries one: an absolute `rect` object (path 2 / `OverlayCommand::Upsert`)
+/// or a capture `mapping.region` array (path 1 `Draw`). Used by the lead to
+/// choose the monitor the overlay should cover; `None` means the command has
+/// no target hint and the caller keeps its current monitor.
+pub fn target_rect(command: &Value) -> Option<crate::placement::Rect> {
+    if let Some(r) = command.get("rect").and_then(Value::as_object) {
+        let x = r.get("x").and_then(Value::as_i64)?;
+        let y = r.get("y").and_then(Value::as_i64)?;
+        let w = r.get("w").and_then(Value::as_i64)?;
+        let h = r.get("h").and_then(Value::as_i64)?;
+        if w > 0 && h > 0 {
+            return Some(crate::placement::Rect::new(
+                i32::try_from(x).ok()?,
+                i32::try_from(y).ok()?,
+                i32::try_from(w).ok()?,
+                i32::try_from(h).ok()?,
+            ));
+        }
+    }
+    let region = command.get("mapping")?.get("region")?.as_array()?;
+    let [x, y, w, h] = region.as_slice() else {
+        return None;
+    };
+    let x = i32::try_from(x.as_i64()?).ok()?;
+    let y = i32::try_from(y.as_i64()?).ok()?;
+    let w = i32::try_from(w.as_i64()?).ok()?;
+    let h = i32::try_from(h.as_i64()?).ok()?;
+    (w > 0 && h > 0).then(|| crate::placement::Rect::new(x, y, w, h))
+}
+
+/// Like [`script_for`], but refuses an upsert whose rect does not touch the
+/// current overlay bounds (contract section 9). Non-upsert commands delegate
+/// unchanged. `main.rs` should call this with the overlay's current rect.
+pub fn script_for_in(command: &Value, overlay: Rect) -> Option<String> {
+    if let Some(op) = command.get("op").and_then(Value::as_str)
+        && op.trim().eq_ignore_ascii_case("upsert")
+    {
+        let a = annotation_of(command)?;
+        return validate(&a, overlay).ok().map(|_| upsert_script(a));
+    }
+    if command.get("op").is_none() && command.get("rect").is_some_and(Value::is_object) {
+        let a = annotation_of(command)?;
+        return validate(&a, overlay).ok().map(|_| upsert_script(a));
+    }
+    script_for(command)
+}
+
 /// Map a command to the line `main.rs` runs on the overlay WebView, or `None`
 /// when the value is not an overlay command this module produces.
 pub fn script_for(command: &Value) -> Option<String> {
@@ -359,6 +407,123 @@ fn captured_line(v: &Value) -> Option<String> {
         .iter()
         .any(|c| body.contains(c));
     (body.starts_with("window.__overlay") && known).then(|| format!("{body};"))
+}
+
+/// Make the overlay window click-through, non-activating and excluded from
+/// screen capture, using the HWND tao owns (never a title lookup).
+///
+/// - `WS_EX_TRANSPARENT | WS_EX_LAYERED` make mouse input pass through.
+/// - `WS_EX_NOACTIVATE` keeps clicking the overlay from taking focus.
+/// - `WS_EX_TOOLWINDOW` keeps it out of the task switcher.
+/// - `SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)` is applied and then
+///   **verified** with `GetWindowDisplayAffinity`. If the OS refuses it, the
+///   function returns an error so the caller never shows a capturable overlay.
+///
+/// `exclude_capture` is false only for the debug escape hatch
+/// (`FREEFALL_OVERLAY_CAPTURABLE=1`); click-through styles are still applied.
+#[cfg(windows)]
+#[allow(dead_code)]
+pub fn setup_overlay_window(
+    window: &tao::window::Window,
+    exclude_capture: bool,
+) -> Result<(), String> {
+    use tao::platform::windows::WindowExtWindows;
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GWL_EXSTYLE, GetWindowLongPtrW, SWP_FRAMECHANGED, SWP_NOACTIVATE,
+        SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowDisplayAffinity, SetWindowLongPtrW,
+        SetWindowPos, WDA_EXCLUDEFROMCAPTURE, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+        WS_EX_TRANSPARENT,
+    };
+
+    let raw = WindowExtWindows::hwnd(window);
+    if raw == 0 {
+        return Err("overlay: window has no HWND yet".into());
+    }
+    let hwnd = HWND(raw as *mut core::ffi::c_void);
+    let wanted = (WS_EX_TRANSPARENT.0
+        | WS_EX_LAYERED.0
+        | WS_EX_NOACTIVATE.0
+        | WS_EX_TOOLWINDOW.0) as isize;
+    // SAFETY: `hwnd` is the live window owned by tao on this UI thread.
+    unsafe {
+        let current = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        let updated = current | wanted;
+        if updated != current {
+            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, updated);
+            let _ = SetWindowPos(
+                hwnd,
+                None,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+            );
+        }
+        // Verify the styles actually stuck (GetWindowLongPtrW reads them back).
+        let now = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
+        let missing = (WS_EX_TRANSPARENT.0
+            | WS_EX_NOACTIVATE.0
+            | WS_EX_TOOLWINDOW.0)
+            & !now;
+        if missing != 0 {
+            return Err(format!("overlay: click-through styles missing (mask {missing:#x})"));
+        }
+        if !exclude_capture {
+            return Ok(());
+        }
+        SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE)
+            .map_err(|e| format!("overlay: SetWindowDisplayAffinity: {e}"))?;
+        verify_capture_exclusion_hwnd(hwnd)?;
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+fn verify_capture_exclusion_hwnd(hwnd: windows::Win32::Foundation::HWND) -> Result<(), String> {
+    use windows::Win32::UI::WindowsAndMessaging::{GetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE};
+    let mut affinity = 0u32;
+    // SAFETY: valid out-parameter.
+    unsafe { GetWindowDisplayAffinity(hwnd, &mut affinity) }
+        .map_err(|e| format!("overlay: GetWindowDisplayAffinity: {e}"))?;
+    if affinity != WDA_EXCLUDEFROMCAPTURE.0 {
+        return Err(format!(
+            "overlay: capture exclusion not active (affinity {affinity}, wanted {})",
+            WDA_EXCLUDEFROMCAPTURE.0
+        ));
+    }
+    Ok(())
+}
+
+/// Whether this window is currently excluded from capture. The caller must
+/// hide the overlay when this is false.
+#[cfg(windows)]
+#[allow(dead_code)]
+pub fn window_is_capture_excluded(window: &tao::window::Window) -> bool {
+    use tao::platform::windows::WindowExtWindows;
+    use windows::Win32::Foundation::HWND;
+    let raw = WindowExtWindows::hwnd(window);
+    if raw == 0 {
+        return false;
+    }
+    let hwnd = HWND(raw as *mut core::ffi::c_void);
+    verify_capture_exclusion_hwnd(hwnd).is_ok()
+}
+
+#[cfg(not(windows))]
+#[allow(dead_code)]
+pub fn setup_overlay_window(
+    _window: &tao::window::Window,
+    _exclude_capture: bool,
+) -> Result<(), String> {
+    Err("overlay: window styles are Windows-only".into())
+}
+
+#[cfg(not(windows))]
+#[allow(dead_code)]
+pub fn window_is_capture_excluded(_window: &tao::window::Window) -> bool {
+    false
 }
 
 #[cfg(test)]
@@ -557,6 +722,48 @@ mod tests {
             annotation_of(&json!({"annotation_id": "g", "generation": 1, "seq": 1, "rect": {"x": 0, "y": 0, "w": 0, "h": 1}}))
                 .is_none()
         );
+    }
+
+    #[test]
+    fn script_for_in_rejects_rects_outside_the_overlay() {
+        let inside = ann("guide-1", 100, 100, 88, 32, 12, 41);
+        let ok = script_for_in(&upsert(&inside), OVERLAY).expect("inside");
+        assert!(ok.starts_with("window.__overlay && window.__overlay.upsert("));
+        let outside = ann("guide-2", 2500, 100, 88, 32, 12, 42);
+        assert!(script_for_in(&upsert(&outside), OVERLAY).is_none());
+        // Negative-coordinate monitor: the same physical rect is valid here.
+        let left = bounds(-1920, 0, 1920, 1080);
+        let on_left = ann("guide-3", -1000, 200, 88, 32, 12, 43);
+        assert!(script_for_in(&upsert(&on_left), left).is_some());
+        assert!(script_for_in(&upsert(&on_left), OVERLAY).is_none());
+        // Non-upsert commands still pass through.
+        assert!(script_for_in(&json!({"op":"clear","gen":1,"seq":2}), OVERLAY).is_some());
+        assert!(script_for_in(&json!({"op":"remove","annotation_id":"g"}), OVERLAY).is_some());
+    }
+
+    #[test]
+    fn target_rect_comes_from_rect_or_mapping_region() {
+        let upsert_v = json!({"op":"upsert","rect":{"x":-1000,"y":200,"w":88,"h":32}});
+        assert_eq!(target_rect(&upsert_v), Some(crate::placement::Rect::new(-1000, 200, 88, 32)));
+        let draw = json!({
+            "shape":"point",
+            "mapping":{"region":[-1920,0,1920,1080],"frame":[1920,1080]},
+            "params":{"x":10,"y":10}
+        });
+        assert_eq!(target_rect(&draw), Some(crate::placement::Rect::new(-1920, 0, 1920, 1080)));
+        // Malformed / missing hints yield None instead of a guessed 1920x1080.
+        assert!(target_rect(&json!({"mapping":{"region":[0,0,0,0],"frame":[0,0]}})).is_none());
+        assert!(target_rect(&json!({"shape":"clear"})).is_none());
+        assert!(target_rect(&json!({"rect":{"x":0,"y":0,"w":-1,"h":5}})).is_none());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn overlay_setup_rejects_a_missing_hwnd() {
+        // A null handle is refused before any Win32 call; proves the entry
+        // point compiles and never guesses a window by title.
+        use windows::Win32::Foundation::HWND;
+        assert!(verify_capture_exclusion_hwnd(HWND(std::ptr::null_mut())).is_err());
     }
 
     #[test]

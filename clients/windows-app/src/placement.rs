@@ -347,6 +347,45 @@ fn dip_to_px(dip: f64, scale: f64) -> i32 {
     px.round().clamp(1.0, i32::MAX as f64) as i32
 }
 
+/// A saved normalised position on `work` for a window of `size`, clamped to
+/// the work area. Used when the anchor carries a real dragged position rather
+/// than only a corner hint.
+fn normalized_origin(work: Rect, size: (i32, i32), x: f64, y: f64) -> (i32, i32) {
+    let span_x = (work.w.saturating_sub(size.0)).max(0) as f64;
+    let span_y = (work.h.saturating_sub(size.1)).max(0) as f64;
+    let nx = if x.is_finite() { x.clamp(0.0, 1.0) } else { 0.0 };
+    let ny = if y.is_finite() { y.clamp(0.0, 1.0) } else { 1.0 };
+    let ox = work.x as f64 + nx * span_x;
+    let oy = work.y as f64 + ny * span_y;
+    let clamped = clamp_rect(
+        Rect::new(
+            ox.round().clamp(i32::MIN as f64, i32::MAX as f64) as i32,
+            oy.round().clamp(i32::MIN as f64, i32::MAX as f64) as i32,
+            size.0,
+            size.1,
+        ),
+        work,
+    );
+    (clamped.x, clamped.y)
+}
+
+/// The saved normalized position, when it carries information beyond the
+/// edge's default hint. Corner-only anchors (`Anchor::default`,
+/// `Anchor::on_monitor`) keep their historical 16 DIP inset placement; an
+/// anchor written by a drag (or the contract's `x`/`y` example) is placed at
+/// its saved position.
+fn saved_position(anchor: &Anchor) -> Option<(f64, f64)> {
+    let (hx, hy) = anchor.edge.normalized_hint();
+    if !anchor.x.is_finite() || !anchor.y.is_finite() {
+        return None;
+    }
+    if (anchor.x - hx).abs() <= 1e-6 && (anchor.y - hy).abs() <= 1e-6 {
+        None
+    } else {
+        Some((anchor.x, anchor.y))
+    }
+}
+
 /// Origin of a window of `size` at `edge`, inset by `inset` from the work
 /// area. Not clamped; [`clamp_rect`] does that.
 fn corner_origin(work: Rect, size: (i32, i32), inset: i32, edge: Edge) -> (i32, i32) {
@@ -428,6 +467,23 @@ pub fn place_floating(
     let work = mons[idx].work_area();
     let inset = dip_to_px(16.0, scale);
 
+    // A saved dragged position wins over the corner, then is clamped to the
+    // (possibly changed DPI / unplugged-and-replaced) monitor's work area.
+    if let Some((x, y)) = saved_position(anchor)
+        && !work.is_empty()
+    {
+        let (ox, oy) = normalized_origin(work, size, x, y);
+        let rect = clamp_rect(Rect::new(ox, oy, size.0, size.1), work);
+        let overlap = protected.iter().map(|p| rect.intersection(p).area()).sum::<i64>();
+        if overlap == 0 {
+            return Placement {
+                origin: (rect.x, rect.y),
+                monitor_index: idx,
+                fallback_corner: None,
+            };
+        }
+    }
+
     let mut edge = anchor.edge;
     let mut legal: Option<(Edge, Rect)> = None;
     let mut least_bad: Option<(Edge, Rect, i64)> = None;
@@ -459,6 +515,153 @@ pub fn place_floating(
         origin: (rect.x, rect.y),
         monitor_index: idx,
         fallback_corner,
+    }
+}
+
+/// Anchor for a window rectangle after a drag or move. Chooses the monitor
+/// that contains the rectangle's centre/corners (falling back to the monitor
+/// with the largest overlap, then the primary) and stores the normalised
+/// origin inside that monitor's work area, clamped to `[0, 1]`.
+///
+/// This replaces the old save path that fed the window back through
+/// `place_floating` with the *previous* anchor (whose saved monitor won) and
+/// therefore could never persist a drag to another monitor.
+pub fn anchor_from_rect(mons: &[MonitorInfo], rect: Rect) -> Option<Anchor> {
+    if mons.is_empty() {
+        return None;
+    }
+    let primary = mons.iter().position(|m| m.primary).unwrap_or(0);
+    let idx = monitor_for_rect(mons, rect)
+        .or_else(|| {
+            mons.iter()
+                .enumerate()
+                .max_by_key(|(_, m)| m.full_bounds().intersection(&rect).area())
+                .and_then(|(i, m)| (m.full_bounds().intersection(&rect).area() > 0).then_some(i))
+        })
+        .unwrap_or(primary);
+    let m = &mons[idx];
+    let work = m.work_area();
+    if work.is_empty() {
+        return Some(Anchor {
+            edge: Edge::RightBottom,
+            monitor: Some(m.id.clone()),
+            ..Anchor::at(Edge::RightBottom)
+        });
+    }
+    let span_x = (work.w.saturating_sub(rect.w)).max(1) as f64;
+    let span_y = (work.h.saturating_sub(rect.h)).max(1) as f64;
+    let x = ((rect.x - work.x) as f64 / span_x).clamp(0.0, 1.0);
+    let y = ((rect.y - work.y) as f64 / span_y).clamp(0.0, 1.0);
+    Some(Anchor {
+        edge: Edge::from_normalized(x, y),
+        monitor: Some(m.id.clone()),
+        x: round3(x),
+        y: round3(y),
+    })
+}
+
+/// Full physical bounds of the monitor that should host the overlay.
+///
+/// Monitor choice:
+/// 1. the monitor containing `target` (the authorized target window / the
+///    annotation's physical rect), so the overlay follows the real target
+///    across monitors including negative coordinates and mixed DPI;
+/// 2. `preferred_monitor` when that id exists (the monitor it was last on);
+/// 3. the primary monitor.
+///
+/// The returned rectangle is the monitor's `rcMonitor` (the whole display,
+/// taskbar included) in physical pixels. Mixed DPI needs no conversion here
+/// because both the overlay and target coordinates are physical.
+pub fn overlay_bounds(
+    mons: &[MonitorInfo],
+    target: Option<Rect>,
+    preferred_monitor: Option<&str>,
+    primary_index: usize,
+) -> Option<(usize, Rect)> {
+    if mons.is_empty() {
+        return None;
+    }
+    let primary = if primary_index < mons.len() {
+        primary_index
+    } else {
+        mons.iter().position(|m| m.primary).unwrap_or(0)
+    };
+    let idx = target
+        .and_then(|t| monitor_for_rect(mons, t))
+        .or_else(|| preferred_monitor.and_then(|id| mons.iter().position(|m| m.id == id)))
+        .unwrap_or(primary);
+    let bounds = mons[idx].full_bounds();
+    if bounds.is_empty() {
+        return None;
+    }
+    Some((idx, bounds))
+}
+
+/// Where the quick panel goes, and its physical size.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct QuickPlacement {
+    pub origin: (i32, i32),
+    pub size: (i32, i32),
+    pub monitor_index: usize,
+    pub fallback_corner: Option<Corner>,
+}
+
+/// Place the quick panel (contract section 10: 480×280 DIP, clamped to 40 %
+/// of the work area height, maximum shell width 560 DIP). The origin follows
+/// [`place_floating`] (saved anchor, target monitor, pointer, primary) and is
+/// fully clamped inside the chosen monitor's work area.
+pub fn place_quick(
+    mons: &[MonitorInfo],
+    target: Option<Rect>,
+    pointer: Option<(i32, i32)>,
+    primary_index: usize,
+    size_dip: (f64, f64),
+    anchor: &Anchor,
+    protected: &[Rect],
+) -> QuickPlacement {
+    if mons.is_empty() {
+        return QuickPlacement {
+            origin: (0, 0),
+            size: (dip_to_px(size_dip.0, 1.0).min(560), dip_to_px(size_dip.1, 1.0)),
+            monitor_index: 0,
+            fallback_corner: None,
+        };
+    }
+    let primary = if primary_index < mons.len() {
+        primary_index
+    } else {
+        mons.iter().position(|m| m.primary).unwrap_or(0)
+    };
+    let idx = match anchor.monitor.as_deref() {
+        Some(id) => mons.iter().position(|m| m.id == id).unwrap_or(primary),
+        None => target
+            .and_then(|t| monitor_for_rect(mons, t))
+            .or_else(|| pointer.and_then(|(x, y)| monitor_for_point(mons, x, y)))
+            .unwrap_or(primary),
+    };
+    let scale = scale_at(mons, idx);
+    let work = mons[idx].work_area();
+    let mut w = dip_to_px(size_dip.0, scale).min(dip_to_px(560.0, scale));
+    let mut h = dip_to_px(size_dip.1, scale);
+    if !work.is_empty() {
+        let forty_percent = ((work.h as f64 * 0.40).floor() as i32).max(1);
+        h = h.min(forty_percent).min(work.h);
+        w = w.min(work.w);
+    }
+    let adjusted_dip = (w as f64 / scale, h as f64 / scale);
+    let placed = place_floating(mons, target, pointer, primary, adjusted_dip, anchor, protected);
+    // Recompute the exact clamped physical rect on the chosen monitor.
+    let chosen_work = mons[placed.monitor_index].work_area();
+    let rect = if chosen_work.is_empty() {
+        Rect::new(placed.origin.0, placed.origin.1, w, h)
+    } else {
+        clamp_rect(Rect::new(placed.origin.0, placed.origin.1, w, h), chosen_work)
+    };
+    QuickPlacement {
+        origin: (rect.x, rect.y),
+        size: (rect.w.max(1), rect.h.max(1)),
+        monitor_index: placed.monitor_index,
+        fallback_corner: placed.fallback_corner,
     }
 }
 
@@ -879,5 +1082,177 @@ mod tests {
             assert_eq!(e, expected);
         }
         assert_eq!(Edge::ALL.len(), 4);
+    }
+
+    #[test]
+    fn saved_normalized_anchor_is_used_and_clamped() {
+        let mons = [primary_1080()];
+        // A saved drag position (x/y beyond the edge's default hint) wins.
+        let saved = Anchor {
+            edge: Edge::LeftTop,
+            monitor: Some("primary".into()),
+            x: 0.5,
+            y: 0.25,
+        };
+        let p = place_floating(&mons, None, None, 0, (320.0, 52.0), &saved, &[]);
+        // work 1920x1032; span 1600x980 -> (800, 245).
+        assert_eq!(p.origin, (800, 245));
+        assert_eq!(p.fallback_corner, None);
+
+        // Corrupt/out-of-range saved values clamp inside the work area.
+        let wild = Anchor {
+            edge: Edge::LeftTop,
+            monitor: Some("primary".into()),
+            x: 7.5,
+            y: -3.0,
+        };
+        let p = place_floating(&mons, None, None, 0, (320.0, 52.0), &wild, &[]);
+        // x clamps to 1.0 (right edge), y clamps to 0.0 (top edge).
+        assert_eq!(p.origin, (1600, 0));
+        let r = p.rect((320, 52));
+        assert!(r.x >= 0 && r.right() <= 1920 && r.y >= 0 && r.bottom() <= 1032);
+    }
+
+    #[test]
+    fn saved_anchor_recomputes_after_dpi_change() {
+        // Same normalized position on a 150 % monitor: physical size grows,
+        // the origin is recomputed from the new work span and stays inside.
+        let work = Rect::new(0, 0, 2880, 1620);
+        let mons = [mon("primary", 0, 0, 2880, 1620, work, 1.5, true)];
+        let saved = Anchor {
+            edge: Edge::RightBottom,
+            monitor: Some("primary".into()),
+            x: 0.25,
+            y: 0.5,
+        };
+        let p = place_floating(&mons, None, None, 0, (320.0, 52.0), &saved, &[]);
+        // size 480x78; span 2400x1542; x=600, y=771.
+        assert_eq!(p.origin, (600, 771));
+        let r = p.rect((480, 78));
+        assert!(r.x >= 0 && r.right() <= 2880 && r.y >= 0 && r.bottom() <= 1620);
+    }
+
+    #[test]
+    fn dragged_window_saves_the_monitor_it_landed_on() {
+        let mons = [
+            primary_1080_auto_hide(),
+            mon("right", 1920, 0, 2560, 1440, Rect::new(1920, 0, 2560, 1440), 1.5, false),
+        ];
+        // On the 150 % monitor the capsule is 480x78 physical.
+        let rect = Rect::new(2500, 100, 480, 78);
+        let a = anchor_from_rect(&mons, rect).expect("anchor");
+        assert_eq!(a.monitor.as_deref(), Some("right"));
+        let placed = place_floating(&mons, None, None, 0, (320.0, 52.0), &a, &[]);
+        assert_eq!(placed.monitor_index, 1);
+        let got = placed.rect((480, 78));
+        assert!((got.x - rect.x).abs() <= 1, "x {} vs {}", got.x, rect.x);
+        assert!((got.y - rect.y).abs() <= 1, "y {} vs {}", got.y, rect.y);
+    }
+
+    #[test]
+    fn dragged_window_on_negative_monitor_round_trips() {
+        let mons = [
+            primary_1080_auto_hide(),
+            mon(
+                "left",
+                -1920,
+                0,
+                1920,
+                1080,
+                Rect::new(-1920, 0, 1920, 1032),
+                1.5,
+                false,
+            ),
+        ];
+        let rect = Rect::new(-1500, 400, 480, 78);
+        let a = anchor_from_rect(&mons, rect).expect("anchor");
+        assert_eq!(a.monitor.as_deref(), Some("left"));
+        let placed = place_floating(&mons, None, None, 0, (320.0, 52.0), &a, &[]);
+        assert_eq!(placed.monitor_index, 1);
+        let got = placed.rect((480, 78));
+        assert!((got.x - rect.x).abs() <= 1);
+        assert!((got.y - rect.y).abs() <= 1);
+        assert!(got.x >= -1920 && got.right() <= 0);
+    }
+
+    #[test]
+    fn overlay_follows_the_authorized_target_monitor() {
+        let mons = [
+            primary_1080(),
+            mon(
+                "left",
+                -1920,
+                0,
+                1920,
+                1080,
+                Rect::new(-1920, 0, 1920, 1080),
+                1.5,
+                false,
+            ),
+            mon("right", 1920, 0, 2560, 1440, Rect::new(1920, 0, 2560, 1440), 1.25, false),
+        ];
+        let target = Rect::new(-1000, 400, 200, 100);
+        let (idx, bounds) = overlay_bounds(&mons, Some(target), None, 0).unwrap();
+        assert_eq!(idx, 1);
+        assert_eq!(bounds, Rect::new(-1920, 0, 1920, 1080));
+        // Physical bounds are the monitor's own: mixed DPI needs no scaling.
+        let target_right = Rect::new(2500, 100, 200, 100);
+        let (idx, bounds) = overlay_bounds(&mons, Some(target_right), None, 0).unwrap();
+        assert_eq!(idx, 2);
+        assert_eq!(bounds, Rect::new(1920, 0, 2560, 1440));
+        // No target: preferred id (last monitor), then unplugged -> primary.
+        assert_eq!(overlay_bounds(&mons, None, Some("left"), 0).unwrap().0, 1);
+        assert_eq!(overlay_bounds(&mons, None, Some("gone"), 0).unwrap().0, 0);
+        assert!(overlay_bounds(&[], Some(target), None, 0).is_none());
+    }
+
+    #[test]
+    fn quick_panel_clamps_to_forty_percent_height_and_max_width() {
+        // 800x600 work area at 100 %: 280 DIP -> capped at 240 (40 %).
+        let mons = [mon("small", 0, 0, 800, 600, Rect::new(0, 0, 800, 600), 1.0, true)];
+        let q = place_quick(&mons, None, None, 0, (480.0, 280.0), &Anchor::default(), &[]);
+        assert_eq!(q.size, (480, 240));
+        let r = Rect::new(q.origin.0, q.origin.1, q.size.0, q.size.1);
+        assert!(r.x >= 0 && r.right() <= 800 && r.y >= 0 && r.bottom() <= 600);
+
+        // 150 % monitor: 480x280 DIP -> 720x420 physical, 40 % of 900 = 360.
+        let scaled = [mon(
+            "hi",
+            0,
+            0,
+            2880,
+            1620,
+            Rect::new(0, 0, 2880, 900),
+            1.5,
+            true,
+        )];
+        let q = place_quick(&scaled, None, None, 0, (480.0, 280.0), &Anchor::default(), &[]);
+        assert_eq!(q.size, (720, 360));
+        // Wider than the 560 DIP shell maximum is clamped to 560 DIP.
+        let q = place_quick(&scaled, None, None, 0, (900.0, 280.0), &Anchor::default(), &[]);
+        assert_eq!(q.size.0, 840); // 560 * 1.5
+    }
+
+    #[test]
+    fn quick_panel_on_negative_monitor_stays_in_bounds() {
+        let mons = [
+            primary_1080_auto_hide(),
+            mon(
+                "left",
+                -1920,
+                0,
+                1920,
+                1080,
+                Rect::new(-1920, 0, 1920, 1080),
+                1.0,
+                false,
+            ),
+        ];
+        let anchor = Anchor::on_monitor(Edge::LeftBottom, "left");
+        let q = place_quick(&mons, None, None, 0, (480.0, 280.0), &anchor, &[]);
+        assert_eq!(q.monitor_index, 1);
+        let r = Rect::new(q.origin.0, q.origin.1, q.size.0, q.size.1);
+        assert!(r.x >= -1920 && r.right() <= 0);
+        assert!(r.y >= 0 && r.bottom() <= 1080);
     }
 }

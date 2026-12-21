@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <style>
-  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; }
+  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; pointer-events: none; }
   canvas { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 </style>
 </head>
@@ -22,8 +22,8 @@ let items = [];
 let annotations = new Map();
 let overlayOrigin = [0, 0];
 let currentGen = 0;
-let lastSeq = 0;
-let clearedSeq = 0;
+let lastSeq = -1;
+let clearedSeq = -1;
 let lastNomapAt = 0;
 let reportedEmpty = true;
 let raf = 0;
@@ -41,8 +41,10 @@ function resize() {
 window.addEventListener('resize', resize);
 resize();
 
+// `add` only admits items with a valid mapping (see validMapping), so there
+// is deliberately no guessed 1920x1080 fallback here.
 function toCss(cmd, x, y) {
-  const m = cmd.mapping || { region: [0, 0, 1920, 1080], frame: [1920, 1080] };
+  const m = cmd.mapping;
   const r = m.region, f = m.frame;
   const gx = r[0] + x * r[2] / (f[0] || 1);
   const gy = r[1] + y * r[3] / (f[1] || 1);
@@ -50,8 +52,18 @@ function toCss(cmd, x, y) {
   return [(gx - o[0]) / dpr, (gy - o[1]) / dpr];
 }
 function pxScale(cmd) {
-  const m = cmd.mapping || { region: [0, 0, 1920, 1080], frame: [1920, 1080] };
+  const m = cmd.mapping;
   return (m.region[2] / (m.frame[0] || 1)) / dpr;
+}
+function finiteNum(v) { return typeof v === 'number' && isFinite(v); }
+// A frame item is positioned only from a real capture mapping. A missing or
+// malformed mapping drops the item instead of guessing the screen size.
+function validMapping(m) {
+  if (!m || typeof m !== 'object') return false;
+  const r = m.region, f = m.frame;
+  if (!Array.isArray(r) || r.length !== 4 || !Array.isArray(f) || f.length !== 2) return false;
+  return finiteNum(r[0]) && finiteNum(r[1]) && finiteNum(r[2]) && finiteNum(r[3]) &&
+    r[2] > 0 && r[3] > 0 && finiteNum(f[0]) && finiteNum(f[1]) && f[0] > 0 && f[1] > 0;
 }
 function alphaFor(it, t) {
   const left = it.born + it.ttl - t;
@@ -209,7 +221,7 @@ window.__overlay = {
     if (cmd.shape === 'clear') { items = []; kick(); return; }
     // Positioning needs the real capture mapping; a guessed one would point
     // at the wrong place, so the item is dropped and the Rust side is told.
-    if (!cmd.mapping || !Array.isArray(cmd.mapping.region) || !Array.isArray(cmd.mapping.frame)) {
+    if (!validMapping(cmd.mapping)) {
       const now = performance.now();
       if (now - lastNomapAt > 1000) {
         lastNomapAt = now;
@@ -227,9 +239,21 @@ window.__overlay = {
   // dispatched by argument count, so one name has one documented meaning.
   clear(gen, seq) {
     if (arguments.length >= 2) {
-      annotations.clear();
-      currentGen = Math.max(currentGen, Number(gen) || 0);
-      clearedSeq = Math.max(clearedSeq, Number(seq) || lastSeq);
+      const g = Number(gen) || 0;
+      const rawSeq = Number(seq);
+      const clearSeq = Number.isFinite(rawSeq) ? rawSeq : lastSeq;
+      if (g > currentGen) {
+        // A clear from a newer generation both resets the generation state
+        // and blocks every in-flight upsert up to clearSeq.
+        annotations.clear();
+        currentGen = g;
+        lastSeq = -1;
+        clearedSeq = clearSeq;
+      } else if (g === currentGen) {
+        annotations.clear();
+        clearedSeq = Math.max(clearedSeq, clearSeq);
+      }
+      // A clear older than the held generation cannot touch newer annotations.
       kick();
       return;
     }
@@ -248,15 +272,16 @@ window.__overlay = {
     if (gen > currentGen) {
       annotations.clear();
       currentGen = gen;
-      lastSeq = 0;
-      clearedSeq = 0;
+      lastSeq = -1;
+      clearedSeq = -1;
     }
     if (gen < currentGen) return;
     // A late upsert from before the last clear can never come back.
     if (seq <= clearedSeq) return;
-    // Only a newer sequence for the same generation may replace an entry.
-    if (seq < lastSeq) return;
-    lastSeq = Math.max(lastSeq, seq);
+    // Only a newer sequence for the same generation may replace an entry
+    // (contract: not newer than the held one is dropped).
+    if (seq <= lastSeq) return;
+    lastSeq = seq;
     annotations.set(String(cmd.annotation_id), {
       rect: { x: Number(cmd.rect.x) || 0, y: Number(cmd.rect.y) || 0, w: Number(cmd.rect.w) || 0, h: Number(cmd.rect.h) || 0 },
       label: cmd.label == null ? '' : String(cmd.label),

@@ -143,6 +143,7 @@ svg { display: block; width: 16px; height: 16px; }
 #view-icon[data-ring="listening"] .icon-ring { border-color: var(--accent-2); box-shadow: 0 0 0 3px var(--soft-2); }
 #view-icon[data-ring="task"] .icon-ring { border-color: var(--accent); box-shadow: 0 0 0 3px var(--soft); }
 #view-icon[data-ring="confirm"] .icon-ring { border-color: var(--amber); box-shadow: 0 0 0 3px rgba(230, 146, 28, .18); }
+#view-icon[data-ring="capture"] .icon-ring { border-color: var(--red); box-shadow: 0 0 0 3px rgba(239, 91, 99, .18); }
 
 /* --------------------------------------------------------------- capsule */
 
@@ -221,6 +222,7 @@ svg { display: block; width: 16px; height: 16px; }
 }
 
 .cap-body { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 1px; }
+.cap-headline { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .cap-title {
   font-size: 12.5px;
   font-weight: 650;
@@ -229,7 +231,29 @@ svg { display: block; width: 16px; height: 16px; }
   overflow: hidden;
   text-overflow: ellipsis;
   line-height: 1.25;
+  min-width: 0;
 }
+/* Persistent capture indicator: never hidden while screen capture is active. */
+.cap-screen {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 17px;
+  max-width: 96px;
+  padding: 0 5px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 700;
+  color: var(--red);
+  background: rgba(239, 91, 99, .12);
+  border: 1px solid rgba(239, 91, 99, .40);
+  overflow: hidden;
+  white-space: nowrap;
+}
+.cap-screen[hidden] { display: none; }
+.cap-screen svg { flex: none; width: 10px; height: 10px; }
+.cap-screen-label { overflow: hidden; text-overflow: ellipsis; }
 .cap-sub {
   font-size: 11px;
   color: var(--muted);
@@ -405,6 +429,26 @@ svg { display: block; width: 16px; height: 16px; }
 .q-toggle[aria-pressed="true"] .live-dot { background: var(--green); }
 .q-toggle:disabled { opacity: .45; cursor: default; }
 
+.q-capture {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  max-width: 130px;
+  padding: 0 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--red);
+  background: rgba(239, 91, 99, .12);
+  border: 1px solid rgba(239, 91, 99, .40);
+  overflow: hidden;
+  white-space: nowrap;
+}
+.q-capture[hidden] { display: none; }
+.q-capture svg { flex: none; width: 11px; height: 11px; }
+.q-capture span { overflow: hidden; text-overflow: ellipsis; }
 .q-status { font-size: 11.5px; color: var(--muted); white-space: nowrap; }
 .q-status[data-tone="warn"] { color: var(--amber); }
 .q-status[data-tone="error"] { color: var(--red); }

@@ -44,6 +44,8 @@
     capBars: document.getElementById('cap-bars'),
     capTitle: document.getElementById('cap-title'),
     capSub: document.getElementById('cap-sub'),
+    capScreen: document.getElementById('cap-screen'),
+    capScreenLabel: document.getElementById('cap-screen-label'),
     capConfirm: document.getElementById('cap-confirm'),
     capPause: document.getElementById('cap-pause'),
     capResume: document.getElementById('cap-resume'),
@@ -53,6 +55,8 @@
     qInput: document.getElementById('q-input'),
     qSend: document.getElementById('q-send'),
     qLive: document.getElementById('q-live'),
+    qCapture: document.getElementById('q-capture'),
+    qCaptureLabel: document.getElementById('q-capture-label'),
     qStatus: document.getElementById('q-status'),
     qStop: document.getElementById('q-stop'),
     qClose: document.getElementById('q-close'),
@@ -76,8 +80,7 @@
 
   function send(cmd) {
     if (!HOST) {
-      // Standalone preview: intents are visible in the console only.
-      try { console.log('[floating mock]', cmd); } catch (e) {}
+      // Standalone preview: there is no host, so there is nothing to send.
       return;
     }
     try { window.ipc.postMessage(JSON.stringify(cmd)); } catch (e) {}
@@ -119,6 +122,27 @@
   function micState() {
     var m = str(snap.mic).toLowerCase();
     return m || 'off';
+  }
+
+  function micActive() {
+    var m = micState();
+    return m === 'listening' || m === 'starting';
+  }
+
+  function screenState() {
+    var s = snap.screen;
+    if (!s || typeof s !== 'object') return 'off';
+    return str(s.state).toLowerCase() || 'off';
+  }
+
+  function screenScope() {
+    var s = snap.screen;
+    if (!s || typeof s !== 'object') return '';
+    return str(s.scope_label).trim();
+  }
+
+  function captureActive() {
+    return screenState() === 'streaming';
   }
 
   function caps() {
@@ -219,8 +243,11 @@
       }
     });
     if (view === 'quick' && el.qInput) {
-      // Focusable window: the input is reachable at once.
+      // Focusable window: the input is reachable at once because the user
+      // explicitly opened this panel.
       try { el.qInput.focus(); } catch (e) {}
+    } else if (el.qInput) {
+      try { el.qInput.blur(); } catch (e) {}
     }
   }
 
@@ -275,6 +302,9 @@
     } else if (micState() === 'unavailable' || micState() === 'error') {
       title = 'Microphone unavailable';
       sub = 'Connect one and restart';
+    } else if (captureActive()) {
+      title = 'Sharing screen';
+      sub = screenScope() || 'Screen capture active';
     } else {
       title = 'Freefall';
       sub = 'Ready';
@@ -289,12 +319,21 @@
       el.capSub.setAttribute('hidden', '');
     }
 
-    // Only the controls that can run now are shown.
+    // Capture/listening is always visible, even while a task or notice owns
+    // the title: the sharing chip stays on the headline.
+    if (el.capScreen) {
+      el.capScreen.hidden = !captureActive();
+      if (el.capScreenLabel) {
+        el.capScreenLabel.textContent = screenScope() || 'Sharing';
+      }
+    }
+
+    // Only the controls that can run now are shown. Advanced controls stay
+    // hidden unless the backend actually published the capability.
     el.capConfirm.hidden = !pending;
     el.capPause.hidden = !(caps().pause === true && PAUSABLE_PHASES[p]);
     el.capResume.hidden = !(caps().resume === true && p === 'paused');
-    el.capStop.hidden = !(active || snap.live_enabled === true ||
-      micState() === 'listening' || micState() === 'starting');
+    el.capStop.hidden = !(active || snap.live_enabled === true || micActive());
 
     el.capMic.setAttribute('data-mic', micState());
     setMicBars();
@@ -302,6 +341,7 @@
     var ring = 'none';
     if (pending) ring = 'confirm';
     else if (micState() === 'listening' || micState() === 'starting') ring = 'listening';
+    else if (captureActive()) ring = 'capture';
     else if (active) ring = 'task';
     views.icon.setAttribute('data-ring', ring);
   }
@@ -351,10 +391,18 @@
 
   function renderQuick() {
     var live = snap.live_enabled === true;
+    var mic = micState();
     el.qLive.setAttribute('aria-pressed', live ? 'true' : 'false');
-    el.qLive.disabled = micState() === 'unavailable';
-    el.qStop.disabled = !(taskActive() || live);
+    // Live needs a working microphone; a missing/error microphone disables it
+    // instead of pretending it can listen.
+    el.qLive.disabled = mic === 'unavailable' || mic === 'error';
+    el.qStop.disabled = !(taskActive() || live || micActive());
     el.qSend.disabled = el.qInput.value.trim().length === 0;
+
+    if (el.qCapture) {
+      el.qCapture.hidden = !captureActive();
+      if (el.qCaptureLabel) el.qCaptureLabel.textContent = screenScope() || 'Sharing';
+    }
 
     var status = '';
     var tone = '';
@@ -367,6 +415,10 @@
       tone = phase() === 'needs_approval' ? 'warn' : '';
     } else if (live) {
       status = 'Live';
+    } else if (captureActive()) {
+      status = 'Sharing screen';
+    } else if (micActive()) {
+      status = 'Listening';
     } else {
       status = 'Ready';
     }
@@ -499,82 +551,43 @@
     },
     /** The quick window lost focus or was closed by the user. */
     quick_closed: function () {
-      if (el.qInput) el.qInput.value = '';
+      if (el.qInput) {
+        el.qInput.value = '';
+        try { el.qInput.blur(); } catch (e) {}
+      }
       renderQuick();
     },
-    /** Standalone preview only: apply the baked sample snapshot. */
-    mock: function (which) {
-      if (HOST) return;
-      snap = sample(which);
-      fixed = false;
-      render();
-    }
   };
 
   /* ------------------------------------------------- standalone test path */
 
   /*
-   * MOCK PATH, ONLY WHEN THERE IS NO HOST.
+   * Standalone preview path, ONLY WHEN THERE IS NO HOST.
    *
    * Opening ui/floating.html directly in a browser (file:// or a static
-   * server) renders a sample snapshot so the three views can be reviewed
-   * without WebView2 IPC. In the app window.ipc always exists and the host
-   * overrides every render with __floating.state(...); the branch below is
-   * then dead. It never runs in production.
-   *
-   * View selection: add #icon, #capsule or #quick to the URL, or call
-   * __floating.mock('quick') from the console.
+   * server) shows the offline badge and an honest idle snapshot: no fake task,
+   * no fake capabilities. In the app window.ipc always exists and the host
+   * overrides every render with __floating.state(...); this branch never runs
+   * in production.
    */
-  function sample(which) {
-    var base = {
-      schema_version: 1,
-      generation: 12,
-      seq: 37,
-      surface: 'capsule',
-      mic: 'listening',
-      speech: 'silent',
-      screen: { state: 'streaming', scope_label: 'Selected window' },
-      live_enabled: true,
-      task: {
-        id: 'task-1',
-        revision: 2,
-        phase: 'running',
-        title: 'Fill the list',
-        verified_count: 3,
-        total: null,
-        source: 'aivela'
-      },
-      target: { label: 'list.xlsx', valid: true },
-      capabilities: {
-        pause: true, resume: true, revise: true, cancel: true, target_tracking: false
-      },
-      confirmation_pending: false,
-      notice: { kind: 'result', text: 'Done: 5 rows', code: null },
-      mic_level: 0.45,
-      theme: 'system',
-      reduced_motion: false
-    };
-    var out = JSON.parse(JSON.stringify(base));
-    if (which === 'icon') {
-      out.surface = 'icon';
-      out.task = null;
-      out.live_enabled = false;
-      out.mic = 'off';
-      out.notice = null;
-      out.mic_level = 0;
-    } else if (which === 'quick') {
-      out.surface = 'quick_panel';
-    }
-    return out;
-  }
-
   if (!HOST) {
     if (el.offline) el.offline.hidden = false;
     var hash = '';
     try { hash = str(window.location.hash).replace('#', '').toLowerCase(); } catch (e) {}
     var initial = (hash === 'icon' || hash === 'quick') ? hash : 'capsule';
     fixed = initial === 'quick';
-    snap = sample(initial);
+    snap = {
+      schema_version: 1,
+      surface: initial === 'quick' ? 'quick_panel' : initial,
+      mic: 'off',
+      screen: { state: 'off', scope_label: null },
+      live_enabled: false,
+      task: null,
+      capabilities: { pause: false, resume: false, revise: false, cancel: false, target_tracking: false },
+      confirmation_pending: false,
+      notice: null,
+      mic_level: 0
+    };
     setView(initial);
     render();
   } else {
