@@ -433,14 +433,24 @@ struct SpeechTap {
 }
 
 impl SpeechTap {
-    /// Build the `Player::set_listener` callback for this tap.
-    fn listener(self: &Arc<Self>) -> crate::audio::Listen {
+    /// Build the detailed `Player::set_speech_listener` callback for this
+    /// tap: natural queue drain is Completed, a cut `stop()` is Stopped.
+    fn listener(self: &Arc<Self>) -> crate::audio::UpdateListener {
         let tap = self.clone();
-        Box::new(move |playing: bool| {
-            tap.playing.store(playing, Ordering::Relaxed);
-            if !playing {
-                // `Player::stop` only reports `false` when speech was cut.
-                tap.interrupted.store(true, Ordering::Relaxed);
+        Box::new(move |update: crate::audio::SpeechUpdate| {
+            match update {
+                crate::audio::SpeechUpdate::Playing => {
+                    tap.playing.store(true, Ordering::Relaxed);
+                    tap.interrupted.store(false, Ordering::Relaxed);
+                }
+                crate::audio::SpeechUpdate::Completed => {
+                    tap.playing.store(false, Ordering::Relaxed);
+                    tap.interrupted.store(false, Ordering::Relaxed);
+                }
+                crate::audio::SpeechUpdate::Stopped => {
+                    tap.playing.store(false, Ordering::Relaxed);
+                    tap.interrupted.store(true, Ordering::Relaxed);
+                }
             }
             tap.dirty.store(true, Ordering::Relaxed);
         })
@@ -1139,7 +1149,7 @@ impl Worker {
                 if self.player.is_none() {
                     match Player::new() {
                         Ok(p) => {
-                            p.set_listener(self.speech.listener());
+                            p.set_speech_listener(self.speech.listener());
                             self.player = Some(p);
                         }
                         Err(e) => {

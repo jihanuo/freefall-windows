@@ -1198,7 +1198,31 @@ fn main() {
                             if state.settings.voice_replies && !state.live {
                                 if speaker.is_none() {
                                     match tts::Speaker::new() {
-                                        Ok(sp) => speaker = Some(sp),
+                                        Ok(sp) => {
+                                            let p_tts = proxy.clone();
+                                            sp.set_listener(Box::new(move |st| {
+                                                let ev = match st {
+                                                    tts::TtsState::Playing => SessionEvent::SpeechState {
+                                                        playing: true,
+                                                        interrupted: false,
+                                                    },
+                                                    tts::TtsState::Completed => SessionEvent::SpeechState {
+                                                        playing: false,
+                                                        interrupted: false,
+                                                    },
+                                                    tts::TtsState::Stopped => SessionEvent::SpeechState {
+                                                        playing: false,
+                                                        interrupted: true,
+                                                    },
+                                                    tts::TtsState::Unknown => SessionEvent::SpeechState {
+                                                        playing: false,
+                                                        interrupted: false,
+                                                    },
+                                                };
+                                                let _ = p_tts.send_event(MainMsg::Session(ev));
+                                            }));
+                                            speaker = Some(sp);
+                                        }
                                         Err(e) => state.entry("log", format!("voice replies: {e}")),
                                     }
                                 }
