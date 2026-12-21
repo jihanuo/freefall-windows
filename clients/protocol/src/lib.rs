@@ -55,6 +55,8 @@ pub mod ev {
     pub const LIVE_TRANSCRIPT: &str = "live.transcript";
     pub const LIVE_ACTIVITY: &str = "live.activity";
     pub const AX_QUERY: &str = "ax.query";
+    pub const RUNTIME_READY: &str = "runtime.ready";
+    pub const RUNTIME_STOPPED: &str = "runtime.stopped";
 }
 
 pub const CLIENT_TO_BRAIN: [&str; 19] = [
@@ -78,7 +80,7 @@ pub const CLIENT_TO_BRAIN: [&str; 19] = [
     ev::ANSWER_INSERT,
     ev::DRAW_EVENT,
 ];
-pub const BRAIN_TO_CLIENT: [&str; 15] = [
+pub const BRAIN_TO_CLIENT: [&str; 17] = [
     ev::SESSION_CREATED,
     ev::LABEL_UPDATED,
     ev::COMMANDS,
@@ -94,6 +96,8 @@ pub const BRAIN_TO_CLIENT: [&str; 15] = [
     ev::LIVE_TRANSCRIPT,
     ev::LIVE_ACTIVITY,
     ev::AX_QUERY,
+    ev::RUNTIME_READY,
+    ev::RUNTIME_STOPPED,
 ];
 
 /// Capabilities this skeleton implements. `live` and `voice.out` come later.
@@ -439,6 +443,59 @@ pub struct TaskUpdated {
     pub origin: Option<String>,
 }
 
+/// A private loopback task-control endpoint, valid for one owner session
+/// generation. `Debug` redacts the token so it cannot leak into logs.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+pub struct RuntimeControl {
+    pub host: String,
+    pub port: u16,
+    pub token: String,
+    pub origin: String,
+}
+
+impl std::fmt::Debug for RuntimeControl {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RuntimeControl")
+            .field("host", &self.host)
+            .field("port", &self.port)
+            .field("token", &"<redacted>")
+            .field("origin", &self.origin)
+            .finish()
+    }
+}
+
+/// Brain -> owner client: the product runtime is ready for this generation.
+/// Only ever sent on an owner-authenticated session; carries the per-run
+/// control endpoint and token for the Rust bridge (never the WebView).
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+pub struct RuntimeReady {
+    pub generation: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backend: Option<String>,
+    pub control: RuntimeControl,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub capabilities: Option<serde_json::Map<String, Value>>,
+}
+
+impl std::fmt::Debug for RuntimeReady {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RuntimeReady")
+            .field("generation", &self.generation)
+            .field("backend", &self.backend)
+            .field("control", &self.control)
+            .field("capabilities", &self.capabilities)
+            .finish()
+    }
+}
+
+/// Brain -> owner client: the runtime stopped or failed to start.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RuntimeStopped {
+    pub generation: u64,
+    #[serde(default)]
+    pub reason: String,
+}
+
 /// A decoded brain event. Events this skeleton does not act on stay `Other`.
 #[derive(Debug, Clone, PartialEq)]
 pub enum BrainEvent {
@@ -454,6 +511,8 @@ pub enum BrainEvent {
     LiveTranscript(brain::LiveTranscript),
     LiveActivity(brain::LiveActivity),
     InkDraw(brain::InkDraw),
+    RuntimeReady(RuntimeReady),
+    RuntimeStopped(RuntimeStopped),
     Other(String),
 }
 
@@ -493,6 +552,8 @@ impl BrainEvent {
             ev::LIVE_TRANSCRIPT => BrainEvent::LiveTranscript(data(&env)?),
             ev::LIVE_ACTIVITY => BrainEvent::LiveActivity(data(&env)?),
             ev::INK_DRAW => BrainEvent::InkDraw(data(&env)?),
+            ev::RUNTIME_READY => BrainEvent::RuntimeReady(data(&env)?),
+            ev::RUNTIME_STOPPED => BrainEvent::RuntimeStopped(data(&env)?),
             other if BRAIN_TO_CLIENT.contains(&other) => BrainEvent::Other(other.to_string()),
             other => return Err(format!("unknown event {other}")),
         };

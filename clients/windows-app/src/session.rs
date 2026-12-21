@@ -1314,7 +1314,11 @@ impl Worker {
                 }
                 self.draw(value);
             }
-            BrainEvent::SessionCreated(_) | BrainEvent::AxQuery(_) | BrainEvent::Other(_) => {}
+            BrainEvent::SessionCreated(_)
+            | BrainEvent::AxQuery(_)
+            | BrainEvent::RuntimeReady(_)
+            | BrainEvent::RuntimeStopped(_)
+            | BrainEvent::Other(_) => {}
         }
     }
 

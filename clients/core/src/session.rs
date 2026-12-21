@@ -679,6 +679,8 @@ impl<T: Transport> Client<T> {
             | BrainEvent::LiveState(_)
             | BrainEvent::LiveTranscript(_)
             | BrainEvent::InkDraw(_)
+            | BrainEvent::RuntimeReady(_)
+            | BrainEvent::RuntimeStopped(_)
             | BrainEvent::Other(_) => {}
             // The user talked over the agent: what is buffered was never
             // played and what is still in flight is the interrupted reply.
