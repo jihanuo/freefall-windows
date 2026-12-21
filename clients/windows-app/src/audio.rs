@@ -40,6 +40,13 @@ impl Resampler {
         }
     }
 
+    /// Forget the overlap sample and fractional position (used by `stop`,
+    /// so audio from before a stop cannot leak into the next utterance).
+    fn reset(&mut self) {
+        self.buf.clear();
+        self.pos = 0.0;
+    }
+
     /// Feed input samples, push resampled output into `out`.
     fn push(&mut self, input: &[f32], out: &mut Vec<f32>) {
         self.buf.extend_from_slice(input);
@@ -276,37 +283,131 @@ impl Mic {
     }
 }
 
-/// Called with `true` when speech is queued and `false` when it is silenced.
+/// Compatibility callback: `true` when speech starts playing, `false` when it
+/// ends (completed or stopped). New code that needs to tell a natural end
+/// from a user stop should use [`SpeechUpdate`] / [`Player::set_speech_listener`].
 pub type Listen = Box<dyn FnMut(bool) + Send>;
+
+/// Detailed playback transition. `Completed` is a natural drain (not an
+/// interruption); `Stopped` is a `stop()` that cut queued/playing speech.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SpeechUpdate {
+    Playing,
+    Completed,
+    Stopped,
+}
+
+/// Called with every detailed transition. Runs under the player's state lock
+/// (or the audio callback for `Completed`), so it must only record/send the
+/// state and never call back into the player.
+pub type UpdateListener = Box<dyn FnMut(SpeechUpdate) + Send>;
+
+/// Mutable playback state shared between the session worker and the audio
+/// callback. One lock serializes queue, resampler, flags, generation and
+/// listener notifications, so a `stop()` can never race a late chunk into
+/// playing and completion is ordered against a new push.
+struct Playback {
+    queue: VecDeque<f32>,
+    out_rate: u32,
+    resampler: Resampler,
+    /// "The queue has not drained yet." The audio callback clears it when
+    /// the last queued sample is played and reports `Completed`.
+    playing: bool,
+    /// `stop()` was called while the queue was non-empty or playing.
+    interrupted: bool,
+    /// Bumped by every `stop()`; a chunk tagged with an old generation is
+    /// dropped instead of playing.
+    generation: u64,
+    listener: Option<Listen>,
+    update_listener: Option<UpdateListener>,
+}
+
+impl Playback {
+    fn new(out_rate: u32) -> Playback {
+        Playback {
+            queue: VecDeque::new(),
+            out_rate,
+            resampler: Resampler::new(BRAIN_RATE, out_rate),
+            playing: false,
+            interrupted: false,
+            generation: 0,
+            listener: None,
+            update_listener: None,
+        }
+    }
+
+    fn emit(&mut self, update: SpeechUpdate) {
+        if let Some(cb) = self.update_listener.as_mut() {
+            cb(update);
+        }
+        if let Some(cb) = self.listener.as_mut() {
+            cb(update == SpeechUpdate::Playing);
+        }
+    }
+
+    /// Queue one PCM16 24 kHz mono little-endian chunk. `expected` tags the
+    /// chunk with a generation from [`Playback::generation`]; a mismatch
+    /// (something was stopped after the chunk was captured) drops it.
+    fn push_pcm(&mut self, pcm: &[u8], expected: Option<u64>) {
+        if let Some(generation) = expected
+            && generation != self.generation
+        {
+            return;
+        }
+        if pcm.len() < 2 {
+            return;
+        }
+        let mut input = Vec::with_capacity(pcm.len() / 2);
+        for pair in pcm.chunks_exact(2) {
+            let s = i16::from_le_bytes([pair[0], pair[1]]);
+            input.push(s as f32 / i16::MAX as f32);
+        }
+        let mut out = Vec::new();
+        self.resampler.push(&input, &mut out);
+        // Never lag behind by more than 8 s of speech: drop the oldest.
+        let max_len = self.out_rate as usize * 8;
+        self.queue.extend(out);
+        while self.queue.len() > max_len {
+            self.queue.pop_front();
+        }
+        if !self.queue.is_empty() && !self.playing {
+            self.playing = true;
+            self.interrupted = false;
+            self.emit(SpeechUpdate::Playing);
+        }
+    }
+
+    /// Silence now: clear the queue and resampler, bump the generation so
+    /// in-flight chunks from before the stop are rejected, and report
+    /// `Stopped` only if speech was actually cut (idempotent when idle).
+    fn stop(&mut self) {
+        let had = !self.queue.is_empty();
+        self.queue.clear();
+        self.resampler.reset();
+        let was = self.playing;
+        self.playing = false;
+        self.generation = self.generation.wrapping_add(1);
+        self.interrupted = had || was;
+        if had || was {
+            self.emit(SpeechUpdate::Stopped);
+        }
+    }
+
+    /// Called at the end of each audio buffer: if the last queued sample has
+    /// just been played, report the natural `Completed` transition once.
+    fn finish_if_drained(&mut self) {
+        if self.playing && self.queue.is_empty() {
+            self.playing = false;
+            self.interrupted = false;
+            self.emit(SpeechUpdate::Completed);
+        }
+    }
+}
 
 /// Agent voice output (TTS / Live): plays PCM16 24 kHz mono chunks.
 pub struct Player {
     _stream: cpal::Stream,
-    queue: Arc<Mutex<VecDeque<f32>>>,
-    out_rate: u32,
-    resampler: Resampler,
-    /// `playing` = "the queue has not drained yet". The audio callback clears
-    /// it when the last queued sample is played, so the listener sees the
-    /// transition without polling.
-    playing: Arc<AtomicBool>,
-    /// `stop()` was called while the queue was non-empty.
-    interrupted: AtomicBool,
-    /// Fired on every `playing` transition. Behind its own lock (never taken
-    /// while the queue lock is held) so `stop(&self)` can fire it; always
-    /// called outside the queue lock and on the worker thread that pushed or
-    /// stopped, so a listener may send to the UI channel but must not call
-    /// back into this player.
-    listener: ListenerSlot,
-}
-
-/// `None` until [`Player::set_listener`]; shared so `&self` methods fire it.
-type ListenerSlot = Arc<Mutex<Option<Listen>>>;
-
-fn fire_listener(slot: &ListenerSlot, playing: bool) {
-    let mut guard = slot.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(cb) = guard.as_mut() {
-        cb(playing);
-    }
+    playback: Arc<Mutex<Playback>>,
 }
 
 impl Player {
@@ -318,62 +419,57 @@ impl Player {
         let supported = device.default_output_config().map_err(|e| format!("speaker: {e}"))?;
         let format = supported.sample_format();
         let config: StreamConfig = supported.config();
-        let channels = config.channels;
         let out_rate = config.sample_rate;
-        let queue: Arc<Mutex<VecDeque<f32>>> = Arc::new(Mutex::new(VecDeque::new()));
-        let playing = Arc::new(AtomicBool::new(false));
+        let playback = Arc::new(Mutex::new(Playback::new(out_rate)));
         let stream = match format {
-            SampleFormat::F32 => build_output::<f32>(&device, &config, queue.clone(), playing.clone())?,
-            SampleFormat::I16 => build_output::<i16>(&device, &config, queue.clone(), playing.clone())?,
-            SampleFormat::U16 => build_output::<u16>(&device, &config, queue.clone(), playing.clone())?,
-            SampleFormat::I32 => build_output::<i32>(&device, &config, queue.clone(), playing.clone())?,
-            SampleFormat::U32 => build_output::<u32>(&device, &config, queue.clone(), playing.clone())?,
+            SampleFormat::F32 => build_output::<f32>(&device, &config, playback.clone())?,
+            SampleFormat::I16 => build_output::<i16>(&device, &config, playback.clone())?,
+            SampleFormat::U16 => build_output::<u16>(&device, &config, playback.clone())?,
+            SampleFormat::I32 => build_output::<i32>(&device, &config, playback.clone())?,
+            SampleFormat::U32 => build_output::<u32>(&device, &config, playback.clone())?,
             other => return Err(format!("speaker sample format {other:?} is not supported")),
         };
         stream.play().map_err(|e| format!("speaker: {e}"))?;
-        let _ = channels;
         Ok(Player {
             _stream: stream,
-            queue,
-            out_rate,
-            resampler: Resampler::new(BRAIN_RATE, out_rate),
-            playing,
-            interrupted: AtomicBool::new(false),
-            listener: Arc::new(Mutex::new(None)),
+            playback,
         })
     }
 
-    /// Install the on-change callback: `true` when speech is queued, `false`
-    /// when `stop` silences it. Called after the queue lock is released.
+    /// Install the compatibility callback: `true` when speech starts,
+    /// `false` when it completes or is stopped. Runs under the player's state
+    /// lock; it must not call back into the player.
     pub fn set_listener(&self, listener: Listen) {
-        *self.listener.lock().unwrap_or_else(|e| e.into_inner()) = Some(listener);
+        self.playback.lock().unwrap_or_else(|e| e.into_inner()).listener = Some(listener);
+    }
+
+    /// Install the detailed transition callback (`Playing` / `Completed` /
+    /// `Stopped`). Runs under the player's state lock; it must not call back
+    /// into the player.
+    pub fn set_speech_listener(&self, listener: UpdateListener) {
+        self.playback.lock().unwrap_or_else(|e| e.into_inner()).update_listener = Some(listener);
     }
 
     /// Queue one `voice_out` chunk (PCM16 24 kHz mono, little-endian).
     pub fn push_pcm(&mut self, pcm: &[u8]) {
-        let mut input = Vec::with_capacity(pcm.len() / 2);
-        for pair in pcm.chunks_exact(2) {
-            let s = i16::from_le_bytes([pair[0], pair[1]]);
-            input.push(s as f32 / i16::MAX as f32);
-        }
-        let mut out = Vec::new();
-        self.resampler.push(&input, &mut out);
-        let queued = match self.queue.lock() {
-            Ok(mut q) => {
-                // Never lag behind by more than 8 s of speech: drop the oldest.
-                let max_len = self.out_rate as usize * 8;
-                q.extend(out);
-                while q.len() > max_len {
-                    q.pop_front();
-                }
-                !q.is_empty()
-            }
-            Err(_) => false,
-        };
-        // The lock is released here; the listener runs outside it.
-        if queued && !self.playing.swap(true, Ordering::Relaxed) {
-            fire_listener(&self.listener, true);
-        }
+        self.playback
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push_pcm(pcm, None);
+    }
+
+    /// Queue a chunk captured under `generation` (see [`Player::generation`]):
+    /// chunks from before a `stop()` are dropped instead of playing.
+    pub fn push_pcm_generation(&mut self, pcm: &[u8], generation: u64) {
+        self.playback
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push_pcm(pcm, Some(generation));
+    }
+
+    /// Current playback generation; bumped by every `stop()`.
+    pub fn generation(&self) -> u64 {
+        self.playback.lock().unwrap_or_else(|e| e.into_inner()).generation
     }
 
     /// Silence now (Esc, stop, a new push to talk). Idempotent: a second call
@@ -381,44 +477,27 @@ impl Player {
     /// [`Player::last_stop_was_interrupt`] tells whether this call cut speech
     /// that was still queued or playing.
     pub fn stop(&self) {
-        let had = match self.queue.lock() {
-            Ok(mut q) => {
-                let had = !q.is_empty();
-                q.clear();
-                had
-            }
-            Err(mut e) => {
-                let had = !e.get_mut().is_empty();
-                e.get_mut().clear();
-                had
-            }
-        };
-        let was = self.playing.swap(false, Ordering::Relaxed);
-        self.interrupted.store(had || was, Ordering::Relaxed);
-        if was {
-            fire_listener(&self.listener, false);
-        }
+        self.playback.lock().unwrap_or_else(|e| e.into_inner()).stop();
     }
 
-    /// True while queued speech has not been played yet (an estimate based
-    /// on the queue: the audio callback clears it when the queue drains).
+    /// True while queued speech has not been played yet (cleared by the audio
+    /// callback when the queue drains, which also reports `Completed`).
     pub fn is_playing(&self) -> bool {
-        self.playing.load(Ordering::Relaxed)
+        self.playback.lock().unwrap_or_else(|e| e.into_inner()).playing
     }
 
     /// True if the last `stop()` cut speech that was still queued or playing.
     pub fn last_stop_was_interrupt(&self) -> bool {
-        self.interrupted.load(Ordering::Relaxed)
+        self.playback.lock().unwrap_or_else(|e| e.into_inner()).interrupted
     }
 }
 
-/// Speaker stream; `playing` is cleared as soon as the queue is drained so
-/// the player's estimate ends with the audio.
+/// Speaker stream: plays queued samples and reports natural completion when
+/// the queue drains.
 fn build_output<T>(
     device: &cpal::Device,
     config: &StreamConfig,
-    queue: Arc<Mutex<VecDeque<f32>>>,
-    playing: Arc<AtomicBool>,
+    playback: Arc<Mutex<Playback>>,
 ) -> Result<cpal::Stream, String>
 where
     T: SizedSample + FromSample<f32>,
@@ -429,17 +508,15 @@ where
         .build_output_stream::<T, _, _>(
             *config,
             move |data: &mut [T], _: &cpal::OutputCallbackInfo| {
-                let mut q = queue.lock().unwrap_or_else(|e| e.into_inner());
+                let mut p = playback.lock().unwrap_or_else(|e| e.into_inner());
                 for frame in data.chunks_mut(channels) {
-                    let v = q.pop_front().unwrap_or(0.0);
+                    let v = p.queue.pop_front().unwrap_or(0.0);
                     let s: T = T::from_sample(v);
                     for out in frame.iter_mut() {
                         *out = s;
                     }
                 }
-                if q.is_empty() {
-                    playing.store(false, Ordering::Relaxed);
-                }
+                p.finish_if_drained();
             },
             err_fn,
             None,
@@ -450,6 +527,129 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn pcm_chunk(samples: usize) -> Vec<u8> {
+        let mut pcm = Vec::with_capacity(samples * 2);
+        for i in 0..samples {
+            let v = ((i as f32 * 0.1).sin() * 10_000.0) as i16;
+            pcm.extend_from_slice(&v.to_le_bytes());
+        }
+        pcm
+    }
+
+    fn recorded_playback(rate: u32) -> (Playback, Arc<Mutex<Vec<SpeechUpdate>>>, Arc<Mutex<Vec<bool>>>) {
+        let mut p = Playback::new(rate);
+        let updates = Arc::new(Mutex::new(Vec::new()));
+        let legacy = Arc::new(Mutex::new(Vec::new()));
+        let u = updates.clone();
+        p.update_listener = Some(Box::new(move |update| u.lock().unwrap().push(update)));
+        let l = legacy.clone();
+        p.listener = Some(Box::new(move |playing| l.lock().unwrap().push(playing)));
+        (p, updates, legacy)
+    }
+
+    fn play(p: &mut Playback, samples: usize) {
+        for _ in 0..samples {
+            let _ = p.queue.pop_front();
+        }
+        p.finish_if_drained();
+    }
+
+    #[test]
+    fn playback_reports_playing_then_natural_completion() {
+        let (mut p, updates, legacy) = recorded_playback(48_000);
+        p.push_pcm(&pcm_chunk(480), None);
+        assert!(p.playing && !p.interrupted);
+        assert_eq!(*updates.lock().unwrap(), vec![SpeechUpdate::Playing]);
+        assert_eq!(*legacy.lock().unwrap(), vec![true]);
+        // Halfway: still playing, no premature completion.
+        let half = p.queue.len() / 2;
+        play(&mut p, half);
+        assert!(p.playing);
+        assert_eq!(*updates.lock().unwrap(), vec![SpeechUpdate::Playing]);
+        // The audio callback drains the rest.
+        let rest = p.queue.len();
+        play(&mut p, rest);
+        assert!(!p.playing && !p.interrupted);
+        assert_eq!(
+            *updates.lock().unwrap(),
+            vec![SpeechUpdate::Playing, SpeechUpdate::Completed]
+        );
+        assert_eq!(*legacy.lock().unwrap(), vec![true, false]);
+        // Repeating the callback on silence reports nothing new.
+        play(&mut p, 100);
+        assert_eq!(updates.lock().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn stop_clears_queue_resampler_and_reports_stopped() {
+        let (mut p, updates, legacy) = recorded_playback(48_000);
+        p.push_pcm(&pcm_chunk(480), None);
+        play(&mut p, 10);
+        let old_generation = p.generation;
+        p.stop();
+        assert!(p.queue.is_empty(), "queue cleared");
+        assert!(p.resampler.buf.is_empty() && p.resampler.pos == 0.0, "resampler reset");
+        assert!(!p.playing && p.interrupted);
+        assert_eq!(p.generation, old_generation.wrapping_add(1));
+        assert_eq!(
+            *updates.lock().unwrap(),
+            vec![SpeechUpdate::Playing, SpeechUpdate::Stopped]
+        );
+        assert_eq!(*legacy.lock().unwrap(), vec![true, false]);
+        // Draining after stop yields no samples and no completion event.
+        play(&mut p, 10_000);
+        assert_eq!(updates.lock().unwrap().len(), 2);
+        // A chunk captured before the stop is dropped, not played.
+        p.push_pcm(&pcm_chunk(480), Some(old_generation));
+        assert!(p.queue.is_empty() && !p.playing);
+        assert_eq!(updates.lock().unwrap().len(), 2);
+        // Speech from the new generation plays and resets the interrupt flag.
+        p.push_pcm(&pcm_chunk(480), Some(p.generation));
+        assert!(p.playing && !p.interrupted);
+        assert_eq!(
+            *updates.lock().unwrap(),
+            vec![SpeechUpdate::Playing, SpeechUpdate::Stopped, SpeechUpdate::Playing]
+        );
+    }
+
+    #[test]
+    fn stop_when_idle_is_silent_and_repeated_stop_is_idempotent() {
+        let (mut p, updates, legacy) = recorded_playback(48_000);
+        p.stop();
+        p.stop();
+        assert!(updates.lock().unwrap().is_empty());
+        assert!(legacy.lock().unwrap().is_empty());
+        assert!(!p.interrupted && !p.playing);
+        p.push_pcm(&pcm_chunk(480), None);
+        p.stop();
+        p.stop();
+        assert_eq!(
+            *updates.lock().unwrap(),
+            vec![SpeechUpdate::Playing, SpeechUpdate::Stopped]
+        );
+    }
+
+    #[test]
+    fn a_new_utterance_after_completion_reports_playing_again() {
+        let (mut p, updates, _legacy) = recorded_playback(48_000);
+        p.push_pcm(&pcm_chunk(480), None);
+        let n = p.queue.len();
+        play(&mut p, n);
+        p.push_pcm(&pcm_chunk(480), None);
+        assert!(p.playing);
+        let n = p.queue.len();
+        play(&mut p, n);
+        assert_eq!(
+            *updates.lock().unwrap(),
+            vec![
+                SpeechUpdate::Playing,
+                SpeechUpdate::Completed,
+                SpeechUpdate::Playing,
+                SpeechUpdate::Completed,
+            ]
+        );
+    }
 
     #[test]
     fn resampler_doubles_and_halves_without_jumps() {
@@ -464,6 +664,56 @@ mod tests {
         let mut out = Vec::new();
         down.push(&[0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0], &mut out);
         assert!((out.len() as i64 - 3).abs() <= 1, "len {}", out.len());
+    }
+
+    #[test]
+    fn resampler_output_is_continuous_across_chunk_boundaries() {
+        let input: Vec<f32> = (0..1000).map(|i| (i as f32 * 0.07).sin()).collect();
+        for (rate_in, rate_out) in [(24_000u32, 48_000u32), (48_000, 24_000), (44_100, 48_000)] {
+            let mut one = Resampler::new(rate_in, rate_out);
+            let mut expected = Vec::new();
+            one.push(&input, &mut expected);
+            for split in [1, 7, 499, 999] {
+                let mut chunked = Resampler::new(rate_in, rate_out);
+                let mut actual = Vec::new();
+                chunked.push(&input[..split], &mut actual);
+                chunked.push(&input[split..], &mut actual);
+                assert_eq!(
+                    actual.len(),
+                    expected.len(),
+                    "rates {rate_in}->{rate_out} split {split}"
+                );
+                assert!(
+                    actual.iter().zip(&expected).all(|(a, b)| (a - b).abs() < 1e-4),
+                    "rates {rate_in}->{rate_out} split {split} differs"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn resampler_keeps_a_sine_frequency_and_reset_drops_stale_samples() {
+        let input: Vec<f32> = (0..4800)
+            .map(|i| (2.0 * std::f32::consts::PI * 1000.0 * i as f32 / 48_000.0).sin())
+            .collect();
+        let mut down = Resampler::new(48_000, 16_000);
+        let mut out = Vec::new();
+        down.push(&input, &mut out);
+        assert!((out.len() as i64 - 1600).abs() <= 2, "len {}", out.len());
+        let crossings = out.windows(2).filter(|w| w[0] <= 0.0 && w[1] > 0.0).count();
+        assert!(
+            (crossings as i64 - 100).abs() <= 2,
+            "1 kHz in 0.1 s: {crossings} crossings"
+        );
+
+        // Reset makes the next push behave like a fresh resampler.
+        down.reset();
+        let mut after_reset = Vec::new();
+        down.push(&[0.5, 0.5, 0.5], &mut after_reset);
+        let mut fresh = Resampler::new(48_000, 16_000);
+        let mut fresh_out = Vec::new();
+        fresh.push(&[0.5, 0.5, 0.5], &mut fresh_out);
+        assert_eq!(after_reset, fresh_out);
     }
 
     #[test]

@@ -6,8 +6,8 @@
   whisper-local[:<model>] a Whisper server on this Mac (whisper.cpp or faster-whisper),
                           loopback only: the audio never leaves the machine (README: Voice that stays on your Mac)
   openai-compatible:<model> a local or self-hosted server; the key is optional
-  deepseek:asr            DeepSeek /v1/tools/asr (one model, up to 120 s per request;
-                          only when DeepSeek is the model, see cli.serve_notes)
+  deepseek:asr            DeepSeek /v1/tools/asr (one model, up to 120 s / 8 MiB per
+                          request; only when DeepSeek is the model, see cli.serve_notes)
   parakeet:v3, canary:180m-flash, whisper:small, whisper:turbo
                           a speech model on this computer, no key (audio/local_speech.py)
   fake:<text>             returns fixed text (tests)
@@ -346,38 +346,106 @@ def pcm_seconds(pcm: bytes, rate: int) -> float:
 
 
 class DeepSeekTranscription:
-    """The endpoint has no model field and detects the language itself."""
+    """The endpoint has no model field and detects the language itself.
+
+    The upload is a memory-only 16-bit mono WAV (`file` multipart field) to
+    `{base}/v1/tools/asr`. Empty/odd/short/overlong/oversize recordings are
+    refused before any bytes leave the machine. Errors name only the HTTP
+    status and a scrubbed message, never the key, audio or raw response."""
 
     MAX_SECONDS = 120.0  # DeepSeek's per-request audio cap
+    MAX_BYTES = 8 * 1024 * 1024  # DeepSeek's per-file cap (WAV included)
+    MIN_SECONDS = 0.05  # a stray tap is not a recording
+    WAV_HEADER_BYTES = 44
 
-    def __init__(self, api_key: str | None, base_url: str):
+    def __init__(
+        self,
+        api_key: str | None,
+        base_url: str,
+        *,
+        max_seconds: float = MAX_SECONDS,
+        min_seconds: float = MIN_SECONDS,
+        max_bytes: int = MAX_BYTES,
+    ):
+        if max_seconds <= 0 or min_seconds < 0 or max_seconds <= min_seconds:
+            raise ValueError("invalid DeepSeek STT duration limits")
+        if max_bytes <= self.WAV_HEADER_BYTES:
+            raise ValueError("invalid DeepSeek STT size limit")
         self.name = "deepseek:asr"
         self._key = api_key
-        self.base_url = base_url
+        self.base_url = (base_url or "https://api.deepseek.com").rstrip("/")
+        self.max_seconds = float(max_seconds)
+        self.min_seconds = float(min_seconds)
+        self.max_bytes = int(max_bytes)
         self.last_ms = 0.0
 
     @property
     def key_missing(self) -> bool:
         return not self._key
 
+    @property
+    def endpoint(self) -> str:
+        # Default base is https://api.deepseek.com; accept a configured base
+        # that already ends in /v1 without producing /v1/v1/...
+        if self.base_url.endswith("/v1"):
+            return f"{self.base_url}/tools/asr"
+        return f"{self.base_url}/v1/tools/asr"
+
+    def validate(self, pcm: bytes, rate: int) -> None:
+        """Refuse audio the endpoint would reject, before it is uploaded."""
+        if rate <= 0:
+            raise ValueError("invalid sample rate")
+        if not pcm:
+            raise ValueError("empty recording")
+        if len(pcm) % 2:
+            raise ValueError("invalid PCM16 recording: odd byte count")
+        seconds = pcm_seconds(pcm, rate)
+        if seconds < self.min_seconds:
+            raise ValueError("recording too short")
+        # Both the service duration cap and the 8 MiB upload cap apply; the
+        # lower one is the effective limit for this sample rate.
+        byte_limit_s = (self.max_bytes - self.WAV_HEADER_BYTES) / (2 * rate)
+        limit_s = min(self.max_seconds, byte_limit_s)
+        if seconds > limit_s:
+            raise AudioTooLong("DeepSeek", seconds, limit_s)
+
+    def _error(self, status: int, body: bytes) -> RuntimeError:
+        # Only a structured error message is kept (scrubbed and bounded); a
+        # raw HTML/text gateway body is never echoed to the app or log.
+        text = ""
+        if body.lstrip()[:1] in (b"{", b"["):
+            text = _safe_error_text(body, 200)
+            if self._key:
+                text = text.replace(self._key, "[redacted]")
+        return RuntimeError(f"STT HTTP {status}: {text}" if text else f"STT HTTP {status}")
+
     async def transcribe(self, pcm: bytes, rate: int) -> str:
         if self.key_missing:
             raise MissingSTTKey(self.name)
-        # Checked before upload: a longer recording would only come back as an
-        # error after leaving the Mac. (Push to talk can run past 2 minutes.)
-        if (seconds := pcm_seconds(pcm, rate)) > self.MAX_SECONDS:
-            raise AudioTooLong("DeepSeek", seconds, self.MAX_SECONDS)
+        self.validate(pcm, rate)
+        wav = pcm_to_wav(pcm, rate)
+        if len(wav) > self.max_bytes:
+            raise AudioTooLong(
+                "DeepSeek", pcm_seconds(pcm, rate), (self.max_bytes - self.WAV_HEADER_BYTES) / (2 * rate)
+            )
         t0 = time.perf_counter()
         resp = await client(self.base_url).post(
-            f"{self.base_url}/v1/tools/asr",
+            self.endpoint,
             headers={"authorization": f"Bearer {self._key}"},
-            files={"file": ("audio.wav", pcm_to_wav(pcm, rate), "audio/wav")},
+            files={"file": ("audio.wav", wav, "audio/wav")},
             timeout=httpx.Timeout(30.0),
         )
         self.last_ms = (time.perf_counter() - t0) * 1000
         if resp.status_code >= 400:
-            raise RuntimeError(f"STT HTTP {resp.status_code}: {_safe_error_text(resp.content, 200)}")
-        return (resp.json().get("text") or "").strip()
+            raise self._error(resp.status_code, resp.content)
+        try:
+            data = resp.json()
+        except ValueError:
+            raise ValueError("invalid ASR response") from None
+        text = data.get("text") if isinstance(data, dict) else None
+        if not isinstance(text, str):
+            raise ValueError("invalid ASR response")
+        return text.strip()
 
 
 class SpeechOff(RuntimeError):
@@ -428,7 +496,12 @@ def make_stt(spec: str, config: Config) -> STT:
     if vendor in {"openai", "groq", "openai-compatible"}:
         return OpenAITranscription(model, config.api_key(vendor), config.base_url(vendor), vendor, language)
     if vendor == "deepseek":
-        return DeepSeekTranscription(config.api_key("deepseek"), config.base_url("deepseek"))
+        cap = getattr(config, "deepseek_stt_max_seconds", None)
+        return DeepSeekTranscription(
+            config.api_key("deepseek"),
+            config.base_url("deepseek"),
+            **({"max_seconds": float(cap)} if cap is not None else {}),
+        )
     if is_local(spec):
         return LocalTranscription(spec, normalize_language(language))
     if vendor == "gemini":
