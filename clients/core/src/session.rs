@@ -192,6 +192,8 @@ pub struct Client<T: Transport> {
     last_table: Option<(Vec<AxElement>, [u32; 2])>,
     table_serial: u32,
     arbiter: InputArbiter,
+    /// Platform launcher for `open "Name"` (set by the embedding client).
+    opener: Option<Box<dyn Fn(&str) -> Result<(), String>>>,
     /// Commands not finished yet, the running one first.
     queue: VecDeque<WireCommand>,
     /// When the `wait` at the front of the queue is over.
@@ -250,6 +252,7 @@ impl<T: Transport> Client<T> {
             session: None,
             seq: 0,
             frames: VecDeque::new(),
+            opener: None,
             guard,
             tables: VecDeque::new(),
             last_table: None,
@@ -445,8 +448,13 @@ impl<T: Transport> Client<T> {
         while self.frames.len() > KEEP_FRAMES {
             self.frames.pop_front();
         }
-        if let Some(target) = self.binding() {
-            self.send_table(target, seq, plan.region, size, self.now())?;
+        if let Some(target) = self.binding()
+            && let Err(e) = self.send_table(target, seq, plan.region, size, self.now())
+        {
+            // The frame is already on the wire. A slow or hanging UIA
+            // provider must not fail the capture (or block the user's task):
+            // the table is skipped and the error is logged for diagnostics.
+            self.log.push(format!("element table skipped: {e}"));
         }
         Ok(true)
     }
@@ -679,6 +687,8 @@ impl<T: Transport> Client<T> {
             | BrainEvent::LiveState(_)
             | BrainEvent::LiveTranscript(_)
             | BrainEvent::InkDraw(_)
+            | BrainEvent::RuntimeReady(_)
+            | BrainEvent::RuntimeStopped(_)
             | BrainEvent::Other(_) => {}
             // The user talked over the agent: what is buffered was never
             // played and what is still in flight is the interrupted reply.
@@ -851,6 +861,12 @@ impl<T: Transport> Client<T> {
         self.monitor = Some(monitor);
     }
 
+    /// Install the platform launcher used by `open "Name"`. The app passes a
+    /// Windows ShellExecute launcher; without one `open` stays unsupported.
+    pub fn set_opener(&mut self, opener: Box<dyn Fn(&str) -> Result<(), String>>) {
+        self.opener = Some(opener);
+    }
+
     /// Feed everything the user did since the last poll to the session.
     /// Returns the strongest decision (KillAll over Interrupt over Ignore).
     pub fn poll_user(&mut self) -> Result<Decision, String> {
@@ -881,6 +897,10 @@ impl<T: Transport> Client<T> {
         }
         if self.cfg.mode == Mode::DryRun {
             return Ok(json!({ "via": "dry-run", "planned": ["open"] }));
+        }
+        if let Some(opener) = &self.opener {
+            opener(name)?;
+            return Ok(json!({ "via": "shell-open" }));
         }
         Err("bad_command: this client cannot open apps or folders yet".into())
     }

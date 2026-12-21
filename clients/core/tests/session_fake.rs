@@ -1181,3 +1181,53 @@ fn an_activity_without_interrupted_keeps_the_queued_voice() {
     c.pump(T).unwrap();
     assert_eq!(c.take_voice_out(), vec![b"b".to_vec()]);
 }
+
+#[test]
+fn open_command_uses_the_installed_launcher_and_respects_the_mode_gate() {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    let (client_end, brain_end) = mem_pair();
+    let (backends, _h) = fakes::backends(None);
+    let mut cfg = ClientConfig::new("freefall-windows/0.1");
+    cfg.mode = Mode::Drive;
+    cfg.drive_consent = true;
+    let mut brain = Brain(brain_end);
+    brain.say("session.created", json!({"session": "s_1", "brain": "freefall/0.2"}));
+    let mut c = Client::new(cfg, client_end, backends);
+    let opened: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
+    let seen = Rc::clone(&opened);
+    c.set_opener(Box::new(move |name| {
+        seen.borrow_mut().push(name.to_string());
+        Ok(())
+    }));
+    c.start(Duration::from_secs(1)).unwrap();
+    brain.expect("session.create");
+    let r = command(
+        &mut brain,
+        &mut c,
+        json!([{"cmd_id": "o1", "line": "open \"Notepad\"", "mode": "drive"}]),
+    );
+    assert_eq!(r[0]["ok"], true, "{r:?}");
+    assert_eq!(r[0]["observed"]["via"], "shell-open");
+    assert_eq!(*opened.borrow(), vec!["Notepad".to_string()]);
+
+    // Dry-run plans open and never calls the launcher.
+    let (client_end, brain_end) = mem_pair();
+    let (backends, _h) = fakes::backends(None);
+    let mut cfg = ClientConfig::new("freefall-windows/0.1");
+    cfg.mode = Mode::DryRun;
+    let mut brain = Brain(brain_end);
+    brain.say("session.created", json!({"session": "s_1", "brain": "freefall/0.2"}));
+    let mut c = Client::new(cfg, client_end, backends);
+    c.set_opener(Box::new(|_| panic!("dry-run must not launch apps")));
+    c.start(Duration::from_secs(1)).unwrap();
+    brain.expect("session.create");
+    let r = command(
+        &mut brain,
+        &mut c,
+        json!([{"cmd_id": "o2", "line": "open \"Notepad\"", "mode": "dry-run"}]),
+    );
+    assert_eq!(r[0]["ok"], true, "{r:?}");
+    assert_eq!(r[0]["observed"]["via"], "dry-run");
+}

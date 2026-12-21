@@ -79,7 +79,8 @@
   .tb-spacer { flex: 1; }
   .status-pill { display: flex; align-items: center; gap: 7px; height: 32px; padding: 0 12px; margin-right: 6px;
     border-radius: 999px; background: var(--panel-2); border: 1px solid var(--border);
-    font-size: 12px; font-weight: 650; color: var(--text-2); white-space: nowrap; }
+    font-size: 12px; font-weight: 650; color: var(--text-2); white-space: nowrap; max-width: 300px; min-width: 0; }
+  #statusText { overflow: hidden; text-overflow: ellipsis; }
   .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--dim); flex: none; }
   .dot.green { background: var(--green); box-shadow: 0 0 0 3px rgba(18, 184, 134, .16); }
   .dot.amber { background: var(--amber); }
@@ -275,14 +276,14 @@
 
   /* ================= settings ================= */
   .set-card { background: var(--panel); border: 1px solid var(--border); border-radius: 18px; box-shadow: var(--shadow-sm);
-    display: flex; overflow: hidden; min-height: 430px; }
-  .set-nav { width: 176px; flex: none; background: var(--panel-2); border-right: 1px solid var(--border); padding: 14px 10px; display: flex; flex-direction: column; gap: 3px; }
+    display: flex; overflow: hidden; height: calc(100vh - 140px); min-height: 360px; }
+  .set-nav { width: 176px; flex: none; background: var(--panel-2); border-right: 1px solid var(--border); padding: 14px 10px; display: flex; flex-direction: column; gap: 3px; overflow-y: auto; }
   .set-tab { display: flex; align-items: center; gap: 9px; padding: 9px 10px; border-radius: 10px; border: none;
     background: transparent; color: var(--text-2); font-weight: 650; font-size: 12.5px; text-align: left; }
   .set-tab:hover { background: var(--panel); }
   .set-tab.active { background: var(--panel); color: var(--accent); box-shadow: var(--shadow-sm); }
   .set-body { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-  .set-content { flex: 1; padding: 18px 22px 8px; }
+  .set-content { flex: 1; min-height: 0; overflow-y: auto; padding: 18px 22px 8px; }
   .pane { display: none; }
   .pane.active { display: block; }
   .pane h4 { margin: 0 0 4px; font-size: 16px; font-weight: 800; letter-spacing: -.01em; }
@@ -373,6 +374,24 @@
     font-size: 12.5px; font-weight: 600; color: var(--text-2); }
   .dialog-text { margin: 0; color: var(--text-2); line-height: 1.55; font-size: 13px; }
   .dialog-note { margin: 10px 0 0; color: var(--muted); font-size: 11.5px; line-height: 1.5; }
+
+  /* ================= desktop assistant card ================= */
+  .desktop-card .card-head { margin-bottom: 6px; }
+  .desktop-card .off-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); flex: none; }
+  .desktop-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 6px 0; }
+  .desktop-row .dk { font-size: 11.5px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+  .desktop-hotkey { font-size: 12px; font-weight: 650; color: var(--text); background: var(--panel-2); }
+  .dk-hint { font-size: 11.5px; color: var(--muted); }
+  .pill-btn[disabled] { opacity: .5; cursor: not-allowed; }
+  .tip-wrap { display: inline-flex; cursor: not-allowed; }
+  .tip-wrap .pill-btn { pointer-events: none; }
+  .seg.radio button { padding: 6px 12px; }
+  .seg.radio button.active { cursor: default; }
+  /* reduced motion: no pulse/transform animations */
+  [data-reduced-motion="true"] .step.pending .mark,
+  [data-reduced-motion="true"] .pill-btn.live.on .live-dot,
+  [data-reduced-motion="true"] .mic-btn.recording { animation: none; }
+  [data-reduced-motion="true"] * { transition-duration: .01ms !important; }
 
   @keyframes pulse-dot { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
   @keyframes micpulse { 0%, 100% { box-shadow: 0 0 0 0 var(--accent-soft-2); } 50% { box-shadow: 0 0 0 5px var(--accent-soft-2); } }
@@ -474,6 +493,7 @@
     <main class="content">
       <!-- Assistant dashboard -->
       <div id="viewHome" class="page">
+        <div id="desktopCardMount"></div>
         <section class="hero-card">
           <div class="hero-top">
             <div class="hero-avatar"><img id="heroLogo" alt=""></div>
@@ -547,6 +567,7 @@
 
 <div id="modalConsent" class="modal hidden"></div>
 <div id="modalDrive" class="modal hidden"></div>
+<div id="modalRevise" class="modal hidden"></div>
 
 <script>
 'use strict';
@@ -578,22 +599,99 @@ const MODE_DESC = {
 };
 const STATE_LABEL = { active: 'Working', queued: 'Queued', done: 'Done', stopped: 'Stopped' };
 
-/* ---------------- theme ---------------- */
-(function initTheme() {
-  let t = 'light';
-  try { t = localStorage.getItem('ff-theme') || 'light'; } catch (e) {}
-  document.body.dataset.theme = t;
-})();
+/* ---------------- theme ----------------
+   `S.settings.theme` is the source of truth: "system" | "light" | "dark".
+   System follows the Windows/browser `prefers-color-scheme`. The toggle and
+   the Settings select write the real setting through save_settings; the
+   localStorage entry is only a cache so the first paint is not light-flash. */
+const THEME_MODES = ['system', 'light', 'dark'];
+let themeMode = 'system';
+function applyTheme() {
+  const dark = themeMode === 'dark' || (themeMode === 'system' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+  const next = dark ? 'dark' : 'light';
+  if (document.body.dataset.theme !== next) document.body.dataset.theme = next;
+  document.body.dataset.themeMode = themeMode;
+  try { if (localStorage.getItem('ff-theme') !== themeMode) localStorage.setItem('ff-theme', themeMode); } catch (e) {}
+}
+function setThemeMode(mode) { themeMode = THEME_MODES.includes(mode) ? mode : 'system'; applyTheme(); }
+function saveTheme(mode) {
+  setThemeMode(mode);
+  sendIpc({ cmd: 'save_settings', theme: themeMode });
+}
 function toggleTheme() {
-  const t = document.body.dataset.theme === 'dark' ? 'light' : 'dark';
-  document.body.dataset.theme = t;
-  try { localStorage.setItem('ff-theme', t); } catch (e) {}
+  // Toggle the visible result; a later explicit pick replaces "system".
+  saveTheme(document.body.dataset.theme === 'dark' ? 'light' : 'dark');
+}
+(function initTheme() {
+  let t = 'system';
+  try { t = localStorage.getItem('ff-theme') || 'system'; } catch (e) {}
+  themeMode = THEME_MODES.includes(t) ? t : 'system';
+  applyTheme();
+  if (window.matchMedia) {
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const onScheme = () => { if (themeMode === 'system') applyTheme(); };
+    if (mq.addEventListener) mq.addEventListener('change', onScheme);
+    else if (mq.addListener) mq.addListener(onScheme);
+  }
+})();
+
+/* ---------------- desktop assistant mode (V1.2) ----------------
+   Tolerant of an older backend: every key falls back to the documented
+   default from the integration contract (§8). */
+function desktopSettings() {
+  const s = (S && S.settings) || {};
+  return {
+    idle_visibility: s.idle_visibility === 'icon' ? 'icon' : 'hidden',
+    start_in_background: s.start_in_background !== false,
+    show_screen_feedback: s.show_screen_feedback !== false,
+    auto_hide_result: s.auto_hide_result !== false,
+    theme: THEME_MODES.includes(s.theme) ? s.theme : 'system',
+    reduced_motion: s.reduced_motion === true,
+  };
+}
+function desktopView() {
+  // Preferred: S.desktop. Fallback tolerated: the lead may put the same keys
+  // inside S.session instead. If neither exists, present is false and every
+  // consumer keeps its pre-V1.2 behaviour.
+  const d = (S && (S.desktop || ((S.session && (S.session.mic || S.session.speech || S.session.task_phase || S.session.capabilities)) ? S.session : null))) || null;
+  return {
+    present: !!d,
+    surface: d && typeof d.surface === 'string' ? d.surface : null,
+    mic: d && typeof d.mic === 'string' ? d.mic : null,
+    speech: d && typeof d.speech === 'string' ? d.speech : null,
+    task_phase: d && typeof d.task_phase === 'string' ? d.task_phase : null,
+    capabilities: d && d.capabilities && typeof d.capabilities === 'object' ? d.capabilities : null,
+  };
+}
+function capOf(name) {
+  const d = desktopView();
+  if (!d.capabilities) return false;
+  return d.capabilities[name] === true;
+}
+const CAP_TOOLTIP = 'Not available with the current planner';
+const SURFACE_LABEL = { hidden: 'Hidden', icon: 'Tray icon', capsule: 'Capsule', quick_panel: 'Quick panel', manager: 'Manager window' };
+const TASK_PHASE_LABEL = {
+  idle: 'Idle', planning: 'Planning', running: 'Working', waiting: 'Waiting', needs_approval: 'Needs approval',
+  revising: 'Revising', pausing: 'Pausing', paused: 'Paused', recovering: 'Recovering', cancelling: 'Stopping',
+  completed: 'Completed', failed: 'Failed', unknown: 'Unknown',
+};
+const ACTIVE_PHASES = ['planning', 'running', 'waiting', 'needs_approval', 'revising', 'pausing', 'paused', 'recovering', 'cancelling'];
+function disabledControl(attr, label, tooltip) {
+  // A disabled button swallows mouse events, so the tooltip lives on a wrapper.
+  return `<span class="tip-wrap" title="${esc(tooltip || CAP_TOOLTIP)}"><button ${attr} class="pill-btn" disabled>${esc(label)}</button></span>`;
 }
 
 function headerStatus() {
   if (!S) return { text: 'Starting…', cls: 'amber' };
   if (S.brain.state === 'starting') return { text: 'Starting brain…', cls: 'amber' };
   if (S.brain.state === 'error') return { text: 'Brain error', cls: 'red' };
+  // Desktop state (V1.2) when the snapshot carries it; only known words.
+  const d = desktopView();
+  if (d.mic === 'error') return { text: S.ptt.error || 'Microphone error', cls: 'red' };
+  if (d.speech === 'playing') return { text: 'Speaking…', cls: 'green' };
+  if (d.mic === 'listening' || d.mic === 'starting') return { text: d.mic === 'starting' ? 'Mic starting…' : 'Listening…', cls: 'orange' };
+  if (d.task_phase && ACTIVE_PHASES.includes(d.task_phase)) return { text: 'Task: ' + TASK_PHASE_LABEL[d.task_phase], cls: 'orange' };
+  if (d.task_phase === 'failed') return { text: 'Task failed', cls: 'red' };
   if (S.ptt.recording) return { text: 'Listening…', cls: 'orange' };
   if (S.live.on) return { text: 'Live', cls: 'green' };
   if (S.session.phase === 'busy') return { text: 'Working…', cls: 'orange' };
@@ -603,6 +701,16 @@ function headerStatus() {
 
 function render() {
   if (!S) return;
+  // Adopt the persisted theme only when the backend actually sends the key;
+  // an older snapshot without `theme` must not override a local toggle.
+  // "system" is re-evaluated on every render so an OS theme switch is picked
+  // up even if the WebView never delivers the media-change event.
+  const ds = desktopSettings();
+  if (S.settings && typeof S.settings.theme === 'string') {
+    if (ds.theme !== themeMode) setThemeMode(ds.theme);
+    else if (themeMode === 'system') applyTheme();
+  } else { applyTheme(); }
+  document.body.dataset.reducedMotion = ds.reduced_motion ? 'true' : 'false';
   const st = headerStatus();
   $('dot').className = 'dot ' + st.cls;
   $('statusText').textContent = st.text;
@@ -633,6 +741,58 @@ function currentTask() {
   return all.length ? all[all.length - 1] : null;
 }
 
+function desktopTask() {
+  const d = (S && (S.desktop || ((S.session && S.session.task) ? S.session : null))) || null;
+  const t = d && d.task;
+  if (!t || typeof t !== 'object') return null;
+  const id = t.id == null ? '' : String(t.id);
+  if (!id) return null;
+  const rev = Number.isFinite(Number(t.revision)) ? Number(t.revision) : null;
+  return { id, revision: rev, phase: typeof t.phase === 'string' ? t.phase : null };
+}
+function desktopCardHtml() {
+  const d = desktopView();
+  const ds = desktopSettings();
+  const task = desktopTask();
+  // "Desktop mode" is the idle choice (Hidden / Tray icon); the computed
+  // surface from the snapshot, when it differs, is shown as a second badge.
+  const surfaceText = ds.idle_visibility === 'icon' ? 'Tray icon' : 'Hidden';
+  const activeSurface = d.surface && d.surface !== 'hidden' && d.surface !== 'icon' && SURFACE_LABEL[d.surface]
+    ? SURFACE_LABEL[d.surface] : null;
+  const hotkey = (S && S.hotkey) || 'Ctrl+Alt+Space';
+  let controls = '<button class="btn primary small" data-act="open-quick">Open quick panel</button>';
+  if (d.present) {
+    const phase = (task && task.phase) || d.task_phase;
+    const usable = !!(task && task.revision != null);
+    const specs = [
+      ['cancel', 'cancel', 'Cancel task'],
+      ['pause', 'pause', 'Pause'],
+      ['resume', 'resume', 'Resume'],
+      ['revise', 'revise', 'Revise…'],
+    ];
+    for (const [cap, cmd, label] of specs) {
+      if (!capOf(cap)) controls += disabledControl(`data-act="task-${cmd}"`, label);
+      else if (!usable) controls += disabledControl(`data-act="task-${cmd}"`, label, 'No active task right now');
+      else controls += `<button data-act="task-${cmd}" class="pill-btn">${esc(label)}</button>`;
+    }
+    if (phase && TASK_PHASE_LABEL[phase]) {
+      controls += `<span class="state-badge"><span class="dot ${phase === 'failed' ? 'red' : (phase === 'completed' ? 'green' : 'orange')}"></span>${esc(TASK_PHASE_LABEL[phase])}</span>`;
+    }
+  }
+  const hiddenHint = ds.idle_visibility === 'icon'
+    ? 'Show desktop assistant icon: on — Freefall keeps a tray icon while idle.'
+    : 'Show desktop assistant icon: off (Hidden). Turn it on in Settings → Desktop → While idle → Tray icon.';
+  return `<section class="card desktop-card" id="desktopCard">
+    <div class="card-head"><span class="eyebrow">Desktop assistant</span><span class="spacer"></span>
+      ${activeSurface ? `<span class="state-badge active"><span class="off-dot"></span>Active: ${esc(activeSurface)}</span>` : ''}
+      <span class="state-badge${ds.idle_visibility === 'icon' ? ' active' : ''}"><span class="off-dot"></span>Desktop: ${esc(surfaceText)}</span></div>
+    <div class="desktop-row"><span class="dk">Talk shortcut</span><span class="hotkey desktop-hotkey">${esc(hotkey)}</span>
+      <span class="dk-hint">Hold to talk, release to send</span></div>
+    <div class="desktop-row">${controls}</div>
+    <div class="hint">${esc(hiddenHint)}</div>
+  </section>`;
+}
+
 function renderWorkspace() {
   // rail active state + view visibility
   $('navHome').classList.toggle('active', view === 'home');
@@ -649,6 +809,9 @@ function renderWorkspace() {
 
 function renderHome() {
   const mode = S.settings.mode || 'dry-run';
+  const ds = desktopSettings();
+  document.body.dataset.reducedMotion = ds.reduced_motion ? 'true' : 'false';
+  $('desktopCardMount').innerHTML = desktopCardHtml();
   const scripted = S.settings.spec && S.settings.spec.startsWith('fake:');
   document.querySelectorAll('#modes button').forEach((b) => {
     const m = b.dataset.mode;
@@ -819,6 +982,8 @@ function openSettings() {
   $('viewSettings').classList.remove('hidden');
 
   const s = S.settings;
+  const ds = desktopSettings();
+  let idleChoice = ds.idle_visibility;
   const provOpts = S.providers.map((p) => `<option value="${esc(p.id)}"${p.id === s.provider ? ' selected' : ''}>${esc(p.name)}</option>`).join('');
   const curStt = sttKey(s.stt);
   const sttOpts = Object.entries(STT_LABELS).map(([k, v]) => `<option value="${k}"${k === curStt ? ' selected' : ''}>${esc(v)}</option>`).join('');
@@ -831,6 +996,7 @@ function openSettings() {
       <button class="set-tab active" data-stab="model"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 2 7l10 5 10-5-10-5Z"/><path d="m2 17 10 5 10-5M2 12l10 5 10-5"/></svg>Model &amp; keys</button>
       <button class="set-tab" data-stab="voice"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v3"/></svg>Voice</button>
       <button class="set-tab" data-stab="behavior"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.2a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.2a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.2a1.7 1.7 0 0 0 1 1.5h.1a1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9v.1a1.7 1.7 0 0 0 1.5 1h.2a2 2 0 1 1 0 4h-.2a1.7 1.7 0 0 0-1.5 1Z"/></svg>Behavior</button>
+      <button class="set-tab" data-stab="desktop"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 20h8M12 18v2"/><path d="M7 11h2l1.5-3 2 6 1.5-3h3"/></svg>Desktop</button>
     </div>
     <div class="set-body">
       <div class="set-content">
@@ -870,6 +1036,31 @@ function openSettings() {
           ${switchRow('stLiveSpeak', 'Live voice answers aloud', 'Let the Live model speak its replies', s.live_speak)}
           ${switchRow('stDraw', 'Draw on screen in Guide mode', 'Show pointers, circles, arrows and highlights', s.draw)}
         </div>
+        <div class="pane" data-pane="desktop">
+          <h4>Desktop</h4>
+          <p class="sub">How Freefall behaves as a desktop assistant: what stays on screen while idle, and what it shows during a task.</p>
+          <div class="sec-label">Desktop appearance</div>
+          <div class="field"><label class="fld">While idle</label>
+            <div class="seg radio" id="stIdleSeg">
+              <button type="button" data-idle="hidden"${ds.idle_visibility === 'hidden' ? ' class="active"' : ''}>Hidden (recommended)</button>
+              <button type="button" data-idle="icon"${ds.idle_visibility === 'icon' ? ' class="active"' : ''}>Tray icon</button>
+            </div>
+            <div class="hint">Hidden keeps nothing floating over your apps until you hold the shortcut or a task runs. A tray icon stays visible but does not take focus.</div>
+          </div>
+          ${switchRow('stStartBg', 'Start in the background', 'Once onboarded, Freefall starts hidden at sign-in instead of opening this window', ds.start_in_background)}
+          ${switchRow('stShowScreen', 'Show on-screen highlights', 'Turning this off hides highlights only; screen sharing permission is unchanged', ds.show_screen_feedback)}
+          ${switchRow('stAutoHide', 'Hide the result automatically', 'After a finished task the result card fades out after a few seconds. Errors and approvals never auto-hide', ds.auto_hide_result)}
+          <div class="sec-label">Appearance &amp; motion</div>
+          <div class="field"><label class="fld">Theme</label><select id="stTheme">
+            <option value="system"${ds.theme === 'system' ? ' selected' : ''}>System</option>
+            <option value="light"${ds.theme === 'light' ? ' selected' : ''}>Light</option>
+            <option value="dark"${ds.theme === 'dark' ? ' selected' : ''}>Dark</option>
+          </select>
+          <div class="hint">System follows the Windows app theme. The toggle in the side rail changes this setting.</div></div>
+          ${switchRow('stReduced', 'Reduce motion', 'Turn off pulsing and sliding animations', ds.reduced_motion)}
+          <div class="sec-label">Accessibility</div>
+          <div class="hint" style="margin-top:6px">Status and result text rely on the contrast of the chosen theme. The language of the interface text follows the existing <b>Speech language</b> setting in Voice.</div>
+        </div>
       </div>
       <div class="set-foot">
         <button class="btn ghost" id="stClose">Back</button>
@@ -893,6 +1084,17 @@ function openSettings() {
     $('stApiKey').value = '';
     $('stApiKey').placeholder = p.key_saved ? 'Saved — leave blank to keep' : (p.key_env || 'Enter API key');
   });
+  m.querySelectorAll('#stIdleSeg button').forEach((b) => {
+    b.addEventListener('click', () => {
+      idleChoice = b.dataset.idle === 'icon' ? 'icon' : 'hidden';
+      m.querySelectorAll('#stIdleSeg button').forEach((x) => x.classList.toggle('active', x === b));
+    });
+  });
+  // Theme applies and persists immediately, exactly like the rail toggle.
+  $('stTheme').addEventListener('change', () => { saveTheme($('stTheme').value); });
+  $('stReduced').addEventListener('change', () => {
+    document.body.dataset.reducedMotion = $('stReduced').checked ? 'true' : 'false';
+  });
   $('stClose').addEventListener('click', closeSettings);
   $('stSave').addEventListener('click', () => {
     sendIpc({
@@ -911,7 +1113,14 @@ function openSettings() {
       voice_replies: $('stVoice').checked,
       live_speak: $('stLiveSpeak').checked,
       draw: $('stDraw').checked,
+      idle_visibility: $('stIdleSeg') ? idleChoice : ds.idle_visibility,
+      start_in_background: $('stStartBg') ? $('stStartBg').checked : ds.start_in_background,
+      show_screen_feedback: $('stShowScreen') ? $('stShowScreen').checked : ds.show_screen_feedback,
+      auto_hide_result: $('stAutoHide') ? $('stAutoHide').checked : ds.auto_hide_result,
+      theme: $('stTheme') ? $('stTheme').value : ds.theme,
+      reduced_motion: $('stReduced') ? $('stReduced').checked : ds.reduced_motion,
     });
+    setThemeMode($('stTheme') ? $('stTheme').value : ds.theme);
     closeSettings();
   });
 }
@@ -1022,6 +1231,44 @@ function openDriveModal(what) {
 }
 function closeDriveModal() { modalDriveMode = null; $('modalDrive').classList.add('hidden'); $('modalDrive').innerHTML = ''; }
 
+/* Revise a running task. The task id/revision come from the snapshot, never
+   from user input; the instruction is free text and is sent as-is. */
+function openReviseModal() {
+  const task = desktopTask();
+  if (!task || task.revision == null || !capOf('revise')) return;
+  const m = $('modalRevise');
+  m.classList.remove('hidden');
+  m.innerHTML = `<div class="dialog">
+    <div class="card-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></div>
+    <h3>Revise the task</h3>
+    <p class="dialog-text">Tell Freefall what to change. The plan is re-checked before anything runs again.</p>
+    <div class="field"><label>Instruction</label><input id="reviseInput" type="text" autocomplete="off" spellcheck="false" placeholder="For example: use the sheet named March"></div>
+    <p class="dialog-note" id="reviseNote"></p>
+    <div class="row">
+      <button class="btn ghost" data-act="revise-cancel">Cancel</button>
+      <button class="btn primary" data-act="revise-send">Send revision</button>
+    </div></div>`;
+  $('reviseInput').focus();
+  $('reviseInput').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); sendRevise(); } });
+}
+function closeReviseModal() { $('modalRevise').classList.add('hidden'); $('modalRevise').innerHTML = ''; }
+function sendRevise() {
+  const task = desktopTask();
+  const input = $('reviseInput');
+  const text = input ? input.value.trim() : '';
+  if (!task || task.revision == null || !capOf('revise')) { closeReviseModal(); return; }
+  if (!text) { const n = $('reviseNote'); if (n) n.textContent = 'Type the change you want first.'; return; }
+  sendIpc({ cmd: 'revise', task_id: task.id, revision: task.revision, instruction: text });
+  closeReviseModal();
+  // No success claim: the card stays as-is until the snapshot confirms it.
+}
+function sendTaskControl(cmd) {
+  const task = desktopTask();
+  if (!task || task.revision == null || !capOf(cmd)) return;
+  sendIpc({ cmd, task_id: task.id, revision: task.revision });
+  // Optimistic UI is deliberately avoided; the next snapshot is the truth.
+}
+
 /* ---------------- events ---------------- */
 document.addEventListener('click', (e) => {
   const t = e.target.closest('[data-act], [data-onb-provider]');
@@ -1065,6 +1312,20 @@ document.addEventListener('click', (e) => {
     }
   } else if (act === 'settings-clear-key') {
     sendIpc({ cmd: 'clear_key', env: t.dataset.env });
+  } else if (act === 'open-quick') {
+    sendIpc({ cmd: 'open_quick' });
+  } else if (act === 'task-cancel') {
+    sendTaskControl('cancel');
+  } else if (act === 'task-pause') {
+    sendTaskControl('pause');
+  } else if (act === 'task-resume') {
+    sendTaskControl('resume');
+  } else if (act === 'task-revise') {
+    openReviseModal();
+  } else if (act === 'revise-cancel') {
+    closeReviseModal();
+  } else if (act === 'revise-send') {
+    sendRevise();
   }
 });
 

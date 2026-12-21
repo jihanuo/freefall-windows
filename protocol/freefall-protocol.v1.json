@@ -76,7 +76,7 @@
           "live.start", "live.stop", "ax.result", "ax.elements", "memory.set", "answer.insert", "draw.event", "routines.set",
           "session.created", "computer.label.updated", "computer.commands", "computer.safety.started",
           "computer.safety.finished", "confirm.request", "ink.draw", "say", "task.updated", "clock.report", "error",
-          "live.state", "live.transcript", "live.activity", "ax.query"
+          "live.state", "live.transcript", "live.activity", "ax.query", "runtime.ready", "runtime.stopped"
         ]},
         "id": {"type": "string", "minLength": 1, "maxLength": 128},
         "session": {"type": ["string", "null"], "maxLength": 128},
@@ -114,7 +114,9 @@
         {"if": {"properties": {"type": {"const": "live.state"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/LiveState"}}}},
         {"if": {"properties": {"type": {"const": "live.transcript"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/LiveTranscript"}}}},
         {"if": {"properties": {"type": {"const": "live.activity"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/LiveActivity"}}}},
-        {"if": {"properties": {"type": {"const": "ax.query"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/AXQuery"}}}}
+        {"if": {"properties": {"type": {"const": "ax.query"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/AXQuery"}}}},
+        {"if": {"properties": {"type": {"const": "runtime.ready"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/RuntimeReady"}}}},
+        {"if": {"properties": {"type": {"const": "runtime.stopped"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/RuntimeStopped"}}}}
       ]
     },
     "BrainEnvelope": {
@@ -535,6 +537,33 @@
       "type": "object", "required": ["query_id"], "additionalProperties": false,
       "properties": {"query_id": {"type": "string"}, "app": {"type": ["string", "null"]}},
       "examples": [{"query_id": "ax_1"}]
+    },
+    "RuntimeReady": {
+      "x-events": ["runtime.ready"], "x-direction": "brain-to-client",
+      "description": "Owner-only: the product runtime is ready for this generation. Carries the per-run loopback control endpoint and token for the Rust bridge; clients must never forward control.token to the WebView, logs or prompts. Private extension (not upstream).",
+      "type": "object", "required": ["generation", "control"], "additionalProperties": false,
+      "properties": {
+        "generation": {"type": "integer", "minimum": 1},
+        "backend": {"type": "string"},
+        "control": {
+          "type": "object", "required": ["host", "port", "token", "origin"], "additionalProperties": false,
+          "properties": {
+            "host": {"type": "string"},
+            "port": {"type": "integer", "minimum": 1, "maximum": 65535},
+            "token": {"type": "string", "minLength": 32},
+            "origin": {"type": "string", "minLength": 1}
+          }
+        },
+        "capabilities": {"type": "object", "additionalProperties": {"type": "boolean"}}
+      },
+      "examples": [{"generation": 1, "backend": "opencode", "control": {"host": "127.0.0.1", "port": 54321, "token": "0123456789abcdef0123456789abcdef", "origin": "s_1"}, "capabilities": {"pause": true, "resume": true, "revise": true, "cancel": true, "stop_speaking": true, "target_tracking": true, "follow": true}}]
+    },
+    "RuntimeStopped": {
+      "x-events": ["runtime.stopped"], "x-direction": "brain-to-client",
+      "description": "Owner-only: the product runtime stopped or failed to start for this generation.",
+      "type": "object", "required": ["generation", "reason"], "additionalProperties": false,
+      "properties": {"generation": {"type": "integer", "minimum": 0}, "reason": {"type": "string"}},
+      "examples": [{"generation": 1, "reason": "session closed"}]
     }
   }
 }

@@ -1,0 +1,508 @@
+/* Freefall floating shell: icon, capsule, quick panel.
+   One document, three views. The host window is frameless, transparent and
+   always on top, so every view paints its own rounded card. */
+
+:root, [data-theme="light"] {
+  --panel: #ffffff;
+  --panel-2: #f5f9fc;
+  --border: #e2ecf4;
+  --border-strong: #cfe0ed;
+  --text: #1c2a3a;
+  --text-2: #455a70;
+  --muted: #7b8ea4;
+  --dim: #a4b4c6;
+  --accent: #2f8bfd;
+  --accent-2: #11b5a4;
+  --soft: rgba(47, 139, 253, .10);
+  --soft-2: rgba(17, 181, 164, .12);
+  --grad: linear-gradient(135deg, #2dd4bf 0%, #38bdf8 52%, #4f8dfd 100%);
+  --green: #12b886;
+  --red: #ef5b63;
+  --amber: #e6921c;
+  --ring: rgba(47, 139, 253, .20);
+  --shadow: 0 14px 34px rgba(30, 64, 110, .16);
+}
+
+[data-theme="dark"] {
+  --panel: #121e31;
+  --panel-2: #18273f;
+  --border: #20314a;
+  --border-strong: #2b3f5d;
+  --text: #e8eff8;
+  --text-2: #b6c6da;
+  --muted: #8094b0;
+  --dim: #5d7291;
+  --accent: #60a5fa;
+  --accent-2: #2dd4bf;
+  --soft: rgba(96, 165, 250, .14);
+  --soft-2: rgba(45, 212, 191, .15);
+  --grad: linear-gradient(135deg, #2dd4bf 0%, #38bdf8 52%, #60a5fa 100%);
+  --green: #2dd4bf;
+  --red: #fb7185;
+  --amber: #fbbf24;
+  --ring: rgba(96, 165, 250, .28);
+  --shadow: 0 16px 40px rgba(0, 0, 0, .48);
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+  color: var(--text);
+  font-family: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "PingFang SC", sans-serif;
+  font-size: 13px;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  cursor: default;
+}
+
+body { display: block; }
+
+button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  border: none;
+  background: transparent;
+  padding: 0;
+}
+
+button:focus-visible,
+input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+svg { display: block; width: 16px; height: 16px; }
+
+.sr-only {
+  position: absolute;
+  width: 1px; height: 1px;
+  padding: 0; margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* One view at a time. `hidden` wins over any display rule below. */
+.view { position: absolute; inset: 0; display: none; }
+.view[data-active] { display: flex; }
+.view[hidden] { display: none !important; }
+
+/* ------------------------------------------------------------------ icon */
+
+/* The icon view is a bare 36x36 brand mark inside the 44x44 window; the
+   surrounding 4px pad keeps the hover ring inside the card. */
+#view-icon {
+  padding: 4px;
+  align-items: center;
+  justify-content: center;
+}
+
+.icon-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  background: var(--grad);
+  box-shadow: 0 4px 12px rgba(47, 139, 253, .30), inset 0 0 0 1px rgba(255, 255, 255, .18);
+  transition: transform .14s ease, box-shadow .14s ease, filter .14s ease;
+}
+
+.icon-btn:hover { filter: brightness(1.05); transform: translateY(-1px); }
+.icon-btn:active { transform: translateY(0) scale(.97); }
+
+/* The brand leaf: drawn, not an asset, so the window needs no files. */
+.icon-mark {
+  width: 20px;
+  height: 20px;
+  display: block;
+  background: #ffffff;
+  -webkit-mask: var(--leaf) center / contain no-repeat;
+  mask: var(--leaf) center / contain no-repeat;
+}
+:root, [data-theme="light"] {
+  --leaf: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z'/><path d='M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12'/></svg>");
+}
+
+/* A status ring on the icon: mic listening or a task running. */
+.icon-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 14px;
+  border: 2px solid transparent;
+  pointer-events: none;
+}
+#view-icon[data-ring="listening"] .icon-ring { border-color: var(--accent-2); box-shadow: 0 0 0 3px var(--soft-2); }
+#view-icon[data-ring="task"] .icon-ring { border-color: var(--accent); box-shadow: 0 0 0 3px var(--soft); }
+#view-icon[data-ring="confirm"] .icon-ring { border-color: var(--amber); box-shadow: 0 0 0 3px rgba(230, 146, 28, .18); }
+#view-icon[data-ring="capture"] .icon-ring { border-color: var(--red); box-shadow: 0 0 0 3px rgba(239, 91, 99, .18); }
+
+/* --------------------------------------------------------------- capsule */
+
+/* 320x52 content shell. Transparent outside the rounded card. */
+#view-capsule { padding: 4px; }
+
+.capsule {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 0 10px 0 12px;
+  height: 44px;
+  border-radius: 14px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow);
+  position: relative;
+  overflow: hidden;
+  cursor: grab;
+}
+.capsule:active { cursor: grabbing; }
+
+/* A thin gradient line at the top, matching the confirm card. */
+.capsule::before {
+  content: "";
+  position: absolute;
+  left: 0; right: 0; top: 0;
+  height: 3px;
+  background: var(--grad);
+  opacity: .9;
+}
+
+/* Left state icon with the mic waveform behind it. */
+.cap-mic {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  color: var(--muted);
+  position: relative;
+}
+.cap-mic .mic-svg { width: 15px; height: 15px; }
+.cap-mic[data-mic="listening"],
+.cap-mic[data-mic="starting"] { color: var(--accent-2); border-color: var(--accent-2); background: var(--soft-2); }
+.cap-mic[data-mic="error"],
+.cap-mic[data-mic="unavailable"] { color: var(--red); border-color: rgba(239, 91, 99, .45); }
+
+/* The 4-bar level meter: only shown while the mic is listening. Bars are
+   driven from s.mic_level with an inline height; no idle animation. */
+.cap-mic .bars {
+  position: absolute;
+  inset: 0;
+  display: none;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 2px;
+  padding-bottom: 3px;
+  opacity: .55;
+}
+#capsule[data-live-mic] .cap-mic .bars { display: flex; }
+#capsule[data-live-mic] .cap-mic .mic-svg { opacity: .85; }
+.cap-mic .bars i {
+  display: block;
+  width: 2px;
+  min-height: 2px;
+  height: 2px;
+  border-radius: 1px;
+  background: currentColor;
+  transition: height .08s linear;
+}
+
+.cap-body { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 1px; }
+.cap-headline { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.cap-title {
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.25;
+  min-width: 0;
+}
+/* Persistent capture indicator: never hidden while screen capture is active. */
+.cap-screen {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 17px;
+  max-width: 96px;
+  padding: 0 5px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 700;
+  color: var(--red);
+  background: rgba(239, 91, 99, .12);
+  border: 1px solid rgba(239, 91, 99, .40);
+  overflow: hidden;
+  white-space: nowrap;
+}
+.cap-screen[hidden] { display: none; }
+.cap-screen svg { flex: none; width: 10px; height: 10px; }
+.cap-screen-label { overflow: hidden; text-overflow: ellipsis; }
+.cap-sub {
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+.cap-sub[hidden] { display: none; }
+
+.cap-actions { flex: none; display: flex; align-items: center; gap: 4px; }
+
+.cap-btn {
+  height: 30px;
+  min-width: 30px;
+  padding: 0 8px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 650;
+  color: var(--text-2);
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  transition: background .12s, color .12s, border-color .12s;
+}
+.cap-btn[hidden] { display: none; }
+.cap-btn:hover { border-color: var(--accent); color: var(--accent); }
+.cap-btn svg { width: 14px; height: 14px; }
+
+.cap-btn-stop { color: var(--red); background: rgba(239, 91, 99, .10); border-color: rgba(239, 91, 99, .40); }
+.cap-btn-stop:hover { background: rgba(239, 91, 99, .18); color: var(--red); border-color: rgba(239, 91, 99, .60); }
+
+.cap-btn-ghost svg { width: 14px; height: 14px; }
+
+/* "Needs your confirmation": a label that opens the confirm card. It is a
+   button, but it approves nothing; the card does. */
+#cap-confirm {
+  color: var(--amber);
+  background: rgba(230, 146, 28, .12);
+  border-color: rgba(230, 146, 28, .35);
+}
+#cap-confirm:hover { background: rgba(230, 146, 28, .20); color: var(--amber); border-color: rgba(230, 146, 28, .55); }
+
+/* ------------------------------------------------------------------ quick */
+
+/* 480x280 shell. A focusable window (created lazily) so the input can type. */
+#view-quick { padding: 4px; }
+
+.quick {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-radius: 16px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+  position: relative;
+}
+.quick::before {
+  content: "";
+  position: absolute;
+  left: 0; right: 0; top: 0;
+  height: 3px;
+  background: var(--grad);
+}
+
+.quick-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 12px 8px;
+  flex: none;
+}
+
+.quick-brand {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  background: var(--grad);
+  display: grid;
+  place-items: center;
+}
+.quick-brand .icon-mark { width: 16px; height: 16px; }
+
+.q-input {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 11px;
+  border: 1px solid var(--border-strong);
+  background: var(--panel-2);
+  color: var(--text);
+  font-size: 13.5px;
+  user-select: text;
+  cursor: text;
+}
+.q-input::placeholder { color: var(--dim); }
+.q-input:focus { border-color: var(--accent); background: var(--panel); }
+.q-input:disabled { opacity: .55; cursor: default; }
+
+.q-send {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+  display: grid;
+  place-items: center;
+  color: #ffffff;
+  background: var(--grad);
+  box-shadow: 0 4px 12px rgba(47, 139, 253, .28);
+}
+.q-send:hover { filter: brightness(1.05); }
+.q-send:disabled { opacity: .45; cursor: default; box-shadow: none; filter: none; }
+.q-send svg { width: 16px; height: 16px; }
+
+/* The transcript/answer area: text only, never HTML from the snapshot. */
+.quick-body {
+  flex: 1;
+  min-height: 0;
+  margin: 4px 12px 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  color: var(--text-2);
+  font-size: 12.5px;
+  line-height: 1.45;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  user-select: text;
+  cursor: text;
+}
+.quick-body .line { margin: 0 0 6px; }
+.quick-body .line:last-child { margin-bottom: 0; }
+.quick-body .line[data-role="user"] { color: var(--text); font-weight: 600; }
+.quick-body .line[data-role="say"] { color: var(--text); }
+.quick-body .line[data-role="system"] { color: var(--muted); }
+.quick-body .line[data-role="error"] { color: var(--red); }
+.quick-body .empty { color: var(--dim); }
+
+.quick-foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px 12px;
+}
+
+.q-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--panel);
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 650;
+}
+.q-toggle .live-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--dim); }
+.q-toggle[aria-pressed="true"] { background: var(--soft-2); border-color: var(--accent-2); color: var(--accent-2); }
+.q-toggle[aria-pressed="true"] .live-dot { background: var(--green); }
+.q-toggle:disabled { opacity: .45; cursor: default; }
+
+.q-capture {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  max-width: 130px;
+  padding: 0 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--red);
+  background: rgba(239, 91, 99, .12);
+  border: 1px solid rgba(239, 91, 99, .40);
+  overflow: hidden;
+  white-space: nowrap;
+}
+.q-capture[hidden] { display: none; }
+.q-capture svg { flex: none; width: 11px; height: 11px; }
+.q-capture span { overflow: hidden; text-overflow: ellipsis; }
+.q-status { font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+.q-status[data-tone="warn"] { color: var(--amber); }
+.q-status[data-tone="error"] { color: var(--red); }
+.q-spacer { flex: 1; }
+
+.q-stop {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 10px;
+  color: var(--red);
+  background: rgba(239, 91, 99, .10);
+  border: 1px solid rgba(239, 91, 99, .40);
+  font-size: 12px;
+  font-weight: 650;
+}
+.q-stop:hover { background: rgba(239, 91, 99, .18); }
+.q-stop:disabled { opacity: .42; cursor: default; }
+
+.q-close {
+  width: 30px;
+  height: 30px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+}
+.q-close:hover { color: var(--text); border-color: var(--border-strong); }
+.q-close svg { width: 14px; height: 14px; }
+
+/* ---------------------------------------------------------------- misc */
+
+.offline {
+  position: fixed;
+  left: 8px;
+  bottom: 4px;
+  font-size: 10px;
+  color: var(--muted);
+  background: var(--panel-2);
+  padding: 2px 6px;
+  border-radius: 6px;
+}
+.offline[hidden] { display: none; }
+
+/* Reduced motion: no transforms, no transitions. The waveform still reflects
+   the real level because that is data, not decoration. */
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; animation: none !important; }
+  .icon-btn:hover, .icon-btn:active { transform: none; }
+}
+
+html[data-reduced-motion="1"] .icon-btn:hover,
+html[data-reduced-motion="1"] .icon-btn:active { transform: none; }

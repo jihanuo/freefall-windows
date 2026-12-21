@@ -3,13 +3,17 @@
 <head>
 <meta charset="utf-8">
 <style>
+  /* Typography scale for high-DPI displays: Rust pushes the monitor scale in
+     `window.__ffConfirm({... scale})`; 125 % / 150 % get slightly larger text
+     so the card reads the same at arm's length. Layout stays DIP-sized. */
+  :root { --ff-type-scale: 1; }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; overflow: hidden; }
   body {
     background: #ffffff;
     color: #1c2a3a;
     font-family: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", sans-serif;
-    font-size: 14px;
+    font-size: calc(14px * var(--ff-type-scale));
     user-select: none;
   }
   #card {
@@ -30,15 +34,16 @@
     background: linear-gradient(135deg, #2dd4bf 0%, #38bdf8 52%, #4f8dfd 100%);
   }
   #card.show { display: flex; }
-  .top { display: flex; align-items: center; justify-content: space-between; }
-  .label { display: flex; align-items: center; gap: 7px; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: #5f7c99; font-weight: 700; }
-  .label .shield { width: 16px; height: 16px; color: #11b5a4; }
-  .timer { font-variant-numeric: tabular-nums; font-size: 12px; font-weight: 650; color: #3d6b96; background: #eef6fc; padding: 3px 10px; border-radius: 999px; }
+  .top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .label { display: flex; align-items: center; gap: 7px; font-size: .786em; letter-spacing: .08em; text-transform: uppercase; color: #5f7c99; font-weight: 700; }
+  .label .shield { width: 16px; height: 16px; flex: none; color: #11b5a4; }
+  .timer { font-variant-numeric: tabular-nums; font-size: .857em; font-weight: 650; color: #3d6b96; background: #eef6fc; padding: 3px 10px; border-radius: 999px; }
+  .timer[hidden] { display: none; }
   .timer.low { color: #c0392b; background: #fdecea; }
-  #summary { font-size: 15.5px; font-weight: 700; line-height: 1.35; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; color: #17293c; }
+  #summary { font-size: 1.107em; font-weight: 700; line-height: 1.35; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; color: #17293c; }
   .row { display: flex; gap: 9px; justify-content: flex-end; }
   button {
-    border: none; border-radius: 11px; padding: 8px 18px; font: inherit; font-weight: 650; font-size: 13px;
+    border: none; border-radius: 11px; padding: 8px 18px; font: inherit; font-weight: 650; font-size: .929em;
     cursor: pointer; transition: filter .12s, background .12s;
   }
   button:disabled { opacity: .45; cursor: default; }
@@ -46,42 +51,66 @@
   #cancel:hover:not(:disabled) { background: #e2ebf4; }
   #approve { background: linear-gradient(135deg, #2dd4bf 0%, #38bdf8 52%, #4f8dfd 100%); color: #fff; box-shadow: 0 5px 14px rgba(47, 139, 253, .28); }
   #approve:hover:not(:disabled) { filter: brightness(1.05); }
-  .hint { font-size: 11px; color: #8a9db2; text-align: right; }
+  .hint { font-size: .786em; color: #8a9db2; text-align: right; }
 </style>
 </head>
 <body>
-<div id="card">
+<div id="card" role="alertdialog" aria-modal="true" aria-labelledby="ff-title" aria-describedby="summary ff-hint" tabindex="-1">
   <div class="top">
-    <span class="label">
-      <svg class="shield" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/><path d="m9 12 2 2 4-4"/></svg>
+    <span class="label" id="ff-title">
+      <svg class="shield" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/><path d="m9 12 2 2 4-4"/></svg>
       Freefall needs your confirmation
     </span>
     <span class="timer" id="timer">60 s</span>
   </div>
   <div id="summary"></div>
   <div class="row">
-    <button id="cancel">Cancel</button>
-    <button id="approve">Approve Now</button>
+    <button id="cancel" type="button">Cancel</button>
+    <button id="approve" type="button">Approve Now</button>
   </div>
-  <div class="hint">Esc twice stops everything. No answer within the countdown is a no.</div>
+  <div class="hint" id="ff-hint">Esc twice stops everything. No answer within the countdown is a no.</div>
 </div>
 <script>
+  // Safety invariants (do not weaken):
+  //  * an answer is only ever sent with the id of the card that is showing;
+  //  * after one answer both buttons are disabled for that id, so a double
+  //    click, a repeat key press or a late timer cannot answer twice;
+  //  * the window closing sends nothing, so closing can never approve;
+  //  * Esc is not handled here at all (Esc twice is the global stop, handled
+  //    by the Rust hotkey monitor), so no key press approves the card.
+  // `confirm_ready` and `confirm_answer` are the unchanged IPC commands.
   let current = null;
   let deadline = 0;
   let timerId = null;
+  let answeredId = null;
   const card = document.getElementById('card');
   const summary = document.getElementById('summary');
   const timer = document.getElementById('timer');
   const cancel = document.getElementById('cancel');
   const approve = document.getElementById('approve');
 
+  function typeScale(scale) {
+    // The card is DIP-sized; nudge the type up so the 125/150 % monitors do
+    // not look cramped. Unknown or absurd values fall back to 100 %.
+    if (typeof scale !== 'number' || !isFinite(scale) || scale <= 0) return 1;
+    if (scale >= 1.75) return 1.18;
+    if (scale >= 1.5) return 1.12;
+    if (scale >= 1.25) return 1.06;
+    return 1;
+  }
+
+  function stopTimer() {
+    clearInterval(timerId);
+    timerId = null;
+  }
+
   function tick() {
-    if (!current) return;
+    if (!current || !current.timed) return;
     const left = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
     timer.textContent = left + ' s';
     timer.classList.toggle('low', left <= 10);
     if (left <= 0) {
-      clearInterval(timerId);
+      stopTimer();
       cancel.disabled = true;
       approve.disabled = true;
       timer.textContent = 'Expired';
@@ -91,25 +120,51 @@
   window.__ffConfirm = function (c) {
     if (!c || !c.show) {
       current = null;
+      stopTimer();
       card.classList.remove('show');
       return;
     }
+    if (c.id !== answeredId) {
+      // A new confirmation: both buttons are answerable again.
+      cancel.disabled = false;
+      approve.disabled = false;
+    }
     current = c;
     summary.textContent = c.summary;
-    cancel.disabled = false;
-    approve.disabled = false;
-    deadline = Date.now() + c.countdown_s * 1000;
+    if (typeof c.display_index === 'number') {
+      card.dataset.displayIndex = String(c.display_index);
+    } else {
+      delete card.dataset.displayIndex;
+    }
+    document.documentElement.style.setProperty('--ff-type-scale', String(typeScale(c.scale)));
+    // countdown_s <= 0 (or missing) means the card has no timer at all; hiding
+    // the pill avoids a "0 s" that looks like an expired card.
+    current.timed = typeof c.countdown_s === 'number' && isFinite(c.countdown_s) && c.countdown_s > 0;
+    timer.hidden = !current.timed;
+    stopTimer();
+    if (current.timed) {
+      deadline = Date.now() + c.countdown_s * 1000;
+      tick();
+      timerId = setInterval(tick, 200);
+    } else {
+      deadline = 0;
+      timer.textContent = '';
+      timer.classList.remove('low');
+    }
     card.classList.add('show');
-    clearInterval(timerId);
-    tick();
-    timerId = setInterval(tick, 200);
     window.focus();
+    // Move keyboard focus into the alert dialog so a screen reader announces
+    // it. Focusing the card never answers: only the buttons do.
+    try { card.focus(); } catch (_) { /* focus is best effort */ }
   };
 
   function answer(ok) {
-    if (!current || cancel.disabled) return;
+    if (!current || !current.id || answeredId === current.id) return;
+    if (cancel.disabled && approve.disabled) return;
+    answeredId = current.id;
     cancel.disabled = true;
     approve.disabled = true;
+    stopTimer();
     window.ipc.postMessage(JSON.stringify({ cmd: 'confirm_answer', id: current.id, approved: ok }));
   }
   cancel.addEventListener('click', () => answer(false));

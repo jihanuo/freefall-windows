@@ -8,7 +8,9 @@ carries a value also names the app session that gave it (`session`).
 """
 
 import asyncio
+import contextlib
 import functools
+import inspect
 import hashlib
 import hmac
 import itertools
@@ -88,13 +90,23 @@ def _task_id_start() -> int:
 
 
 class Hub:
-    def __init__(self, cfg, owner_token=None, *, session_factory=None):
+    def __init__(self, cfg, owner_token=None, *, session_factory=None, session_hook=None, host=None, port=None):
         """session_factory (R1 injection point): an optional callable with the
         Session signature, used for every websocket connection instead of the
         plain class. An embedding app passes its subclass/hooks here; the
-        brain itself never imports that app. None keeps the default."""
+        brain itself never imports that app. None keeps the default.
+
+        session_hook is an optional object with awaitable ``session_ready``
+        and/or ``session_closed`` methods. ``session_ready`` runs only after an
+        owner session proved the owner token and finished ``session.create``,
+        as a cancellable background task; ``session_closed`` always runs for
+        that owner session before the Session is closed. Non-owner sessions
+        never start a runtime."""
         self.cfg = cfg
         self.session_factory = session_factory
+        self.session_hook = session_hook
+        self.host = host
+        self.port = port
         self.sessions = set()
         # A session that proves this token in session.create is the app that
         # started the brain: it may set the user's settings (Drive,
@@ -132,15 +144,46 @@ class Hub:
     def is_owner(self, data) -> bool:
         return self.owner_proof(data) is not None
 
+    async def _session_ready(self, s):
+        hook = self.session_hook
+        ready = getattr(hook, "session_ready", None)
+        if ready is None:
+            return
+        try:
+            await ready(s, host=self.host, port=self.port)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log = logging.getLogger("freefall.server")
+            log.exception("runtime hook session_ready failed")
+
+    async def _session_closed(self, s):
+        hook = self.session_hook
+        closed = getattr(hook, "session_closed", None)
+        if closed is None:
+            return
+        try:
+            result = closed(s)
+            if inspect.isawaitable(result):
+                await result
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log = logging.getLogger("freefall.server")
+            log.exception("runtime hook session_closed failed")
+
     async def websocket(self, ws):
         if ws.request.path != "/v1/session":
             await ws.close(1008, "expected /v1/session")
             return
-        if self.session_factory is not None:
-            s = self.session_factory(self.cfg, ws, task_ids=self.task_ids)
-        else:
-            s = Session(self.cfg, ws, task_ids=self.task_ids)
+        s = None
+        ready_task = None
+        ready_owner = False
         try:
+            if self.session_factory is not None:
+                s = self.session_factory(self.cfg, ws, task_ids=self.task_ids)
+            else:
+                s = Session(self.cfg, ws, task_ids=self.task_ids)
             async with asyncio.timeout(10):
                 raw = await ws.recv()
             if not isinstance(raw, str):
@@ -160,6 +203,9 @@ class Hub:
             s.owner_proof = proof
             await s.create(first["data"])
             self.sessions.add(s)
+            if s.owner and self.session_hook is not None:
+                ready_owner = True
+                ready_task = asyncio.create_task(self._session_ready(s), name=f"runtime-ready-{getattr(s, 'id', '')}")
             async for msg in ws:
                 try:
                     await s.receive(msg)
@@ -188,8 +234,15 @@ class Hub:
         except ConnectionClosed:
             pass
         finally:
-            self.sessions.discard(s)
-            await s.close()
+            if s is not None:
+                if ready_task is not None and not ready_task.done():
+                    ready_task.cancel()
+                    with contextlib.suppress(asyncio.CancelledError, Exception):
+                        await ready_task
+                if ready_owner:
+                    await self._session_closed(s)
+                self.sessions.discard(s)
+                await s.close()
 
     async def control(self, reader, writer, *, token=None):
         # Tracked so a brain shutdown can cancel it (cancel_control).
@@ -297,8 +350,15 @@ def ws_logger() -> logging.Logger:
     return log
 
 
-async def serve(host, port, cfg):
-    hub = Hub(cfg, owner_token=take_owner_token())
+async def serve(host, port, cfg, *, session_factory=None, session_hook=None):
+    hub = Hub(
+        cfg,
+        owner_token=take_owner_token(),
+        session_factory=session_factory,
+        session_hook=session_hook,
+        host=host,
+        port=port,
+    )
     path = socket_path(port)
     async with listen(hub.websocket, host, port, max_size=8 << 20, origins=[None], logger=ws_logger()):
         if sys.platform == "win32":

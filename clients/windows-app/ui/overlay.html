@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <style>
-  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; }
+  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; pointer-events: none; }
   canvas { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 </style>
 </head>
@@ -16,6 +16,15 @@
 // frame pixels plus the capture mapping; they are turned into global screen
 // pixels and then into this window's CSS pixels.
 let items = [];
+// Path 2 (contract section 9): absolute-pixel annotations keyed by id. A Map
+// replace touches one entry; the loop draws the rest untouched, so an update
+// never flickers the others.
+let annotations = new Map();
+let overlayOrigin = [0, 0];
+let currentGen = 0;
+let lastSeq = -1;
+let clearedSeq = -1;
+let lastNomapAt = 0;
 let reportedEmpty = true;
 let raf = 0;
 let dpr = 1;
@@ -32,8 +41,10 @@ function resize() {
 window.addEventListener('resize', resize);
 resize();
 
+// `add` only admits items with a valid mapping (see validMapping), so there
+// is deliberately no guessed 1920x1080 fallback here.
 function toCss(cmd, x, y) {
-  const m = cmd.mapping || { region: [0, 0, 1920, 1080], frame: [1920, 1080] };
+  const m = cmd.mapping;
   const r = m.region, f = m.frame;
   const gx = r[0] + x * r[2] / (f[0] || 1);
   const gy = r[1] + y * r[3] / (f[1] || 1);
@@ -41,8 +52,18 @@ function toCss(cmd, x, y) {
   return [(gx - o[0]) / dpr, (gy - o[1]) / dpr];
 }
 function pxScale(cmd) {
-  const m = cmd.mapping || { region: [0, 0, 1920, 1080], frame: [1920, 1080] };
+  const m = cmd.mapping;
   return (m.region[2] / (m.frame[0] || 1)) / dpr;
+}
+function finiteNum(v) { return typeof v === 'number' && isFinite(v); }
+// A frame item is positioned only from a real capture mapping. A missing or
+// malformed mapping drops the item instead of guessing the screen size.
+function validMapping(m) {
+  if (!m || typeof m !== 'object') return false;
+  const r = m.region, f = m.frame;
+  if (!Array.isArray(r) || r.length !== 4 || !Array.isArray(f) || f.length !== 2) return false;
+  return finiteNum(r[0]) && finiteNum(r[1]) && finiteNum(r[2]) && finiteNum(r[3]) &&
+    r[2] > 0 && r[3] > 0 && finiteNum(f[0]) && finiteNum(f[1]) && f[0] > 0 && f[1] > 0;
 }
 function alphaFor(it, t) {
   const left = it.born + it.ttl - t;
@@ -136,6 +157,41 @@ function drawItem(it, t) {
   }
   ctx.restore();
 }
+// Path 2: one annotation, outline only, label outside the rect. The rect is
+// already in this window's CSS pixels (global physical minus the overlay
+// origin, divided by the DPR) by the caller-side conversion.
+function annCss(rect) {
+  const o = overlayOrigin;
+  return {
+    x: (rect.x - o[0]) / dpr,
+    y: (rect.y - o[1]) / dpr,
+    w: rect.w / dpr,
+    h: rect.h / dpr,
+  };
+}
+function drawAnnotation(a, t) {
+  const r = annCss(a.rect);
+  // Off this window's surface: nothing to draw, nothing to guess.
+  if (r.x + r.w < 0 || r.y + r.h < 0 || r.x > window.innerWidth || r.y > window.innerHeight) return;
+  const left = a.born + a.ttl - t;
+  // An expired annotation disappears at once; no fade at a stale position.
+  if (left <= 0) return;
+  const alpha = left < 200 ? Math.max(0, left / 200) : 1;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.beginPath();
+  ctx.roundRect(r.x, r.y, r.w, r.h, 4);
+  ctx.lineWidth = 2; // about 2 DIP: the last frame's outline
+  ctx.strokeStyle = POINT;
+  ctx.stroke();
+  if (a.label) {
+    // Outside the rect: above when there is room, else below.
+    const h = 24;
+    const y = r.y >= h + 6 ? r.y - 6 : r.y + r.h + 6 + h;
+    labelBox(r.x, y, String(a.label), POINT);
+  }
+  ctx.restore();
+}
 function loop() {
   raf = 0;
   const t = performance.now();
@@ -143,8 +199,13 @@ function loop() {
   ctx.clearRect(0, 0, c.width, c.height);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   items = items.filter((it) => t < it.born + it.ttl);
+  // Expired annotations are deleted, not kept at the last position.
+  for (const [id, a] of annotations) {
+    if (t >= a.born + a.ttl) annotations.delete(id);
+  }
   for (const it of items) drawItem(it, t);
-  if (items.length) {
+  for (const a of annotations.values()) drawAnnotation(a, t);
+  if (items.length || annotations.size) {
     reportedEmpty = false;
     raf = requestAnimationFrame(loop);
   } else if (!reportedEmpty) {
@@ -158,13 +219,99 @@ window.__overlay = {
   add(cmd) {
     if (!cmd) return;
     if (cmd.shape === 'clear') { items = []; kick(); return; }
+    // Positioning needs the real capture mapping; a guessed one would point
+    // at the wrong place, so the item is dropped and the Rust side is told.
+    if (!validMapping(cmd.mapping)) {
+      const now = performance.now();
+      if (now - lastNomapAt > 1000) {
+        lastNomapAt = now;
+        try { window.ipc.postMessage(JSON.stringify({ cmd: 'nomap' })); } catch (e) {}
+      }
+      return;
+    }
     items.push({ cmd, born: performance.now(), ttl: Number(cmd.ttl_ms) > 0 ? Number(cmd.ttl_ms) : 5000 });
     // Keep the overlay from growing without bound.
     if (items.length > 48) items.splice(0, items.length - 48);
     kick();
   },
-  clear() { items = []; kick(); },
+  // `add`/`clear` are path 1 (legacy Draw): `clear()` with no arguments
+  // drops the frame-pixel items. The contract's path-2 `clear(gen, seq)` is
+  // dispatched by argument count, so one name has one documented meaning.
+  clear(gen, seq) {
+    if (arguments.length >= 2) {
+      const g = Number(gen) || 0;
+      const rawSeq = Number(seq);
+      const clearSeq = Number.isFinite(rawSeq) ? rawSeq : lastSeq;
+      if (g > currentGen) {
+        // A clear from a newer generation both resets the generation state
+        // and blocks every in-flight upsert up to clearSeq.
+        annotations.clear();
+        currentGen = g;
+        lastSeq = -1;
+        clearedSeq = clearSeq;
+      } else if (g === currentGen) {
+        annotations.clear();
+        clearedSeq = Math.max(clearedSeq, clearSeq);
+      }
+      // A clear older than the held generation cannot touch newer annotations.
+      kick();
+      return;
+    }
+    items = [];
+    kick();
+  },
+  setOrigin(origin) {
+    if (Array.isArray(origin) && origin.length === 2) overlayOrigin = [Number(origin[0]) || 0, Number(origin[1]) || 0];
+    kick();
+  },
+  upsert(cmd) {
+    if (!cmd || !cmd.annotation_id || !cmd.rect) return;
+    const gen = Number(cmd.generation) || 0;
+    const seq = Number(cmd.seq) || 0;
+    // A newer generation replaces everything the old one left behind.
+    if (gen > currentGen) {
+      annotations.clear();
+      currentGen = gen;
+      lastSeq = -1;
+      clearedSeq = -1;
+    }
+    if (gen < currentGen) return;
+    // A late upsert from before the last clear can never come back.
+    if (seq <= clearedSeq) return;
+    // Only a newer sequence for the same generation may replace an entry
+    // (contract: not newer than the held one is dropped).
+    if (seq <= lastSeq) return;
+    lastSeq = seq;
+    annotations.set(String(cmd.annotation_id), {
+      rect: { x: Number(cmd.rect.x) || 0, y: Number(cmd.rect.y) || 0, w: Number(cmd.rect.w) || 0, h: Number(cmd.rect.h) || 0 },
+      label: cmd.label == null ? '' : String(cmd.label),
+      born: performance.now(),
+      ttl: Number(cmd.ttl_ms) > 0 ? Number(cmd.ttl_ms) : 1200,
+    });
+    kick();
+  },
+  remove(id) {
+    if (annotations.delete(String(id))) kick();
+  },
+  /// Explicit alias, for callers that prefer a name without a dispatch.
+  clearAnnotations(gen, seq) {
+    return this.clear(gen, seq);
+  },
+  selfTest() {
+    // QA entry: a host evaluates this and reads the counts back.
+    return {
+      annotations: annotations.size,
+      items: items.length,
+      generation: currentGen,
+      lastSeq,
+      clearedSeq,
+      origin: overlayOrigin.slice(),
+    };
+  },
 };
+// The path-2 API in the contract's `clear` spelling, kept next to `clear()`
+// (path 1) so one name cannot mean two things.
+window.__overlay.clearPath2 = window.__overlay.clearAnnotations;
 try { window.ipc.postMessage(JSON.stringify({ cmd: 'ready' })); } catch (e) {}
 </script>
 </body>
