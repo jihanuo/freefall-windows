@@ -1,0 +1,485 @@
+{
+  "schema": "aivela.desktop.v2.wp0-results",
+  "started_at": "2026-12-22T00:15:47+0800",
+  "finished_at": "2026-12-22T00:16:50+0800",
+  "driver": {
+    "version": "0.82.1",
+    "binary": "D:\\tools\\cua-driver-0.82.1\\cua-driver.exe",
+    "sha256": "ce5be93497ad92237f498353d86e055f5b4ffe8e19e0f61d85c25346d644b743",
+    "session": "1"
+  },
+  "summary": {
+    "gap": [
+      "D09"
+    ],
+    "pass": [
+      "D01",
+      "D02",
+      "D03",
+      "D04",
+      "D05",
+      "D06",
+      "D07",
+      "D08",
+      "D10",
+      "D11"
+    ]
+  },
+  "cases": {
+    "D01": {
+      "status": "pass",
+      "evidence": {
+        "same_title_windows": {
+          "w2": {
+            "window_id": "win_009",
+            "title": "无标题 - Notepad",
+            "native_window_id": "9767320"
+          },
+          "w3": {
+            "window_id": "win_010",
+            "title": "无标题 - Notepad",
+            "native_window_id": "30934884"
+          },
+          "identical_title": true,
+          "distinct_model_ids": true,
+          "distinct_native_hwnds": true,
+          "same_pid": true
+        },
+        "isolated_writes": {
+          "w2_status": "verified",
+          "w3_status": "verified",
+          "w2_ok": true,
+          "w3_ok": true,
+          "no_crosstalk": true
+        },
+        "notepad_note": "Win11 Notepad opens a second file launch as a tab in one process; two same-title top-level windows were created with File > New window and kept distinct identities/isolated writes"
+      },
+      "timing": {
+        "n": 5,
+        "median_ms": 24.9,
+        "p95_ms": 27.6,
+        "min_ms": 23.7,
+        "max_ms": 27.6
+      },
+      "duration_s": 6.11
+    },
+    "D02": {
+      "status": "pass",
+      "evidence": {
+        "schema": "aivela.desktop.v2",
+        "window_id": "win_008",
+        "complete": true,
+        "total_elements": 58,
+        "returned_elements": 58,
+        "document_control": {
+          "entity_id": "el_001",
+          "role": "Document",
+          "name": "文本编辑器",
+          "available_actions": [
+            "set_value",
+            "text",
+            "scroll"
+          ]
+        },
+        "json_only_projection": true,
+        "projection_chars": [
+          17259,
+          17261,
+          17261,
+          17261,
+          17261
+        ],
+        "capabilities": {
+          "visual_fallback": "unavailable"
+        }
+      },
+      "timing": {
+        "n": 5,
+        "median_ms": 111.0,
+        "p95_ms": 116.1,
+        "min_ms": 79.3,
+        "max_ms": 116.1
+      },
+      "duration_s": 0.53
+    },
+    "D03": {
+      "status": "pass",
+      "evidence": {
+        "iterations": [
+          {
+            "iteration": 1,
+            "status": "verified",
+            "verification": {
+              "status": "satisfied",
+              "source": "native_readback",
+              "field": "value"
+            },
+            "fresh_observe_ok": true,
+            "gateway_read_ok": true
+          },
+          {
+            "iteration": 2,
+            "status": "verified",
+            "verification": {
+              "status": "satisfied",
+              "source": "native_readback",
+              "field": "value"
+            },
+            "fresh_observe_ok": true,
+            "gateway_read_ok": true
+          },
+          {
+            "iteration": 3,
+            "status": "verified",
+            "verification": {
+              "status": "satisfied",
+              "source": "native_readback",
+              "field": "value"
+            },
+            "fresh_observe_ok": true,
+            "gateway_read_ok": true
+          },
+          {
+            "iteration": 4,
+            "status": "verified",
+            "verification": {
+              "status": "satisfied",
+              "source": "native_readback",
+              "field": "value"
+            },
+            "fresh_observe_ok": true,
+            "gateway_read_ok": true
+          },
+          {
+            "iteration": 5,
+            "status": "verified",
+            "verification": {
+              "status": "satisfied",
+              "source": "native_readback",
+              "field": "value"
+            },
+            "fresh_observe_ok": true,
+            "gateway_read_ok": true
+          }
+        ],
+        "independent_readback_all_ok": true
+      },
+      "timing": {
+        "n": 5,
+        "median_ms": 115.8,
+        "p95_ms": 144.8,
+        "min_ms": 112.7,
+        "max_ms": 144.8
+      },
+      "duration_s": 1.64
+    },
+    "D04": {
+      "status": "pass",
+      "evidence": {
+        "window_move": {
+          "moved": true,
+          "native_bounds_after_move": [
+            722,
+            628,
+            2260,
+            950
+          ],
+          "reobserve_status": "fresh",
+          "document_entity_preserved": true,
+          "revision_before": 29,
+          "revision_after": 30
+        },
+        "control_rebuild_stale_tokens": [
+          {
+            "iteration": 1,
+            "add_tab_status": "executed_unverified",
+            "tree_revision_changed": true,
+            "driver_old_token_rejected": true,
+            "driver_detail": "set_value refused: the window's tree changed since ui_tree_revision 1797869759028208 (now 1797869760833716). Read it again with get_window_state (since: <snapshot_id>) and plan the",
+            "gateway_status": "stale",
+            "gateway_reason": "state revision is 33, not 31"
+          },
+          {
+            "iteration": 2,
+            "add_tab_status": "executed_unverified",
+            "tree_revision_changed": true,
+            "driver_old_token_rejected": true,
+            "driver_detail": "set_value refused: the window's tree changed since ui_tree_revision 1797869760833716 (now 1797869761717877). Read it again with get_window_state (since: <snapshot_id>) and plan the",
+            "gateway_status": "stale",
+            "gateway_reason": "state revision is 36, not 34"
+          },
+          {
+            "iteration": 3,
+            "add_tab_status": "executed_unverified",
+            "tree_revision_changed": true,
+            "driver_old_token_rejected": true,
+            "driver_detail": "set_value refused: the window's tree changed since ui_tree_revision 1797869761717877 (now 1797869762566881). Read it again with get_window_state (since: <snapshot_id>) and plan the",
+            "gateway_status": "stale",
+            "gateway_reason": "state revision is 39, not 37"
+          },
+          {
+            "iteration": 4,
+            "add_tab_status": "executed_unverified",
+            "tree_revision_changed": true,
+            "driver_old_token_rejected": true,
+            "driver_detail": "set_value refused: the window's tree changed since ui_tree_revision 1797869762566881 (now 1797869763463000). Read it again with get_window_state (since: <snapshot_id>) and plan the",
+            "gateway_status": "stale",
+            "gateway_reason": "state revision is 42, not 40"
+          },
+          {
+            "iteration": 5,
+            "add_tab_status": "executed_unverified",
+            "tree_revision_changed": true,
+            "driver_old_token_rejected": true,
+            "driver_detail": "set_value refused: the window's tree changed since ui_tree_revision 1797869763463000 (now 1797869764516358). Read it again with get_window_state (since: <snapshot_id>) and plan the",
+            "gateway_status": "stale",
+            "gateway_reason": "state revision is 45, not 43"
+          }
+        ],
+        "close_reopen": {
+          "old_window_row_status_after_close": "closed",
+          "old_window_observe": {
+            "window_status": "refused_outside_scope",
+            "reason": "this window is outside the authorized scope",
+            "controls": 0
+          },
+          "old_entity_act_status": "not_found",
+          "new_window_id_differs": true,
+          "new_window_observed_fresh": true
+        }
+      },
+      "duration_s": 8.48
+    },
+    "D05": {
+      "status": "pass",
+      "evidence": {
+        "placed_behind": true,
+        "occlusion": {
+          "target_rect": [
+            60,
+            60,
+            960,
+            660
+          ],
+          "target_center_covered_by_other_window": true,
+          "covering_window_is_foreign": true,
+          "covering_window_pid": 2208
+        },
+        "foreground_unchanged": true,
+        "cursor_unchanged": true,
+        "cursor_before_after": [
+          [
+            800,
+            500
+          ],
+          [
+            800,
+            500
+          ]
+        ],
+        "action": {
+          "status": "verified",
+          "verification": {
+            "status": "satisfied",
+            "source": "native_readback",
+            "field": "value"
+          },
+          "value_ok": true
+        },
+        "target_z_index_after": 2,
+        "background_delivery_only": true
+      },
+      "duration_s": 0.67
+    },
+    "D06": {
+      "status": "pass",
+      "evidence": {
+        "popup_menu": {
+          "expand_status": "executed_unverified",
+          "menu_items_in_owner_tree": 17,
+          "sample_menu_items": [
+            "新建标签页",
+            "新建窗口",
+            "“新建 Markdown”选项卡",
+            "打开",
+            "最近使用",
+            "保存",
+            "另存为",
+            "全部保存"
+          ],
+          "popup_host_windows": [
+            {
+              "window_id": "win_021",
+              "title": "主机弹出窗口",
+              "status": "unknown",
+              "app": "Notepad.exe"
+            }
+          ],
+          "other_same_pid_windows_visible": 9,
+          "popup_attributed_to_same_pid": true
+        },
+        "modal_dialog": {
+          "invoke_saveas_status": "executed_unverified",
+          "dialog_window_id_differs": true,
+          "dialog_control_count": 116,
+          "dialog_complete": true,
+          "save_and_cancel_present": true,
+          "cancel_status": "executed_unverified",
+          "dialog_closed_after_cancel": true,
+          "main_window_still_fresh": true
+        }
+      },
+      "duration_s": 2.88
+    },
+    "D07": {
+      "status": "pass",
+      "evidence": {
+        "suspended_process": {
+          "suspend_ok": true,
+          "observe_ms": 1535.3,
+          "window_status": "stale",
+          "completeness": "partial",
+          "complete": false,
+          "controls_retained": 68,
+          "previous_controls": 68,
+          "kept_last_good_tree": true,
+          "event_loop_ticks_during_observe": 24,
+          "act_while_suspended_status": "stale"
+        },
+        "after_resume": {
+          "window_status": "fresh",
+          "complete": true,
+          "controls": 68,
+          "act_after_resume_status": "verified"
+        },
+        "window_exit": {
+          "observe": {
+            "returned": true,
+            "observe_ms": 3.2,
+            "window_status": "stale",
+            "controls": 68
+          },
+          "act": {
+            "status": "stale"
+          },
+          "event_loop_ticks_during_exit": 8
+        }
+      },
+      "duration_s": 3.46
+    },
+    "D08": {
+      "status": "pass",
+      "evidence": {
+        "password_control": {
+          "secure_control_present": true,
+          "projection_leaks_sentinel": false,
+          "driver_elements_leak_sentinel": false,
+          "driver_element_flags_secure": true,
+          "read_fields": {
+            "role": "Edit",
+            "name": "Password:",
+            "value": null,
+            "enabled": true,
+            "selected": null,
+            "secure": true
+          },
+          "read_status": "ok",
+          "act_status": "refused",
+          "act_reason": "password-like controls cannot be read or acted on",
+          "public_control_act_status": "verified"
+        },
+        "window_scope": {
+          "gateway_windows_visible_live": 1,
+          "gateway_windows_including_closed_history": 23,
+          "only_authorized_fixture_windows": true,
+          "unauthorized_gateway_windows": 0,
+          "out_of_scope_observe": "not_found"
+        },
+        "lock_screen": {
+          "status": "blocked",
+          "reason": "locking the interactive session would interrupt the user; needs a dedicated test account/VM"
+        }
+      },
+      "duration_s": 1.13
+    },
+    "D09": {
+      "status": "gap",
+      "evidence": {
+        "driver_browser_tools_listed": true,
+        "isolated_launch_probe": {
+          "status": "refused",
+          "refusal_code": "browser_route_unavailable",
+          "refusal_message": "isolated browser did not expose a loopback DevTools endpoint before timeout",
+          "hint": "This window has no browser-tool route. Act on it through the accessibility tree instead: get_window_state, then click or set_value by element_token.",
+          "image_blocks": 0
+        },
+        "gateway_browser_adapter_wired": false,
+        "note": "Cua lists browser_* tools, but the driver-owned isolated browser route refused (browser_route_unavailable) on this machine and the gateway has no browser adapter in this round; D09 is recorded as a gap.",
+        "followed_uia_fallback": false
+      },
+      "duration_s": 23.5
+    },
+    "D10": {
+      "status": "pass",
+      "evidence": {
+        "write_before_close": "verified",
+        "write_detail": {
+          "reason": null,
+          "effect": "confirmed",
+          "state_revision": 2
+        },
+        "old_generation": "cua-0.82.1-96ad786578",
+        "driver_process_exited_on_close": true,
+        "cua_driver_count_baseline": 1,
+        "cua_driver_count_after_close_main_still_open": 1,
+        "old_driver_call_refused": true,
+        "old_entity_in_new_gateway": "gone",
+        "old_token_on_new_driver": "stale_rejected: set_value refused: ui_tree_revision 1797869800700752 names no window. Pass pid and window_id, or an element_token from a get_window_state re",
+        "cua_driver_pids_after_d10_main_probe_driver_still_open": 1,
+        "final_cleanup": {
+          "cua_driver_pids_before_probe": [],
+          "cua_driver_pids_after_probe": [],
+          "no_leftover_cua_driver": true,
+          "notepad_pids_after_probe": []
+        }
+      },
+      "duration_s": 4.5
+    },
+    "D11": {
+      "status": "pass",
+      "evidence": {
+        "machine_write_lease": {
+          "lease_name": "Local\\AivelaFreefallDesktopInput",
+          "two_process_intervals": [
+            {
+              "start": 1797869803.934009,
+              "end": 1797869804.284749
+            },
+            {
+              "start": 1797869804.2902603,
+              "end": 1797869804.6408072
+            }
+          ],
+          "overlap_s": 0.0,
+          "serialized_across_processes": true
+        },
+        "two_driver_instances": {
+          "brand_a_status": "verified",
+          "brand_b_status": "verified",
+          "brand_a_value_ok": true,
+          "brand_b_value_ok": true,
+          "both_windows_same_title": true,
+          "scope_windows_each": [
+            1,
+            1
+          ]
+        },
+        "no_crosstalk": true,
+        "two_brand_gui_note": "two separate Cua driver processes + gateways exercised concurrently with a machine-wide write lease; launching both real desktop UIs (Aivela + Freefall app) was not done in this headless probe"
+      },
+      "duration_s": 4.25
+    }
+  },
+  "error": null,
+  "no_private_content_recorded": true
+}

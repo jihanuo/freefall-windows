@@ -1,0 +1,52 @@
+{
+  "schema": "aivela.third-party-manifest.v1",
+  "updated": "2026-12-22",
+  "components": [
+    {
+      "id": "cua-driver",
+      "name": "Cua Driver (cua-driver) 0.82.1",
+      "role": "Pinned external structured computer-use driver. Started as a stdio MCP child (`cua-driver mcp --text-only`) by freefall.computer_use.drivers.CuaDriver; not vendored, not bundled in the app package yet.",
+      "source_url": "https://github.com/trycua/cua/tree/main/libs/cua-driver",
+      "release_url": "https://github.com/trycua/cua/releases/tag/cua-driver-rs-v0.82.1",
+      "download_url": "https://github.com/trycua/cua/releases/download/cua-driver-rs-v0.82.1/cua-driver-rs-0.82.1-windows-x86_64-binary.zip",
+      "ref": "cua-driver-rs-v0.82.1",
+      "version": "0.82.1",
+      "platform": "windows-x86_64",
+      "license": "MIT (core cua-driver per upstream; optional vision/perception extensions and the full Cua cloud/sandbox are not included and are outside this manifest)",
+      "sha256": "3ce6a9f4efb1c27e9dedda8d80755b294a1d8bcad2e854b58eda574f8c176b82",
+      "sha256_matches_upstream_checksums_txt": true,
+      "artifact": "cua-driver-rs-0.82.1-windows-x86_64-binary.zip",
+      "artifact_files_sha256": {
+        "cua-driver.exe": "ce5be93497ad92237f498353d86e055f5b4ffe8e19e0f61d85c25346d644b743",
+        "cua-driver-uia.exe": "11c777d557762c85c91c1f5f4e701e9d491e0571dfd2ccfd1e2194e43c4b8aa3",
+        "cua-cursor-theme.exe": "1a858e493ad2b0a0fa56f2acec5c7121b0949ec3ea0c3d542e7490998214ef70",
+        "cua_driver_sdk.dll": "bbb72f6bb0533de8c51b8e03da3c9368de28228b199dc893e38ea1c6d907d965",
+        "cua_driver_node_runtime.node": "2b20273577a4bb95aea7154b5ac23a13aeb4cad7f7084532ff3485f0c10fad54",
+        "cua_driver_abi.h": "c8574f925fdc68e1d4c97dbd7ca82c1383843d97832310f22c26c406d52b7ad3"
+      },
+      "runtime_resolution": [
+        "FREEFALL_CUA_DRIVER_BIN / AIVELA_CUA_DRIVER_BIN",
+        "PATH (cua-driver / cua-driver.exe)",
+        "next to and around the app interpreter (packaged app layout)",
+        "%LOCALAPPDATA%/Programs/cua-driver and ~/.cua-driver/bin",
+        "D:/tools/cua-driver-<version>/ (this development machine only; acceptance probe layout)"
+      ],
+      "dev_install_path": "D:/tools/cua-driver-0.82.1",
+      "build_recipe": [
+        "No local build. Fetch the official signed release asset zip from download_url.",
+        "Verify the zip sha256 above against upstream checksums.txt / SHA256SUMS.sigstore.json of tag cua-driver-rs-v0.82.1.",
+        "Extract into a dedicated directory (for example D:\tools\\cua-driver-0.82.1) and verify each artifact_files_sha256 entry.",
+        "Verify at runtime: `cua-driver --version` prints 'cua-driver 0.82.1' and tools/list exposes all REQUIRED_TOOLS with schema digest 03fb473e0151adee07a8316d9a2539f3 (CuaDriver.start fails with DriverContractMismatch otherwise)."
+      ],
+      "modified_files": [],
+      "notices": "See THIRD_PARTY_NOTICES.md section 'Cua Driver 0.82.1 (external structured driver)'. Binaries are not redistributed in this repository or release package yet; if packaged later, include the upstream license text and this manifest entry.",
+      "update_policy": "Pinned to 0.82.1. Never auto-update. An upgrade requires: (1) review upstream license/NOTICES diff; (2) re-run scripts/acceptance/v2_wp0_cua_probe.py on a dedicated interactive Windows fixture with no private documents; (3) refresh docs/v2/v2-driver-contract.json, docs/v2/v2-wp0-results.json, tools digest in src/freefall/computer_use/drivers/cua.py and this manifest; (4) update docs/v2/v2-test-report.md. If a required tool disappears, keep the old version or stay on the legacy path; do not silently degrade.",
+      "security_notes": [
+        "Child environment drops variables whose names contain API_KEY, TOKEN, PASSWORD or SECRET (CuaDriver._extra_env_clean).",
+        "Text-only entry: stdio args are fixed to ['mcp', '--text-only']; structured reads always send include_screenshot=False and tree_format='elements'; observed content blocks contain no image.",
+        "Password-like controls are scrubbed in the adapter and refused by the gateway; verify_state results are not trusted (verification is a fresh native read-back).",
+        "The driver is launched only in the interactive user session; Session 0 / non-interactive sessions must be refused at startup (doctor/session check)."
+      ]
+    }
+  ]
+}

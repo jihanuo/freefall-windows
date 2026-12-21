@@ -1,0 +1,172 @@
+{
+  "schema": "aivela.desktop.v2.mcp-tools",
+  "generated_at": "2026-12-22T00:18:11+0800",
+  "server_name": "aivela-desktop",
+  "tool_prefix_in_opencode": "aivela-desktop_",
+  "exposure": {
+    "structured_mode_flag": "AIVELA_COMPUTER_USE=structured (written by prepare_opencode_config when FREEFALL_COMPUTER_USE=structured)",
+    "structured_tools": [
+      "desktop_list",
+      "desktop_observe",
+      "desktop_read",
+      "desktop_find",
+      "desktop_act",
+      "desktop_verify",
+      "desktop_wait",
+      "desktop_subscribe",
+      "desktop_batch",
+      "freefall_stop"
+    ],
+    "legacy_tools_not_registered_in_structured_mode": [
+      "freefall_observe",
+      "freefall_act",
+      "freefall_point",
+      "freefall_decide"
+    ],
+    "default_mode": "legacy (existing freefall_* tools unchanged)",
+    "structured_requires": "the task-control loopback entry (AIVELA_TASK_CONTROL_PORT/AIVELA_TASK_CONTROL_TOKEN); the MCP server refuses to start structured mode without it"
+  },
+  "trust_binding": {
+    "model_supplied_trust_fields": "rejected by ToolPolicy.validate (unknown key) and never read by the gateway: task_id, task_revision, scope_generation, desktop_revision, driver_generation, owner/session tokens",
+    "binding_source": "TaskControlServer looks up bindings.active(origin) for the authenticated owner session and builds TaskContext(task_id, task_revision) for each desktop_* call",
+    "never_exposed_to_model": [
+      "native hwnd/window handle",
+      "snapshot_id",
+      "element_token",
+      "driver_generation",
+      "owner token",
+      "scope_generation (read-only in projection)"
+    ]
+  },
+  "desktop_schema_version": "aivela.desktop.v2",
+  "tools": {
+    "desktop_list": {
+      "allowed_arguments": [],
+      "registered_in_structured_mode": true
+    },
+    "desktop_observe": {
+      "allowed_arguments": [
+        "cursor",
+        "limit",
+        "query",
+        "since_revision",
+        "window_id"
+      ],
+      "registered_in_structured_mode": true
+    },
+    "desktop_read": {
+      "allowed_arguments": [
+        "entity_id",
+        "fields"
+      ],
+      "registered_in_structured_mode": true
+    },
+    "desktop_find": {
+      "allowed_arguments": [
+        "limit",
+        "name",
+        "parent",
+        "role",
+        "window_id"
+      ],
+      "registered_in_structured_mode": true
+    },
+    "desktop_act": {
+      "allowed_arguments": [
+        "action",
+        "args",
+        "entity_id",
+        "expected_state_revision",
+        "verify",
+        "window_id"
+      ],
+      "registered_in_structured_mode": true
+    },
+    "desktop_verify": {
+      "allowed_arguments": [
+        "expect",
+        "window_id"
+      ],
+      "registered_in_structured_mode": true
+    },
+    "desktop_wait": {
+      "allowed_arguments": [
+        "expect",
+        "timeout_ms",
+        "window_id"
+      ],
+      "registered_in_structured_mode": true
+    },
+    "desktop_subscribe": {
+      "allowed_arguments": [
+        "entity_id",
+        "fields",
+        "ttl_ms"
+      ],
+      "registered_in_structured_mode": true
+    },
+    "desktop_batch": {
+      "allowed_arguments": [
+        "actions",
+        "stop_on_failure"
+      ],
+      "registered_in_structured_mode": true
+    },
+    "freefall_stop": {
+      "allowed_arguments": [],
+      "registered_in_structured_mode": true,
+      "note": "safety-only tool that stays registered in structured mode"
+    }
+  },
+  "actions": [
+    "invoke",
+    "click",
+    "set_value",
+    "type_text",
+    "press_key",
+    "hotkey",
+    "scroll",
+    "select",
+    "toggle",
+    "expand",
+    "launch"
+  ],
+  "entity_actions": [
+    "type_text",
+    "set_value",
+    "expand",
+    "invoke",
+    "select",
+    "toggle",
+    "click"
+  ],
+  "window_actions": [
+    "hotkey",
+    "type_text",
+    "launch",
+    "scroll",
+    "press_key"
+  ],
+  "statuses": [
+    "verified",
+    "executed_unverified",
+    "failed",
+    "refused",
+    "stale",
+    "ambiguous",
+    "unknown",
+    "partial",
+    "needs_confirmation"
+  ],
+  "limits": {
+    "observe_limit_default": 60,
+    "observe_limit_max": 200,
+    "subscriptions_max": 32,
+    "batch_actions_max": 8,
+    "wait_timeout_ms_max": 10000,
+    "element_string_max_chars": 200,
+    "short_string_fields_max_chars": 200,
+    "verify_predicates_max": 8,
+    "sensitive_targets": "needs_confirmation (not executed); password-like controls are never readable or actionable"
+  }
+}

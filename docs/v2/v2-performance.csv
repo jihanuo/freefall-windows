@@ -1,0 +1,16 @@
+case,metric,iteration,value_ms
+D01,list_windows_ms,1,24.9
+D01,list_windows_ms,2,24.7
+D01,list_windows_ms,3,23.7
+D01,list_windows_ms,4,27.1
+D01,list_windows_ms,5,27.6
+D02,observe_ms,1,79.3
+D02,observe_ms,2,111.0
+D02,observe_ms,3,109.2
+D02,observe_ms,4,112.9
+D02,observe_ms,5,116.1
+D03,set_value_act_ms,1,134.3
+D03,set_value_act_ms,2,144.8
+D03,set_value_act_ms,3,115.8
+D03,set_value_act_ms,4,112.7
+D03,set_value_act_ms,5,114.2
