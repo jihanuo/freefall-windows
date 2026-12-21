@@ -315,6 +315,12 @@ class Session:
         self.fresh_after = None
         self.capture = None
         self.transcription = None
+        # Optional embedding hook (Aivela's production runtime): an async
+        # callable ``(session, text, *, mode, decider, user) -> dict | None``.
+        # It returns a task description when an external runtime accepted the
+        # user's task, or None to keep the native planner. Never set by
+        # Freefall itself; the public brain has no product dependency.
+        self.task_submitter = None
         # Transcribes push to talk in the pause before the keys are released
         # (audio/early.py); one per recording, handed to listen() at the end.
         # It only transcribes: nothing is planned or run before the release.
@@ -1109,6 +1115,10 @@ class Session:
         if not text.strip():
             raise ValueError("empty task")
         self.validate_mode(mode or self.mode)
+        if self.task_submitter is not None and provider is None and key is None:
+            routed = await self.task_submitter(self, text, mode=mode, decider=decider, user=user)
+            if routed is not None:
+                return routed
         routine = None
         if user and key is None and provider is None:
             routine = routines.match(self.routines, text)
