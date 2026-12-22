@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "event_id": "evt_5",
+  "kind": "annotation.upsert",
+  "seq": 5,
+  "session_generation": 3,
+  "scope_generation": 4,
+  "ts": 1797940524.64,
+  "task_id": "t_1",
+  "task_revision": 2,
+  "annotation": {
+    "annotation_id": "ann-e_3",
+    "entity_id": "e_3",
+    "window_id": "win_2",
+    "state_revision": 20,
+    "rect": {
+      "x": 300,
+      "y": 420,
+      "w": 120,
+      "h": 28
+    },
+    "coordinate_space": "global_physical_px",
+    "visible": true,
+    "kind": "arrow",
+    "style": "warning",
+    "label": "这里的公式似乎计算有误，请核对。",
+    "follow": true,
+    "ttl_ms": 4000,
+    "generation": 3,
+    "seq": 5
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "event_id": "evt_4",
+  "kind": "action.result",
+  "seq": 4,
+  "session_generation": 3,
+  "scope_generation": 4,
+  "ts": 1797940524.64,
+  "task_id": "t_1",
+  "task_revision": 2,
+  "action_id": "a_9",
+  "target": {
+    "entity_id": "e_5",
+    "window_id": "win_2",
+    "state_revision": 20,
+    "rect": null,
+    "coordinate_space": "global_physical_px",
+    "visible": false
+  },
+  "presentation": {
+    "label": "结果待核验",
+    "ttl_ms": 900
+  },
+  "outcome": "unknown"
+}

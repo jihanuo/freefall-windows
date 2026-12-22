@@ -1,0 +1,321 @@
+{
+  "schema": "aivela.desktop.v2.presentation-invalid",
+  "note": "Benign fixtures used to prove the validator/UI reject or bound bad input. None of these is accepted as-is.",
+  "cases": [
+    {
+      "case": "unknown_kind_falls_back",
+      "event": {
+        "schema_version": 1,
+        "event_id": "evt_5",
+        "kind": "annotation.upsert",
+        "seq": 5,
+        "session_generation": 3,
+        "scope_generation": 4,
+        "ts": 1797940524.64,
+        "task_id": "t_1",
+        "task_revision": 2,
+        "annotation": {
+          "annotation_id": "ann-e_3",
+          "entity_id": "e_3",
+          "window_id": "win_2",
+          "state_revision": 20,
+          "rect": {
+            "x": 300,
+            "y": 420,
+            "w": 120,
+            "h": 28
+          },
+          "coordinate_space": "global_physical_px",
+          "visible": true,
+          "kind": "confirm",
+          "style": "warning",
+          "label": "这里的公式似乎计算有误，请核对。",
+          "follow": true,
+          "ttl_ms": 4000,
+          "generation": 3,
+          "seq": 5
+        }
+      },
+      "expect": {
+        "kind": "outline"
+      }
+    },
+    {
+      "case": "unknown_style_falls_back",
+      "event": {
+        "schema_version": 1,
+        "event_id": "evt_5",
+        "kind": "annotation.upsert",
+        "seq": 5,
+        "session_generation": 3,
+        "scope_generation": 4,
+        "ts": 1797940524.64,
+        "task_id": "t_1",
+        "task_revision": 2,
+        "annotation": {
+          "annotation_id": "ann-e_3",
+          "entity_id": "e_3",
+          "window_id": "win_2",
+          "state_revision": 20,
+          "rect": {
+            "x": 300,
+            "y": 420,
+            "w": 120,
+            "h": 28
+          },
+          "coordinate_space": "global_physical_px",
+          "visible": true,
+          "kind": "arrow",
+          "style": "confirm",
+          "label": "这里的公式似乎计算有误，请核对。",
+          "follow": true,
+          "ttl_ms": 4000,
+          "generation": 3,
+          "seq": 5
+        }
+      },
+      "expect": {
+        "style": "accent"
+      }
+    },
+    {
+      "case": "script_label_is_plain_text",
+      "event": {
+        "schema_version": 1,
+        "event_id": "evt_5",
+        "kind": "annotation.upsert",
+        "seq": 5,
+        "session_generation": 3,
+        "scope_generation": 4,
+        "ts": 1797940524.64,
+        "task_id": "t_1",
+        "task_revision": 2,
+        "annotation": {
+          "annotation_id": "ann-e_3",
+          "entity_id": "e_3",
+          "window_id": "win_2",
+          "state_revision": 20,
+          "rect": {
+            "x": 300,
+            "y": 420,
+            "w": 120,
+            "h": 28
+          },
+          "coordinate_space": "global_physical_px",
+          "visible": true,
+          "kind": "arrow",
+          "style": "warning",
+          "label": "<script>alert(1)</script>",
+          "follow": true,
+          "ttl_ms": 4000,
+          "generation": 3,
+          "seq": 5
+        }
+      },
+      "expect": {
+        "plain_text": true
+      }
+    },
+    {
+      "case": "label_control_chars_stripped",
+      "event": {
+        "schema_version": 1,
+        "event_id": "evt_5",
+        "kind": "annotation.upsert",
+        "seq": 5,
+        "session_generation": 3,
+        "scope_generation": 4,
+        "ts": 1797940524.64,
+        "task_id": "t_1",
+        "task_revision": 2,
+        "annotation": {
+          "annotation_id": "ann-e_3",
+          "entity_id": "e_3",
+          "window_id": "win_2",
+          "state_revision": 20,
+          "rect": {
+            "x": 300,
+            "y": 420,
+            "w": 120,
+            "h": 28
+          },
+          "coordinate_space": "global_physical_px",
+          "visible": true,
+          "kind": "arrow",
+          "style": "warning",
+          "label": "a\nb\tc",
+          "follow": true,
+          "ttl_ms": 4000,
+          "generation": 3,
+          "seq": 5
+        }
+      },
+      "expect": {
+        "no_control_chars": true
+      }
+    },
+    {
+      "case": "oversized_label_capped",
+      "event": {
+        "schema_version": 1,
+        "event_id": "evt_5",
+        "kind": "annotation.upsert",
+        "seq": 5,
+        "session_generation": 3,
+        "scope_generation": 4,
+        "ts": 1797940524.64,
+        "task_id": "t_1",
+        "task_revision": 2,
+        "annotation": {
+          "annotation_id": "ann-e_3",
+          "entity_id": "e_3",
+          "window_id": "win_2",
+          "state_revision": 20,
+          "rect": {
+            "x": 300,
+            "y": 420,
+            "w": 120,
+            "h": 28
+          },
+          "coordinate_space": "global_physical_px",
+          "visible": true,
+          "kind": "arrow",
+          "style": "warning",
+          "label": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "follow": true,
+          "ttl_ms": 4000,
+          "generation": 3,
+          "seq": 5
+        }
+      },
+      "expect": {
+        "max_label_chars": 120
+      }
+    },
+    {
+      "case": "huge_rect_rejected_by_overlay_validation",
+      "command": {
+        "op": "upsert",
+        "annotation_id": "too-big",
+        "rect": {
+          "x": 0,
+          "y": 0,
+          "w": 999999,
+          "h": 999999
+        },
+        "generation": 2,
+        "seq": 1
+      },
+      "expect": {
+        "overlay_validation": "clipped_or_rejected"
+      }
+    },
+    {
+      "case": "stale_generation_upsert_dropped",
+      "command": {
+        "op": "upsert",
+        "annotation_id": "old",
+        "rect": {
+          "x": 10,
+          "y": 10,
+          "w": 20,
+          "h": 20
+        },
+        "generation": 1,
+        "seq": 99
+      },
+      "expect": {
+        "after_generation": 2,
+        "result": "ignored"
+      }
+    },
+    {
+      "case": "cleared_sequence_cannot_revive",
+      "command": {
+        "op": "upsert",
+        "annotation_id": "revived",
+        "rect": {
+          "x": 10,
+          "y": 10,
+          "w": 20,
+          "h": 20
+        },
+        "generation": 2,
+        "seq": 3
+      },
+      "expect": {
+        "after_clear_seq": 10,
+        "result": "ignored"
+      }
+    },
+    {
+      "case": "invisible_target_action_has_no_overlay_geometry",
+      "event": {
+        "schema_version": 1,
+        "event_id": "evt_1",
+        "kind": "action.started",
+        "seq": 1,
+        "session_generation": 3,
+        "scope_generation": 4,
+        "ts": 1797940524.64,
+        "task_id": "t_1",
+        "task_revision": 2,
+        "action_id": "a_7",
+        "target": {
+          "entity_id": "e_2",
+          "window_id": "win_2",
+          "state_revision": 18,
+          "rect": null,
+          "coordinate_space": "global_physical_px",
+          "visible": false
+        },
+        "presentation": {
+          "label": "正在填写",
+          "ttl_ms": 900
+        },
+        "outcome": null
+      },
+      "expect": {
+        "overlay_command": null
+      }
+    },
+    {
+      "case": "confirmation_cannot_come_from_model_annotation",
+      "event": {
+        "schema_version": 1,
+        "event_id": "evt_5",
+        "kind": "annotation.upsert",
+        "seq": 5,
+        "session_generation": 3,
+        "scope_generation": 4,
+        "ts": 1797940524.64,
+        "task_id": "t_1",
+        "task_revision": 2,
+        "annotation": {
+          "annotation_id": "ann-e_3",
+          "entity_id": "e_3",
+          "window_id": "win_2",
+          "state_revision": 20,
+          "rect": {
+            "x": 300,
+            "y": 420,
+            "w": 120,
+            "h": 28
+          },
+          "coordinate_space": "global_physical_px",
+          "visible": true,
+          "kind": "arrow",
+          "style": "warning",
+          "label": "这里的公式似乎计算有误，请核对。",
+          "follow": true,
+          "ttl_ms": 4000,
+          "generation": 3,
+          "seq": 5
+        }
+      },
+      "expect": {
+        "never_opens_confirm_card": true
+      }
+    }
+  ]
+}

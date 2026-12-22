@@ -1,0 +1,9 @@
+metric,value,status,note
+"input_bar_first_interactive_ms","","not_measured","not measured this round (hot start)"
+"presentation_event_to_first_paint_ms","","not_measured","not measured (no live WebView timing instrumented)"
+"active_animation_fps_p95_frame_ms","","not_measured","not measured (headless fixture renders only)"
+"idle_60s_overlay_raf_active","","not_measured","static code: loop stops when items/annotations empty; not profiled"
+"idle_60s_cpu_baseline","","not_measured","not measured"
+"coord_error_physical_px","","not_measured","not measured (single display; no real window move run)"
+"resource_private_working_set_existing_vs_glass_vs_overlay","","not_measured","not measured"
+"fixture_renders","","not_measured","6/6 rendered via headless Edge over synthetic backdrop (docs/v2/ui-fixture-manifest.json)"

@@ -1,0 +1,65 @@
+{
+  "schema": "aivela.v2-ui.fixture-render",
+  "generated_at": "2026-12-22T20:04:11+0800",
+  "engine": "Microsoft Edge headless (Chromium) rendering the real ui/*.css/js/html assets",
+  "limits": [
+    "CSS/material tokens + action feedback + annotation drawing only; synthetic backdrop, not real DWM acrylic blur.",
+    "Real native glass requires launching the app on an interactive desktop (not verified by this script)."
+  ],
+  "items": [
+    {
+      "name": "floating-bar-light",
+      "fixture": "scripts/acceptance/ui_fixture/floating-bar-light.html",
+      "screenshot": "docs/v2/screenshots/floating-bar-light.png",
+      "theme": "light",
+      "width": 520,
+      "height": 120,
+      "rendered": true
+    },
+    {
+      "name": "floating-icon-dark",
+      "fixture": "scripts/acceptance/ui_fixture/floating-icon-dark.html",
+      "screenshot": "docs/v2/screenshots/floating-icon-dark.png",
+      "theme": "dark",
+      "width": 220,
+      "height": 120,
+      "rendered": true
+    },
+    {
+      "name": "floating-task-light",
+      "fixture": "scripts/acceptance/ui_fixture/floating-task-light.html",
+      "screenshot": "docs/v2/screenshots/floating-task-light.png",
+      "theme": "light",
+      "width": 620,
+      "height": 140,
+      "rendered": true
+    },
+    {
+      "name": "floating-result-dark",
+      "fixture": "scripts/acceptance/ui_fixture/floating-result-dark.html",
+      "screenshot": "docs/v2/screenshots/floating-result-dark.png",
+      "theme": "dark",
+      "width": 620,
+      "height": 340,
+      "rendered": true
+    },
+    {
+      "name": "overlay-kinds-light",
+      "fixture": "scripts/acceptance/ui_fixture/overlay-kinds-light.html",
+      "screenshot": "docs/v2/screenshots/overlay-kinds-light.png",
+      "theme": "light",
+      "width": 900,
+      "height": 600,
+      "rendered": true
+    },
+    {
+      "name": "overlay-kinds-dark",
+      "fixture": "scripts/acceptance/ui_fixture/overlay-kinds-dark.html",
+      "screenshot": "docs/v2/screenshots/overlay-kinds-dark.png",
+      "theme": "dark",
+      "width": 900,
+      "height": 600,
+      "rendered": true
+    }
+  ]
+}

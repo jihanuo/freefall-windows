@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "event_id": "evt_9",
+  "kind": "needs_confirmation",
+  "seq": 9,
+  "session_generation": 3,
+  "scope_generation": 4,
+  "ts": 1797940524.64,
+  "task_id": "t_1",
+  "task_revision": 2,
+  "action_id": "a_10",
+  "presentation": {
+    "label": "'发送' looks like an irreversible action and needs explicit confirmation",
+    "ttl_ms": 0
+  }
+}

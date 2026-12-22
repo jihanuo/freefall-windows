@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "event_id": "evt_2",
+  "kind": "action.result",
+  "seq": 2,
+  "session_generation": 3,
+  "scope_generation": 4,
+  "ts": 1797940524.64,
+  "task_id": "t_1",
+  "task_revision": 2,
+  "action_id": "a_7",
+  "target": {
+    "entity_id": "e_2",
+    "window_id": "win_2",
+    "state_revision": 19,
+    "rect": {
+      "x": 100,
+      "y": 200,
+      "w": 80,
+      "h": 30
+    },
+    "coordinate_space": "global_physical_px",
+    "visible": true
+  },
+  "presentation": {
+    "label": "已完成",
+    "ttl_ms": 900
+  },
+  "outcome": "verified"
+}

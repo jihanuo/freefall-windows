@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "event_id": "evt_8",
+  "kind": "task.phase",
+  "seq": 8,
+  "session_generation": 3,
+  "scope_generation": 4,
+  "ts": 1797940524.64,
+  "task_id": "t_1",
+  "task_revision": 2,
+  "phase": "paused",
+  "presentation": {
+    "label": "paused",
+    "ttl_ms": 0
+  }
+}

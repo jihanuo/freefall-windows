@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "event_id": "evt_10",
+  "kind": "scope.reset",
+  "seq": 10,
+  "session_generation": 3,
+  "scope_generation": 5,
+  "ts": 1797940524.64,
+  "reason": "scope revoked"
+}

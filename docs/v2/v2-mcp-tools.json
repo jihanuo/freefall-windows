@@ -116,6 +116,20 @@
       "allowed_arguments": [],
       "registered_in_structured_mode": true,
       "note": "safety-only tool that stays registered in structured mode"
+    },
+    "desktop_annotate": {
+      "allowed_arguments": [
+        "annotation_id",
+        "entity_id",
+        "follow",
+        "kind",
+        "label",
+        "op",
+        "style",
+        "ttl_ms"
+      ],
+      "registered_in_structured_mode": true,
+      "note": "Guidance only: bounded text annotation on an authorized entity (outline/highlight/pointer/arrow/text/region); never a confirmation or action."
     }
   },
   "actions": [
@@ -167,6 +181,28 @@
     "element_string_max_chars": 200,
     "short_string_fields_max_chars": 200,
     "verify_predicates_max": 8,
-    "sensitive_targets": "needs_confirmation (not executed); password-like controls are never readable or actionable"
+    "sensitive_targets": "needs_confirmation (not executed); password-like controls are never readable or actionable",
+    "annotations_per_task_max": 8,
+    "annotations_global_max": 16,
+    "annotation_ttl_ms": [
+      500,
+      8000
+    ],
+    "annotation_label_max_chars": 240,
+    "annotation_kinds": [
+      "outline",
+      "highlight",
+      "pointer",
+      "arrow",
+      "text",
+      "region"
+    ],
+    "annotation_styles": [
+      "accent",
+      "info",
+      "success",
+      "warning",
+      "danger"
+    ]
   }
 }

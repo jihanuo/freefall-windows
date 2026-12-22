@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "event_id": "evt_6",
+  "kind": "annotation.remove",
+  "seq": 6,
+  "session_generation": 3,
+  "scope_generation": 4,
+  "ts": 1797940524.64,
+  "annotation_id": "ann-e_3",
+  "task_id": "t_1",
+  "reason": "entity gone"
+}

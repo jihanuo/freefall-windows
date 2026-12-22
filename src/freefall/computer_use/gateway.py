@@ -49,6 +49,8 @@ from .contracts import (
 )
 from .environment import DEFAULT_CONTROL_LIMIT, DesktopRegistry, EntityRecord, WindowState
 from .locking import DesktopBusy, MachineWriteLease
+from .presentation import PresentationHub, sanitize_label
+from .refresh import RefreshCoordinator
 
 MAX_BATCH_ACTIONS = 8
 MAX_SUBSCRIPTIONS = 32
@@ -65,6 +67,8 @@ class TaskContext:
     task_id: str
     task_revision: int
     origin: str | None = None
+    attempt_id: str | None = None
+    scope_generation: int | None = None
 
 
 def _sanitize_args(action: str, args: dict) -> dict:
@@ -143,13 +147,27 @@ class ComputerUseGateway:
         max_elements: int = 500,
         allow_batch: bool = True,
         lease: MachineWriteLease | None = None,
+        authorize_write: Callable[[TaskContext], bool] | None = None,
+        on_prepare: Callable[[dict], Any] | None = None,
+        on_presentation: Callable[[dict], Any] | None = None,
+        presentation: PresentationHub | None = None,
     ):
         self.driver = driver
         self.env = environment or DesktopRegistry(driver_generation=getattr(driver, "generation", None))
         # Fail closed: without an authorize callback nothing is allowed.
         self.authorize = authorize or (lambda _task_id, _revision: False)
+        # Write-only permission (task phase / attempt / mode / owner gates).
+        # When absent the read callback is the only authorization.
+        self.authorize_write = authorize_write
         self.window_allowed = window_allowed or (lambda info: True)
         self.on_action = on_action
+        # Write-ahead journal boundary: called inside the machine lease and
+        # target lock, after every precondition, immediately before dispatch.
+        # An exception here forbids dispatch (journal failure => no write).
+        self.on_prepare = on_prepare
+        self.on_presentation = on_presentation
+        self.presentation = presentation or PresentationHub(scope_generation=0)
+        self.coordinator: RefreshCoordinator | None = None
         self.session_label = session_label
         self.max_elements = int(max_elements)
         self.allow_batch = bool(allow_batch)
@@ -171,10 +189,26 @@ class ComputerUseGateway:
         self.env.driver_generation = generation
         self._started = True
 
+    def start_refresh(self, *, interval_s: float | None = None) -> RefreshCoordinator:
+        """Start the background subscription refresh coordinator (idle until
+        a subscription exists)."""
+        if self.coordinator is None:
+            self.coordinator = RefreshCoordinator(
+                self, interval_s=interval_s if interval_s is not None else 0.5
+            )
+            self.coordinator.start()
+        return self.coordinator
+
     async def close(self) -> None:
         if self._closed:
             return
         self._closed = True
+        if self.coordinator is not None:
+            try:
+                await self.coordinator.close()
+            except Exception:  # noqa: BLE001
+                pass
+            self.coordinator = None
         try:
             await self.driver.close()
         except Exception:  # noqa: BLE001 - closing is best effort
@@ -193,31 +227,64 @@ class ComputerUseGateway:
             "backend": str(getattr(caps, "backend", "unknown")),
             "driver_generation": getattr(self.driver, "generation", None),
             "batch": bool(self.allow_batch),
+            "continuous_refresh": self.coordinator is not None,
+            "presentation_events": True,
         }
 
     def set_scope_generation(self, generation: int) -> None:
         if self.env.set_scope_generation(generation):
             self._allowed_keys.clear()
             self._subscriptions.clear()
+            try:
+                self.presentation.reset_scope("scope generation changed")
+            except Exception:  # noqa: BLE001
+                pass
+            if self.coordinator is not None:
+                self.coordinator.wake()
 
     def revoke(self, reason: str = "authorization revoked") -> None:
         self.env.revoke(reason)
         self._allowed_keys.clear()
         self._subscriptions.clear()
+        try:
+            self.presentation.annotation_clear(reason="authorization revoked")
+            self.presentation.reset_scope(reason[:64])
+        except Exception:  # noqa: BLE001
+            pass
+        if self.coordinator is not None:
+            self.coordinator.wake()
 
-    def _require(self, ctx: TaskContext) -> None:
+    def _require(self, ctx: TaskContext, *, write: bool = False) -> None:
         if not isinstance(ctx, TaskContext) or not isinstance(ctx.task_id, str) or not ctx.task_id:
             raise Refused("no task binding for this call")
         if isinstance(ctx.task_revision, bool) or not isinstance(ctx.task_revision, int):
             raise Refused("invalid task revision")
+        if ctx.scope_generation is not None:
+            if isinstance(ctx.scope_generation, bool) or int(ctx.scope_generation) != int(self.env.scope_generation):
+                raise Refused("the scope generation changed")
         try:
             allowed = self.authorize(ctx.task_id, ctx.task_revision)
         except Exception:  # noqa: BLE001 - an authorization error is a refusal
             allowed = False
         if not allowed:
             raise Refused("not authorized for this task revision")
+        if write and self.authorize_write is not None:
+            try:
+                allowed_write = bool(self.authorize_write(ctx))
+            except Exception:  # noqa: BLE001 - a failing write gate refuses
+                allowed_write = False
+            if not allowed_write:
+                raise Refused("this task attempt is not allowed to write")
         if not self._started or self._closed:
             raise DriverUnavailable("the computer-use gateway is not available")
+
+    def dispatch_allowed(self, ctx: TaskContext) -> bool:
+        """Final admission fence used by callers/tests before invoking."""
+        try:
+            self._require(ctx, write=True)
+            return True
+        except Exception:  # noqa: BLE001
+            return False
 
     def _lock(self, model_id: str) -> asyncio.Lock:
         lock = self._locks.get(model_id)
@@ -277,24 +344,81 @@ class ComputerUseGateway:
             raise NotFound(f"unknown window {window_id!r}")
         return window_id
 
+    async def _refresh_locked(self, model_id: str) -> dict:
+        """One driver observation while the caller already holds the window lock."""
+        state = self.env.window(model_id)
+        if not self._allowed(state.key):
+            raise Refused("this window is outside the authorized scope")
+        try:
+            obs = await self.driver.observe_window(
+                state.key,
+                query=None,
+                max_elements=self.max_elements,
+                session=self.session_label,
+            )
+        except DriverUnavailable:
+            raise
+        except Exception as exc:  # noqa: BLE001 - a read failure keeps old state stale
+            self.env.mark_stale(model_id, f"observe failed: {exc}")
+            return {"status": "stale", "reason": str(exc)[:200]}
+        result = self.env.observe(model_id, obs)
+        self._sync_follow(model_id)
+        return result
+
     async def _refresh(self, model_id: str, *, query: str | None = None) -> dict:
         state = self.env.window(model_id)
         if not self._allowed(state.key):
             raise Refused("this window is outside the authorized scope")
         async with self._lock(model_id):
-            try:
-                obs = await self.driver.observe_window(
-                    state.key,
-                    query=None,
-                    max_elements=self.max_elements,
-                    session=self.session_label,
-                )
-            except DriverUnavailable:
-                raise
-            except Exception as exc:  # noqa: BLE001 - a read failure keeps old state stale
-                self.env.mark_stale(model_id, f"observe failed: {exc}")
-                return {"status": "stale", "reason": str(exc)[:200]}
-            return self.env.observe(model_id, obs)
+            return await self._refresh_locked(model_id)
+
+    def _sync_follow(self, model_id: str) -> None:
+        """Refresh follow annotations from the current registry state."""
+        try:
+            state = self.env.window(model_id)
+            active_ids = {
+                a.get("entity_id")
+                for a in self.presentation.active_annotations()
+                if a.get("follow") and a.get("window_id") == model_id
+            }
+            for entity_id in active_ids:
+                if not entity_id:
+                    continue
+                res = self.env.resolve_entity(entity_id)
+                if res.get("status") == "found" and state.status == FRESH:
+                    rec = res["record"]
+                    self.presentation.sync_entity(
+                        entity_id,
+                        rect_frame=rec.frame,
+                        window_id=model_id,
+                        state_revision=state.state_revision,
+                        present=True,
+                    )
+                else:
+                    self.presentation.sync_entity(
+                        entity_id, rect_frame=None, window_id=model_id,
+                        state_revision=None, present=False,
+                    )
+        except Exception:  # noqa: BLE001 - follow updates never break a read
+            pass
+
+    def _prune_subscriptions(self, now: float | None = None) -> None:
+        now = time.monotonic() if now is None else now
+        for sub_id in [sid for sid, sub in self._subscriptions.items() if sub.get("expires_at", 0) <= now]:
+            self._subscriptions.pop(sub_id, None)
+
+    def clear_task(self, task_id: str) -> None:
+        """Task ended/cancelled: drop its subscriptions and annotations."""
+        self._subscriptions = {
+            sid: sub for sid, sub in self._subscriptions.items()
+            if sub.get("task_id") != task_id
+        }
+        try:
+            self.presentation.drop_task(task_id)
+        except Exception:  # noqa: BLE001
+            pass
+        if self.coordinator is not None:
+            self.coordinator.wake()
 
     async def refresh(self, ctx: TaskContext, *, window_id: str | None = None) -> dict:
         self._require(ctx)
@@ -511,6 +635,68 @@ class ComputerUseGateway:
             await asyncio.sleep(VERIFY_POLL_S)
 
     # ------------------------------------------------------------------ act
+    @staticmethod
+    def _refusal(action_id: str, status: str, reason: str, **extra: Any) -> dict:
+        out = {"action_id": action_id, "status": status, "effect": "none", "reason": reason}
+        out.update(extra)
+        return out
+
+    @staticmethod
+    def _validate_entity_target(rec: EntityRecord, action: str, allow_sensitive: bool) -> tuple[str, str] | None:
+        if rec.secure:
+            return STATUS_REFUSED, "password-like controls cannot be read or acted on"
+        if rec.enabled is False:
+            return STATUS_REFUSED, "the control is disabled"
+        ok, why = _check_action_capability(action, rec)
+        if not ok:
+            return STATUS_REFUSED, why
+        if not rec.element_token:
+            return STATUS_STALE, "no current element token; observe first"
+        if not allow_sensitive and sensitive_target(rec.name):
+            return (
+                STATUS_NEEDS_CONFIRMATION,
+                f"'{rec.name}' looks like an irreversible action and needs explicit confirmation",
+            )
+        return None
+
+    async def _finish_unknown(
+        self,
+        ctx: TaskContext,
+        record: dict,
+        state: WindowState | None,
+        rec: EntityRecord | None,
+        reason: str,
+        refresh: dict | None = None,
+    ) -> dict:
+        record.update(
+            {
+                "status": STATUS_UNKNOWN,
+                "effect": "unconfirmed",
+                "reason": reason[:200],
+                "state_revision": state.state_revision if state is not None else None,
+                "refresh_status": refresh.get("status") if isinstance(refresh, dict) else None,
+            }
+        )
+        await self._emit_action(record)
+        await self._present_action_result(record, state, rec)
+        return self._envelope(record, state, record.get("window_id"), ctx)
+
+    def _envelope(self, record: dict, state: WindowState | None, model_id: str | None, ctx: TaskContext) -> dict:
+        out = {
+            "action_id": record["action_id"],
+            "status": record.get("status"),
+            "effect": record.get("effect", "none"),
+            "state_revision": state.state_revision if state is not None else None,
+            "verification": record.get("verification"),
+            "state": self.env.project(window_id=model_id, task_id=ctx.task_id, task_revision=ctx.task_revision)
+            if (state is not None and model_id is not None and model_id in self.env.windows)
+            else None,
+            "next": "continue" if record.get("status") == STATUS_VERIFIED else "observe",
+        }
+        if record.get("reason"):
+            out["reason"] = record["reason"]
+        return out
+
     async def act(
         self,
         ctx: TaskContext,
@@ -523,97 +709,80 @@ class ComputerUseGateway:
         verify: Any = None,
         _allow_sensitive: bool = False,
     ) -> dict:
-        self._require(ctx)
+        self._require(ctx, write=True)
         if not isinstance(action, str) or action not in ACTIONS:
             raise InvalidArguments(f"action must be one of {', '.join(ACTIONS)}")
         if args is None:
             args = {}
         if not isinstance(args, dict):
             raise InvalidArguments("args must be an object")
+        if expected_state_revision is not None and (
+            isinstance(expected_state_revision, bool) or not isinstance(expected_state_revision, int)
+        ):
+            raise InvalidArguments("expected_state_revision must be an integer")
+        if entity_id is not None and (not isinstance(entity_id, str) or not entity_id or len(entity_id) > 64):
+            raise InvalidArguments("entity_id must be a short string")
         action_id = f"act_{next(self._action_seq):03d}_{uuid.uuid4().hex[:6]}"
 
-        # Resolve the window and (for element actions) the entity.
+        # ---- preflight (cheap refusals before waiting for the machine lease)
         rec: EntityRecord | None = None
         state: WindowState | None = None
         model_id: str | None = None
+        if action in ENTITY_ACTIONS and entity_id is None:
+            return self._refusal(action_id, STATUS_REFUSED, f"{action} needs an entity_id")
         if entity_id is not None:
-            if not isinstance(entity_id, str) or not entity_id or len(entity_id) > 64:
-                raise InvalidArguments("entity_id must be a short string")
             res = self.env.resolve_entity(entity_id)
             status = res["status"]
             if status == "stale":
-                return {"action_id": action_id, "status": STATUS_STALE, "effect": "none", "reason": res.get("reason")}
+                return self._refusal(action_id, STATUS_STALE, res.get("reason") or "stale target", next="observe")
             if status == "ambiguous":
-                return {"action_id": action_id, "status": STATUS_AMBIGUOUS, "effect": "none", "reason": res.get("reason")}
+                return self._refusal(action_id, STATUS_AMBIGUOUS, res.get("reason") or "ambiguous target")
             if status != "found":
-                return {"action_id": action_id, "status": "not_found", "effect": "none", "reason": res.get("reason") or "entity not found"}
+                return self._refusal(action_id, "not_found", res.get("reason") or "entity not found")
             rec = res["record"]
             state = res["window"]
             model_id = res["window_id"]
             if window_id is not None and window_id != model_id:
-                return {"action_id": action_id, "status": STATUS_REFUSED, "effect": "none", "reason": "the entity belongs to another window"}
+                return self._refusal(action_id, STATUS_REFUSED, "the entity belongs to another window")
         elif window_id is not None or action != "launch":
             model_id = await self._window_model(window_id)
             state = self.env.window(model_id)
 
         if action != "launch" and state is None:
-            return {"action_id": action_id, "status": "not_found", "effect": "none", "reason": "no target window"}
-
+            return self._refusal(action_id, "not_found", "no target window")
         if state is not None:
             if not self._allowed(state.key):
-                return {"action_id": action_id, "status": STATUS_REFUSED, "effect": "none", "reason": "window is outside the authorized scope"}
+                return self._refusal(action_id, STATUS_REFUSED, "window is outside the authorized scope")
             if state.status != FRESH:
                 status = STATUS_STALE if state.status == STALE else ("not_found" if state.status in ("gone", "closed") else STATUS_UNKNOWN)
-                return {"action_id": action_id, "status": status, "effect": "none", "reason": f"window is {state.status}"}
-            if expected_state_revision is not None:
-                if isinstance(expected_state_revision, bool) or not isinstance(expected_state_revision, int):
-                    raise InvalidArguments("expected_state_revision must be an integer")
-                if expected_state_revision != state.state_revision:
-                    return {
-                        "action_id": action_id,
-                        "status": STATUS_STALE,
-                        "effect": "none",
-                        "reason": f"state revision is {state.state_revision}, not {expected_state_revision}",
-                        "state_revision": state.state_revision,
-                        "next": "observe",
-                    }
+                return self._refusal(action_id, status, f"window is {state.status}")
+            if expected_state_revision is not None and expected_state_revision != state.state_revision:
+                return self._refusal(
+                    action_id, STATUS_STALE,
+                    f"state revision is {state.state_revision}, not {expected_state_revision}",
+                    state_revision=state.state_revision, next="observe",
+                )
+        if action in ENTITY_ACTIONS and rec is not None:
+            problem = self._validate_entity_target(rec, action, _allow_sensitive)
+            if problem is not None:
+                status, why = problem
+                if status == STATUS_NEEDS_CONFIRMATION:
+                    try:
+                        event = self.presentation.needs_confirmation(
+                            task_id=ctx.task_id, task_revision=ctx.task_revision,
+                            action_id=action_id, label=why,
+                        )
+                        await self._publish_presentation(event)
+                    except Exception:  # noqa: BLE001
+                        pass
+                return self._refusal(action_id, status, why, **({"next": "ask_user"} if status == STATUS_NEEDS_CONFIRMATION else {}))
 
-        pre: dict = {}
-        if state is not None and state.snapshot is not None:
-            pre = {
-                "tree_revision": state.snapshot.tree_revision,
-                "snapshot_id": state.snapshot.snapshot_id,
-                "driver_generation": state.snapshot.driver_generation,
-            }
-        target: dict = {}
-        if action in ENTITY_ACTIONS:
-            if rec is None:
-                return {"action_id": action_id, "status": STATUS_REFUSED, "effect": "none", "reason": f"{action} needs an entity_id"}
-            if rec.secure:
-                return {"action_id": action_id, "status": STATUS_REFUSED, "effect": "none", "reason": "password-like controls cannot be read or acted on"}
-            if rec.enabled is False:
-                return {"action_id": action_id, "status": STATUS_REFUSED, "effect": "none", "reason": "the control is disabled"}
-            ok, why = _check_action_capability(action, rec)
-            if not ok:
-                return {"action_id": action_id, "status": STATUS_REFUSED, "effect": "none", "reason": why}
-            if not rec.element_token:
-                return {"action_id": action_id, "status": STATUS_STALE, "effect": "none", "reason": "no current element token; observe first"}
-            if not _allow_sensitive and sensitive_target(rec.name):
-                return {
-                    "action_id": action_id,
-                    "status": STATUS_NEEDS_CONFIRMATION,
-                    "effect": "none",
-                    "reason": f"'{rec.name}' looks like an irreversible action and needs explicit confirmation",
-                    "next": "ask_user",
-                }
-            target = {"element_token": rec.element_token, "row": rec.row, "entity_id": rec.entity_id}
-
-        # Journal-ish audit hook before dispatch (the trusted caller owns the
-        # real journal).
         record: dict[str, Any] = {
             "action_id": action_id,
             "task_id": ctx.task_id,
             "task_revision": ctx.task_revision,
+            "attempt_id": ctx.attempt_id,
+            "scope_generation": ctx.scope_generation,
             "window_id": model_id,
             "entity_id": rec.entity_id if rec is not None else None,
             "action": action,
@@ -625,87 +794,176 @@ class ComputerUseGateway:
 
         try:
             async with self.lease:
-                result = await self.driver.invoke(
-                    state.key if state is not None else None,
-                    target,
-                    action,
-                    args,
-                    preconditions=pre,
-                    session=self.session_label,
-                )
+                # ---- inside the lease: re-authorize, refresh and revalidate
+                # the exact attempt/target before anything is dispatched.
+                self._require(ctx, write=True)
+                if model_id is not None:
+                    if not self._allowed(self.env.window(model_id).key):
+                        return self._refusal(action_id, STATUS_REFUSED, "window is outside the authorized scope")
+                lock = self._lock(model_id) if model_id is not None else None
+                if lock is not None:
+                    await lock.acquire()
+                try:
+                    refresh: dict | None = None
+                    if model_id is not None:
+                        refresh = await self._refresh_locked(model_id)
+                        state = self.env.window(model_id)
+                        if state.status != FRESH:
+                            return self._refusal(
+                                action_id,
+                                STATUS_STALE if state.status == STALE else STATUS_UNKNOWN,
+                                f"window is {state.status}",
+                                next="observe",
+                            )
+                        if entity_id is not None:
+                            res = self.env.resolve_entity(entity_id)
+                            if res["status"] != "found":
+                                status = res["status"]
+                                mapped = STATUS_STALE if status == "stale" else (
+                                    STATUS_AMBIGUOUS if status == "ambiguous" else "not_found"
+                                )
+                                return self._refusal(action_id, mapped, res.get("reason") or "entity is no longer current", next="observe")
+                            rec = res["record"]
+                            state = res["window"]
+                            if not self._allowed(state.key):
+                                return self._refusal(action_id, STATUS_REFUSED, "window is outside the authorized scope")
+                            if state.status != FRESH:
+                                return self._refusal(action_id, STATUS_STALE, f"window is {state.status}", next="observe")
+                            if window_id is not None and window_id != res["window_id"]:
+                                return self._refusal(action_id, STATUS_REFUSED, "the entity belongs to another window")
+                        if expected_state_revision is not None and expected_state_revision != state.state_revision:
+                            return self._refusal(
+                                action_id, STATUS_STALE,
+                                f"state revision is {state.state_revision}, not {expected_state_revision}",
+                                state_revision=state.state_revision, next="observe",
+                            )
+                    if action in ENTITY_ACTIONS and rec is not None:
+                        problem = self._validate_entity_target(rec, action, _allow_sensitive)
+                        if problem is not None:
+                            status, why = problem
+                            return self._refusal(
+                                action_id, status, why,
+                                **({"next": "ask_user"} if status == STATUS_NEEDS_CONFIRMATION else {}),
+                            )
+
+                    pre: dict = {}
+                    if state is not None and state.snapshot is not None:
+                        pre = {
+                            "tree_revision": state.snapshot.tree_revision,
+                            "snapshot_id": state.snapshot.snapshot_id,
+                            "driver_generation": state.snapshot.driver_generation,
+                        }
+                    target: dict = {}
+                    if action in ENTITY_ACTIONS and rec is not None:
+                        target = {"element_token": rec.element_token, "row": rec.row, "entity_id": rec.entity_id}
+                    record["entity_id"] = rec.entity_id if rec is not None else None
+                    record["state_revision_before"] = state.state_revision if state is not None else None
+
+                    # ---- write-ahead journal boundary: durable prepared +
+                    # executing MUST commit before the driver sees anything.
+                    if self.on_prepare is not None:
+                        try:
+                            prepared = self.on_prepare(record)
+                            if isinstance(prepared, Awaitable):
+                                await prepared
+                        except Exception as exc:  # noqa: BLE001 - journal failure forbids the write
+                            return self._refusal(
+                                action_id, STATUS_REFUSED, f"journal unavailable: {exc}"[:200], next="do_not_retry"
+                            )
+
+                    await self._present_action_started(record, state, rec)
+                    try:
+                        result = await self.driver.invoke(
+                            state.key if state is not None else None,
+                            target,
+                            action,
+                            args,
+                            preconditions=pre,
+                            session=self.session_label,
+                        )
+                    except asyncio.CancelledError:
+                        # The input may already have been sent: persist unknown
+                        # before propagating cancellation.
+                        await self._finish_unknown(ctx, record, state, rec, "cancelled after dispatch")
+                        raise
+                    except StaleState as exc:
+                        if model_id is not None:
+                            await self._refresh_locked(model_id)
+                            state = self.env.window(model_id)
+                        record.update(
+                            {
+                                "status": STATUS_STALE,
+                                "effect": "none",
+                                "reason": str(exc)[:200],
+                                "state_revision": state.state_revision if state is not None else None,
+                            }
+                        )
+                        await self._emit_action(record)
+                        await self._present_action_result(record, state, rec)
+                        return self._envelope(record, state, model_id, ctx)
+                    except (InvalidArguments, Refused, DriverUnavailable) as exc:
+                        record.update(
+                            {"status": STATUS_REFUSED, "effect": "none", "reason": str(exc)[:200],
+                             "state_revision": state.state_revision if state is not None else None}
+                        )
+                        await self._emit_action(record)
+                        await self._present_action_result(record, state, rec)
+                        return self._envelope(record, state, model_id, ctx)
+                    except Exception as exc:  # noqa: BLE001 - outcome uncertain after dispatch
+                        return await self._finish_unknown(ctx, record, state, rec, f"{type(exc).__name__}: {exc}")
+
+                    if not isinstance(result, dict):
+                        return await self._finish_unknown(ctx, record, state, rec, "driver answered in an unknown shape")
+                    if not result.get("ok"):
+                        status = result.get("status") if result.get("status") in (STATUS_REFUSED, STATUS_UNKNOWN) else STATUS_FAILED
+                        record.update(
+                            {
+                                "status": status,
+                                "effect": "none",
+                                "reason": str(result.get("reason") or "the driver refused the action")[:200],
+                                "state_revision": state.state_revision if state is not None else None,
+                            }
+                        )
+                        await self._emit_action(record)
+                        await self._present_action_result(record, state, rec)
+                        return self._envelope(record, state, model_id, ctx)
+
+                    # Publish the new state before verification: the read-back
+                    # is the evidence for the caller and later actions.
+                    if model_id is not None and model_id in self.env.windows:
+                        refresh = await self._refresh_locked(model_id)
+                        state = self.env.window(model_id)
+                    verification: dict | None = None
+                    if verify is not None and state is not None:
+                        verification = self._verify_spec(state, rec, verify)
+                        if verification["status"] == "satisfied":
+                            status, effect = STATUS_VERIFIED, "confirmed"
+                        elif verification["status"] == "unsatisfied":
+                            status, effect = STATUS_FAILED, "sent_not_verified"
+                        else:
+                            status, effect = STATUS_UNKNOWN, "unconfirmed"
+                    else:
+                        status, effect = STATUS_UNVERIFIED, "unconfirmed"
+                    record.update(
+                        {
+                            "status": status,
+                            "effect": effect,
+                            "verification": verification,
+                            "state_revision": state.state_revision if state is not None else None,
+                            "refresh_status": refresh.get("status") if isinstance(refresh, dict) else None,
+                        }
+                    )
+                    await self._emit_action(record)
+                    await self._present_action_result(record, state, rec)
+                    return self._envelope(record, state, model_id, ctx)
+                finally:
+                    if lock is not None:
+                        lock.release()
         except DesktopBusy as exc:
-            return {"action_id": action_id, "status": STATUS_REFUSED, "effect": "none", "reason": str(exc)[:200]}
-        except StaleState as exc:
-            if model_id is not None:
-                await self._refresh(model_id)
-            latest = self.env.window(model_id).state_revision if model_id and model_id in self.env.windows else None
-            return {
-                "action_id": action_id,
-                "status": STATUS_STALE,
-                "effect": "none",
-                "reason": str(exc)[:200],
-                "state_revision": latest,
-                "next": "observe",
-            }
-        except (InvalidArguments, Refused, DriverUnavailable) as exc:
-            return {"action_id": action_id, "status": STATUS_REFUSED, "effect": "none", "reason": str(exc)[:200]}
-
-        if not isinstance(result, dict):
-            return {"action_id": action_id, "status": STATUS_UNKNOWN, "effect": "unconfirmed", "reason": "driver answered in an unknown shape"}
-        if not result.get("ok"):
-            status = result.get("status") if result.get("status") in (STATUS_REFUSED, STATUS_UNKNOWN) else STATUS_FAILED
-            return {
-                "action_id": action_id,
-                "status": status,
-                "effect": "none",
-                "reason": str(result.get("reason") or "the driver refused the action")[:200],
-            }
-
-        # Publish the new state before verification: the read-back is the
-        # evidence for both the caller and later actions.
-        refresh: dict | None = None
-        if model_id is not None and model_id in self.env.windows:
-            refresh = await self._refresh(model_id)
-            state = self.env.window(model_id)
-
-        verification: dict | None = None
-        if verify is not None and state is not None:
-            verification = self._verify_spec(state, rec, verify)
-            if verification["status"] == "satisfied":
-                status = STATUS_VERIFIED
-                effect = "confirmed"
-            elif verification["status"] == "unsatisfied":
-                status = STATUS_FAILED
-                effect = "sent_not_verified"
-            else:
-                status = STATUS_UNKNOWN
-                effect = "unconfirmed"
-        else:
-            status = STATUS_UNVERIFIED
-            effect = "unconfirmed"
-
-        record.update(
-            {
-                "status": status,
-                "effect": effect,
-                "verification": verification,
-                "state_revision": state.state_revision if state is not None else None,
-                "refresh_status": refresh.get("status") if isinstance(refresh, dict) else None,
-            }
-        )
-        await self._emit_action(record)
-
-        return {
-            "action_id": action_id,
-            "status": status,
-            "effect": effect,
-            "state_revision": state.state_revision if state is not None else None,
-            "verification": verification,
-            "state": self.env.project(window_id=model_id, task_id=ctx.task_id, task_revision=ctx.task_revision)
-            if (state is not None and model_id is not None)
-            else None,
-            "next": "continue" if status == STATUS_VERIFIED else "observe",
-        }
+            return self._refusal(action_id, STATUS_REFUSED, str(exc)[:200])
+        except Refused as exc:
+            # Lost authorization/scope/attempt before dispatch: no write happened.
+            return self._refusal(action_id, STATUS_REFUSED, str(exc)[:200])
 
     def _verify_spec(self, state: WindowState, rec: EntityRecord | None, verify: Any) -> dict:
         """Evaluate the gateway's verify spec against the refreshed state.
@@ -770,22 +1028,53 @@ class ComputerUseGateway:
         res = self.env.resolve_entity(entity_id)
         if res["status"] != "found":
             return {"status": res["status"], "reason": res.get("reason"), "entity_id": entity_id}
-        if len(self._subscriptions) >= MAX_SUBSCRIPTIONS:
-            return {"status": STATUS_REFUSED, "reason": "too many subscriptions"}
         try:
             ttl = int(ttl_ms if ttl_ms is not None else 60000)
         except (TypeError, ValueError):
             raise InvalidArguments("ttl_ms must be an integer") from None
         ttl = max(1000, min(ttl, 600000))
+        wanted = [str(f) for f in fields][:8] if isinstance(fields, list) else ["role", "name", "value"]
+        now = time.monotonic()
+        self._prune_subscriptions(now)
+        # One subscription per (task, entity, fields): a repeated subscribe
+        # renews the existing entry instead of piling up duplicates.
+        for sub_id, sub in self._subscriptions.items():
+            if (
+                sub.get("entity_id") == entity_id
+                and sub.get("task_id") == ctx.task_id
+                and sub.get("fields") == wanted
+            ):
+                sub["expires_at"] = now + ttl / 1000.0
+                sub["task_revision"] = int(ctx.task_revision)
+                sub["attempt_id"] = ctx.attempt_id
+                sub["scope_generation"] = ctx.scope_generation
+                if self.coordinator is not None:
+                    self.coordinator.mark_dirty(res["window_id"])
+                return {
+                    "status": "ok",
+                    "subscription_id": sub_id,
+                    "entity_id": entity_id,
+                    "window_id": res["window_id"],
+                    "ttl_ms": ttl,
+                    "renewed": True,
+                }
+        if len(self._subscriptions) >= MAX_SUBSCRIPTIONS:
+            return {"status": STATUS_REFUSED, "reason": "too many subscriptions"}
         sub_id = f"sub_{len(self._subscriptions) + 1:03d}"
         self._subscriptions[sub_id] = {
             "subscription_id": sub_id,
             "entity_id": entity_id,
             "window_id": res["window_id"],
-            "fields": [str(f) for f in fields][:8] if isinstance(fields, list) else ["role", "name", "value"],
-            "expires_at": time.monotonic() + ttl / 1000.0,
-            "created_at": time.monotonic(),
+            "task_id": ctx.task_id,
+            "task_revision": int(ctx.task_revision),
+            "attempt_id": ctx.attempt_id,
+            "scope_generation": ctx.scope_generation,
+            "fields": wanted,
+            "expires_at": now + ttl / 1000.0,
+            "created_at": now,
         }
+        if self.coordinator is not None:
+            self.coordinator.mark_dirty(res["window_id"])
         return {"status": "ok", "subscription_id": sub_id, "entity_id": entity_id, "window_id": res["window_id"], "ttl_ms": ttl}
 
     def subscription_view(self) -> list[dict]:
@@ -793,18 +1082,16 @@ class ComputerUseGateway:
 
         Returns entries shaped like the Overlay follow protocol:
         ``{"subscription_id", "entity_id", "window_id", "status": "upsert"|"remove",
-        "fields": {...}, "state_revision": ...}``.
+        "fields": {...}, "state_revision": ..., "fresh": bool}``.
         """
         now = time.monotonic()
+        self._prune_subscriptions(now)
         out: list[dict] = []
-        expired: list[str] = []
         for sub_id, sub in self._subscriptions.items():
-            if sub["expires_at"] <= now:
-                expired.append(sub_id)
-                continue
             res = self.env.resolve_entity(sub["entity_id"])
             if res["status"] == "found":
                 rec: EntityRecord = res["record"]
+                state: WindowState = res["window"]
                 fields = {}
                 for field in sub["fields"]:
                     if field == "value":
@@ -816,9 +1103,12 @@ class ComputerUseGateway:
                         "subscription_id": sub_id,
                         "entity_id": sub["entity_id"],
                         "window_id": res["window_id"],
+                        "task_id": sub.get("task_id"),
                         "status": "upsert",
                         "fields": fields,
-                        "state_revision": res["window"].state_revision,
+                        "state_revision": state.state_revision,
+                        "fresh": state.status == FRESH,
+                        "observed_at_ns": state.observed_at_ns,
                     }
                 )
             else:
@@ -827,13 +1117,151 @@ class ComputerUseGateway:
                         "subscription_id": sub_id,
                         "entity_id": sub["entity_id"],
                         "window_id": sub["window_id"],
+                        "task_id": sub.get("task_id"),
                         "status": "remove",
                         "reason": res["status"],
+                        "fresh": False,
                     }
                 )
-        for sub_id in expired:
-            self._subscriptions.pop(sub_id, None)
         return out
+
+    # ------------------------------------------------------------ annotate
+    async def annotate(
+        self,
+        ctx: TaskContext,
+        *,
+        op: str = "upsert",
+        annotation_id: str | None = None,
+        entity_id: str | None = None,
+        kind: str = "outline",
+        style: str = "accent",
+        label: str | None = None,
+        follow: bool = False,
+        ttl_ms: int | None = None,
+    ) -> dict:
+        """Model-facing ``desktop_annotate``: bounded, entity-bound overlays.
+
+        The model supplies only an entity id, plain text, a closed style/kind
+        enum and a bounded TTL; the gateway resolves the entity under the
+        current task/scope and derives the rectangle/identity itself. A
+        password-like or stale/ambiguous entity is refused. This is never a
+        permission confirmation and never writes to the desktop."""
+        self._require(ctx)
+        action = str(op or "upsert").strip().lower()
+        if action not in ("upsert", "remove", "clear"):
+            raise InvalidArguments("op must be upsert, remove or clear")
+        if action == "clear":
+            event = self.presentation.annotation_clear(task_id=ctx.task_id)
+            await self._publish_presentation(event)
+            return {"status": "ok", "op": "clear", "event_id": event["event_id"]}
+        if action == "remove":
+            if not isinstance(annotation_id, str) or not annotation_id.strip() or len(annotation_id) > 128:
+                raise InvalidArguments("remove needs a short annotation_id")
+            event = self.presentation.annotation_remove(annotation_id.strip(), task_id=ctx.task_id)
+            await self._publish_presentation(event)
+            return {"status": "ok", "op": "remove", "annotation_id": annotation_id.strip()}
+        # upsert
+        if not isinstance(entity_id, str) or not entity_id or len(entity_id) > 64:
+            raise InvalidArguments("upsert needs entity_id")
+        res = self.env.resolve_entity(entity_id)
+        if res["status"] != "found":
+            return {"status": res["status"], "reason": res.get("reason") or "entity not found"}
+        rec: EntityRecord = res["record"]
+        state: WindowState = res["window"]
+        if state.status != FRESH:
+            return {"status": STATUS_STALE, "reason": f"window is {state.status}"}
+        if rec.secure:
+            return {"status": STATUS_REFUSED, "reason": "password-like controls cannot be annotated"}
+        if rec.ambiguous:
+            return {"status": STATUS_AMBIGUOUS, "reason": "the target control is ambiguous"}
+        ann_id = annotation_id if isinstance(annotation_id, str) and annotation_id.strip() else f"ann-{entity_id}"
+        if len(ann_id) > 128:
+            raise InvalidArguments("annotation_id must be at most 128 characters")
+        out = self.presentation.annotation_upsert(
+            task_id=ctx.task_id,
+            task_revision=ctx.task_revision,
+            annotation_id=ann_id.strip(),
+            entity_id=entity_id,
+            window_id=res["window_id"],
+            state_revision=state.state_revision,
+            frame=rec.frame,
+            kind=kind,
+            style=style,
+            label=label,
+            follow=bool(follow),
+            ttl_ms=ttl_ms,
+        )
+        if out.get("status") != "ok":
+            return out
+        event = out["event"]
+        await self._publish_presentation(event)
+        if follow and self.coordinator is not None:
+            self.coordinator.mark_dirty(res["window_id"])
+        ann = event.get("annotation") or {}
+        return {
+            "status": "ok",
+            "op": "upsert",
+            "annotation_id": ann.get("annotation_id"),
+            "entity_id": entity_id,
+            "window_id": res["window_id"],
+            "kind": ann.get("kind"),
+            "style": ann.get("style"),
+            "ttl_ms": ann.get("ttl_ms"),
+            "event_id": event["event_id"],
+        }
+
+    async def presentation_events(self, since_seq: int = 0) -> list[dict]:
+        """Expire finished annotations and return trusted events after a seq."""
+        for event in self.presentation.expire():
+            await self._publish_presentation(event)
+        return self.presentation.events_since(since_seq)
+
+    # ---------------------------------------------------------- presentation
+    async def _publish_presentation(self, event: dict) -> None:
+        if self.on_presentation is None:
+            return
+        try:
+            out = self.on_presentation(event)
+            if isinstance(out, Awaitable):
+                await out
+        except Exception:  # noqa: BLE001 - presentation never breaks the action
+            pass
+
+    async def _present_action_started(self, record: dict, state: WindowState | None, rec: EntityRecord | None) -> None:
+        try:
+            event = self.presentation.action_started(
+                task_id=record["task_id"],
+                task_revision=int(record["task_revision"]),
+                action_id=record["action_id"],
+                action=record["action"],
+                entity_id=rec.entity_id if rec is not None else None,
+                window_id=record.get("window_id"),
+                state_revision=state.state_revision if state is not None else None,
+                frame=rec.frame if rec is not None else None,
+            )
+            await self._publish_presentation(event)
+        except Exception:  # noqa: BLE001
+            pass
+
+    async def _present_action_result(self, record: dict, state: WindowState | None, rec: EntityRecord | None) -> None:
+        try:
+            live = state.entities.get(rec.entity_id) if (state is not None and rec is not None) else None
+            frame = live.frame if live is not None else (rec.frame if rec is not None else None)
+            event = self.presentation.action_result(
+                task_id=record["task_id"],
+                task_revision=int(record["task_revision"]),
+                action_id=record["action_id"],
+                action=record["action"],
+                status=str(record.get("status") or "unknown"),
+                outcome=str(record.get("status") or "unknown"),
+                entity_id=rec.entity_id if rec is not None else None,
+                window_id=record.get("window_id"),
+                state_revision=state.state_revision if state is not None else None,
+                frame=frame,
+            )
+            await self._publish_presentation(event)
+        except Exception:  # noqa: BLE001
+            pass
 
     # ---------------------------------------------------------------- batch
     async def batch(
@@ -843,7 +1271,7 @@ class ComputerUseGateway:
         actions: list[dict],
         stop_on_failure: bool = True,
     ) -> dict:
-        self._require(ctx)
+        self._require(ctx, write=True)
         if not self.allow_batch:
             return {"status": STATUS_REFUSED, "reason": "batch actions are disabled"}
         if not isinstance(actions, list) or not actions:
@@ -882,24 +1310,50 @@ class ComputerUseGateway:
         reason: str | None = None
         stopped = False
         last_window: str | None = None
-        for index, step in enumerate(normalized):
-            # Precondition predicates are evaluated on the live state.
+        for step in normalized:
+            # Re-check the attempt and gate on every step: a pause/revise/stop
+            # between steps stops the batch before another write.
+            try:
+                self._require(ctx, write=True)
+            except Exception as exc:  # noqa: BLE001
+                stopped = True
+                reason = f"step {step['id']} stopped before dispatch: {str(exc)[:160]}"
+                results.append({"id": step["id"], "status": STATUS_REFUSED, "stage": "admission", "reason": reason})
+                break
+            target = step["window_id"]
+            if target is None and step["entity_id"]:
+                res = self.env.resolve_entity(step["entity_id"])
+                target = res.get("window_id")
+            if target is None:
+                target = self.env.active_window
+            # Fresh observation for the step: preconditions never trust a
+            # cached projection that may have changed while the model thought.
+            fresh_state: WindowState | None = None
+            if target is not None and target in self.env.windows and step["action"] != "launch":
+                try:
+                    await self._refresh(target)
+                    fresh_state = self.env.window(target)
+                except Exception as exc:  # noqa: BLE001
+                    stopped = True
+                    reason = f"step {step['id']} could not observe its target: {str(exc)[:160]}"
+                    results.append({"id": step["id"], "status": STATUS_STALE, "stage": "observe", "reason": reason})
+                    break
             if step["requires"] is not None:
                 req = step["requires"] if isinstance(step["requires"], list) else [step["requires"]]
-                target = step["window_id"]
-                if target is None and step["entity_id"]:
-                    res = self.env.resolve_entity(step["entity_id"])
-                    target = res.get("window_id")
-                if target is None:
-                    target = self.env.active_window
-                if target is not None and target in self.env.windows:
-                    state = self.env.window(target)
-                    pre = self._eval_predicates(state, req)
-                    if pre["status"] != "satisfied":
-                        stopped = True
-                        reason = f"step {step['id']} requires not satisfied ({step['action']})"
-                        results.append({"id": step["id"], "status": pre["status"] if pre["status"] != "satisfied" else "unknown", "stage": "requires"})
-                        break
+                if fresh_state is None:
+                    stopped = True
+                    reason = f"step {step['id']} requires a target window"
+                    results.append({"id": step["id"], "status": STATUS_UNKNOWN, "stage": "requires"})
+                    break
+                pre = self._eval_predicates(fresh_state, req)
+                if pre["status"] != "satisfied":
+                    stopped = True
+                    reason = f"step {step['id']} requires not satisfied ({step['action']})"
+                    results.append({"id": step["id"], "status": pre["status"], "stage": "requires"})
+                    break
+            expected_rev = step["expected_state_revision"]
+            if expected_rev is None and fresh_state is not None and step["action"] != "launch":
+                expected_rev = fresh_state.state_revision
             try:
                 out = await self.act(
                     ctx,
@@ -907,7 +1361,7 @@ class ComputerUseGateway:
                     entity_id=step["entity_id"],
                     window_id=step["window_id"],
                     args=step["args"],
-                    expected_state_revision=step["expected_state_revision"],
+                    expected_state_revision=expected_rev,
                     verify=step["verify"],
                     _allow_sensitive=False,
                 )
@@ -916,24 +1370,33 @@ class ComputerUseGateway:
             except Refused as exc:
                 out = {"status": STATUS_REFUSED, "reason": str(exc)[:200], "effect": "none"}
             results.append({"id": step["id"], **out})
-            if out.get("status") == STATUS_VERIFIED:
-                completed.append(step["id"])
-                verified.append(step["id"])
-            elif out.get("status") == STATUS_UNVERIFIED:
-                completed.append(step["id"])
             if out.get("state") and isinstance(out["state"].get("task_view"), dict):
                 last_window = out["state"]["task_view"].get("window_id") or last_window
-            if out.get("status") != STATUS_VERIFIED:
-                stopped = True
-                reason = reason or f"step {step['id']} stopped with status {out.get('status')}"
-                if stop_on_failure:
-                    break
+            status = out.get("status")
+            if status == STATUS_VERIFIED:
+                completed.append(step["id"])
+                verified.append(step["id"])
+                continue
+            if status == STATUS_UNVERIFIED:
+                completed.append(step["id"])
+            # Not verified: the batch stops unless the caller explicitly allows
+            # continuing past a definitely-not-sent failure.
+            stopped = True
+            reason = reason or f"step {step['id']} stopped with status {status}"
+            continue_safe = (
+                not stop_on_failure
+                and status in (STATUS_FAILED, STATUS_REFUSED)
+                and out.get("effect") == "none"
+            )
+            if not continue_safe:
+                break
         pending = [s["id"] for s in normalized if s["id"] not in completed]
         latest = None
         if last_window is not None and last_window in self.env.windows:
             latest = self.env.project(window_id=last_window, task_id=ctx.task_id, task_revision=ctx.task_revision)
+        ok = not stopped or (not stop_on_failure and not pending)
         return {
-            "status": "completed" if not stopped or (not stop_on_failure and not pending) else "stopped",
+            "status": "completed" if ok else "stopped",
             "completed_steps": completed,
             "verified_steps": verified,
             "pending_steps": pending,

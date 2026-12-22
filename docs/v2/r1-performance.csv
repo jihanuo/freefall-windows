@@ -1,0 +1,21 @@
+group,case,metric,iteration,value_ms,status,note
+B1,D01,list_windows_ms,1,24.9,measured_local_step,real Cua Driver 0.82.1; no model loop
+B1,D01,list_windows_ms,2,24.7,measured_local_step,real Cua Driver 0.82.1; no model loop
+B1,D01,list_windows_ms,3,23.7,measured_local_step,real Cua Driver 0.82.1; no model loop
+B1,D01,list_windows_ms,4,27.1,measured_local_step,real Cua Driver 0.82.1; no model loop
+B1,D01,list_windows_ms,5,27.6,measured_local_step,real Cua Driver 0.82.1; no model loop
+B1,D02,observe_ms,1,79.3,measured_local_step,real Cua Driver 0.82.1; no model loop
+B1,D02,observe_ms,2,111.0,measured_local_step,real Cua Driver 0.82.1; no model loop
+B1,D02,observe_ms,3,109.2,measured_local_step,real Cua Driver 0.82.1; no model loop
+B1,D02,observe_ms,4,112.9,measured_local_step,real Cua Driver 0.82.1; no model loop
+B1,D02,observe_ms,5,116.1,measured_local_step,real Cua Driver 0.82.1; no model loop
+B1,D03,set_value_act_ms,1,134.3,measured_local_step,real Cua Driver 0.82.1; no model loop
+B1,D03,set_value_act_ms,2,144.8,measured_local_step,real Cua Driver 0.82.1; no model loop
+B1,D03,set_value_act_ms,3,115.8,measured_local_step,real Cua Driver 0.82.1; no model loop
+B1,D03,set_value_act_ms,4,112.7,measured_local_step,real Cua Driver 0.82.1; no model loop
+B1,D03,set_value_act_ms,5,114.2,measured_local_step,real Cua Driver 0.82.1; no model loop
+B0,legacy,e2e_task_ms,,,,not_run,OpenCode/DeepSeek unavailable in this environment
+B1,e2e_task_ms,task_wall_ms,,,,blocked,OpenCode/DeepSeek unavailable in this environment
+B2,e2e_task_ms,task_wall_ms,,,,not_run,no model loop
+B3,e2e_task_ms,task_wall_ms,,,,not_run,no model loop
+B4,e2e_task_ms,task_wall_ms,,,,not_run,no model loop

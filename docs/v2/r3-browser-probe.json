@@ -1,0 +1,32 @@
+{
+  "schema": "aivela.desktop.v2.r3-browser-probe",
+  "generated_at": "2026-12-22T19:55:34+0800",
+  "browser_candidates": {
+    "msedge": "148.0.3967.83",
+    "chrome": null
+  },
+  "cua_driver": "D:\\tools\\cua-driver-0.82.1\\cua-driver.exe",
+  "cua_isolated_route": {
+    "elapsed_s": 24.58,
+    "status": "refused",
+    "refusal_code": "browser_route_unavailable",
+    "refusal_message": "isolated browser did not expose a loopback DevTools endpoint before timeout",
+    "hint": "This window has no browser-tool route. Act on it through the accessibility tree instead: get_window_state, then click or set_value by element_token."
+  },
+  "playwright": {
+    "package_installed": true,
+    "install_attempt": "blocked: pip install playwright==1.56.0 failed with ENOSPC (D: drive 0 bytes free; venv is on D:)",
+    "disk_free_gb": {
+      "D:/": 0.0,
+      "C:/": 33.26
+    },
+    "driver_runtime": "invalid: partially installed because pip hit ENOSPC (node driver fails to start with WinError 193 '%1 is not a valid Win32 application')",
+    "launch_test": {
+      "ok": false,
+      "error": "WinError 193 launching the partially installed Playwright driver"
+    }
+  },
+  "adapter_status": "blocked",
+  "allowed": false,
+  "note": "Cua isolated_new browser route refused (browser_route_unavailable). A Playwright install attempt was partially written before ENOSPC on D: (0 GB free) and its driver runtime is invalid; the venv cannot be repaired on this disk. The managed browser adapter is therefore blocked/not enabled. No user browser profile is ever attached or read. D09/V206/V207 remain gaps and cross-app browser closure must not be claimed."
+}

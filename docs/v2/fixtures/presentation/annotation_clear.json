@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "event_id": "evt_7",
+  "kind": "annotation.clear",
+  "seq": 7,
+  "session_generation": 3,
+  "scope_generation": 4,
+  "ts": 1797940524.64,
+  "task_id": "t_1",
+  "reason": "clear",
+  "generation": 3,
+  "seq_cleared": 7
+}
