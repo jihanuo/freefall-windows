@@ -304,6 +304,8 @@ class ComputerUseGateway:
         self._stopped_reason: str | None = None
         self._started = False
         self._closed = False
+        self._dispatch_fence_checks = 0
+        self._dispatch_fence_refusals = 0
 
     # ---------------------------------------------------------------- life
     async def start(self) -> None:
@@ -1391,6 +1393,24 @@ class ComputerUseGateway:
                             )
 
                     await self._present_action_started(record, state, rec)
+                    # V3 final dispatch fence: after every await and journal step,
+                    # immediately before the native call, re-check the immutable
+                    # task/attempt/scope/lease state. A cancellation or revision
+                    # that landed during presentation/journal must not dispatch.
+                    self._dispatch_fence_checks += 1
+                    try:
+                        self._require(ctx, write=True)
+                    except Refused as exc:
+                        self._dispatch_fence_refusals += 1
+                        record.update({
+                            "status": STATUS_REFUSED,
+                            "effect": "none",
+                            "reason": str(exc)[:200],
+                            "state_revision": state.state_revision if state is not None else None,
+                        })
+                        await self._emit_action(record)
+                        await self._present_action_result(record, state, rec)
+                        return self._envelope(record, state, model_id, ctx)
                     try:
                         result = await self.driver.invoke(
                             state.key if state is not None else None,
@@ -1657,6 +1677,7 @@ class ComputerUseGateway:
         label: str | None = None,
         follow: bool = False,
         ttl_ms: int | None = None,
+        response_id: str | None = None,
     ) -> dict:
         """Model-facing ``desktop_annotate``: bounded, entity-bound overlays.
 
@@ -1709,6 +1730,7 @@ class ComputerUseGateway:
             label=label,
             follow=bool(follow),
             ttl_ms=ttl_ms,
+            response_id=response_id,
         )
         if out.get("status") != "ok":
             return out

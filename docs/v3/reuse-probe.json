@@ -1,0 +1,67 @@
+{
+  "schema_version": 1,
+  "probe": "aivela-v3-capability",
+  "platform": {
+    "system": "Windows",
+    "release": "11",
+    "machine": "AMD64",
+    "python": "3.12.16",
+    "executable": "D:\\freefall\\.venv\\Scripts\\python.exe"
+  },
+  "audio_asr": {
+    "streaming_pipeline": true,
+    "existing_stt_protocol": true,
+    "sherpa_onnx_installed": false,
+    "silero_vad_installed": false,
+    "sounddevice_installed": false,
+    "platform": "win32",
+    "note": "WAV replay + existing STT adapter are available; optional runtimes are probed, not auto-installed."
+  },
+  "playwright": {
+    "installed": true,
+    "version": "1.56.0"
+  },
+  "pywin32": {
+    "installed": true,
+    "version": "312"
+  },
+  "office_com": {
+    "excel_progid_present": true,
+    "word_progid_present": true,
+    "note": "ProgID presence only; no Office app was launched by this probe."
+  },
+  "cua_driver": {
+    "discovered": "D:\\tools\\cua-driver-0.82.1\\cua-driver.exe",
+    "available": true,
+    "expected_version": "0.82.1",
+    "license": "MIT (external driver, not bundled in this tree)"
+  },
+  "opencode": {
+    "path": "D:\\tools\\opencode-1.19.6\\opencode.exe",
+    "available": true,
+    "version": "1.19.6",
+    "expected_version": "1.19.6"
+  },
+  "webview2": {
+    "version": "159.0.4402.78",
+    "available": true
+  },
+  "optional_reuse": {
+    "sherpa_onnx": {
+      "installed": false,
+      "license_note": "check upstream + model weights before adding"
+    },
+    "silero_vad": {
+      "installed": false,
+      "license_note": "check upstream before adding"
+    },
+    "pipecat": {
+      "installed": false,
+      "license_note": "not needed while existing sources/VAD suffice"
+    },
+    "paddleocr": {
+      "installed": false
+    }
+  },
+  "no_secrets_read": true
+}

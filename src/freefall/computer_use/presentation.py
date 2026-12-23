@@ -237,6 +237,7 @@ class PresentationHub:
         label: str | None = None,
         follow: bool = False,
         ttl_ms: int | None = None,
+        response_id: str | None = None,
     ) -> dict:
         ann_id = str(annotation_id or "").strip()
         if not ann_id or len(ann_id) > 128:
@@ -272,6 +273,7 @@ class PresentationHub:
                     "label": sanitize_label(label),
                     "follow": bool(follow),
                     "ttl_ms": ttl,
+                    "response_id": str(response_id)[:128] if isinstance(response_id, str) and response_id.strip() else None,
                     "generation": self.session_generation,
                     "seq": 0,
                 },
@@ -332,9 +334,21 @@ class PresentationHub:
                     label=ann.get("label"),
                     follow=True,
                     ttl_ms=ann.get("ttl_ms"),
+                    response_id=ann.get("response_id"),
                 )
                 if event.get("status") == "ok":
                     emitted.append(event["event"])
+        return emitted
+
+    def invalidate_response(self, response_id: str, *, reason: str = "response superseded") -> list[dict]:
+        """Remove annotations belonging to a cancelled/superseded live answer."""
+        rid = str(response_id or "")
+        emitted: list[dict] = []
+        if not rid:
+            return emitted
+        for ann_id, ann in list(self._annotations.items()):
+            if ann.get("response_id") == rid:
+                emitted.append(self.annotation_remove(ann_id, task_id=ann.get("task_id"), reason=reason))
         return emitted
 
     def drop_task(self, task_id: str) -> None:
