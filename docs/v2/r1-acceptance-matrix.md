@@ -20,7 +20,7 @@ NOT RUN = not attempted; UNSUPPORTED = deliberately not supported.
 | V202 | Calculator input/result | NOT PASSED (real attempt) | 2026-12-23 real Drive-scope attempt with UWP Calculator: the bound window became `stale` / the ApplicationFrameHost frame exposed an empty UI tree; model could not complete 137+286=423 and no success is claimed. Background scope `win::find_target("calculatorapp")` also failed in the harness (UWP frame/image binding). Evidence: `docs/v2/real-e2e-calc-attempt-2026-12-23.json`. |
 | V203 | Two same-title windows, model picks/operates without crosstalk | PARTIAL | Real-device probe D01 PASS (structured driver, isolated writes); model selection not run. |
 | V204 | Move/refresh window, stale token rejected, continue with new target | PARTIAL | Real-device probe D04 PASS (move, rebuild, close/reopen); gateway adds lease-inner refresh + expected revision; model re-plan not run. |
-| V205 | Explorer create/organise test folder | NOT RUN | No real model loop; no Explorer fixture run. |
+| V205 | Explorer create/organise test folder | PASS (real) | 2026-12-23 real Drive-scope run: real model used File Explorer New -> Folder and named it `V205-F024D7`; the harness verified the folder exists on disk (`D:	ools\e2e-run-v2\calc205-fixture-b226\V205-F024D7`), result card reported it, no orphan Cua/OpenCode children (`docs/v2/real-e2e-explorer-2026-12-23.json`). Some model actions journaled honestly unknown/failed without verify specs. |
 | V206 | Managed browser localhost form fill/readback | PASS (real) | 2026-12-23: official Playwright 1.56.0 managed isolated adapter (`drivers/browser.py`) launched system Edge with a temporary profile (no user profile/cookies/history), opened loopback fixture form, exposed DOM controls as a Managed Browser virtual window via the existing gateway; real model filled Name/Email (verified), clicked Submit → sensitive target requested the trusted confirmation card → real confirm IPC approval (`confirm.request`/`confirm.reply`) → page result text `submitted:Ada Lovelace:ada@example.test` read back (`docs/v2/real-e2e-browser-2026-12-23.json`). Adapter probe regenerated `docs/v2/r3-browser-probe.json` (`adapter_status=available`). |
 | V207 | Browser data → Notepad report | PASS (real) | 2026-12-23 in the same real run: model read the browser result text and wrote `Report: submitted:Ada Lovelace:ada@example.test` into an open Notepad fixture, saved via File > Save, and the harness verified the exact bytes on disk; no orphan Cua/OpenCode children (`docs/v2/real-e2e-browser-2026-12-23.json`). |
 | V208 | Excel (optional) | BLOCKED / optional | Office fixture not verified on this machine. |
@@ -50,10 +50,11 @@ NOT RUN = not attempted; UNSUPPORTED = deliberately not supported.
 
 ## Not implemented / limitations
 
-- Real DeepSeek/OpenCode loop: Notepad smoke, V201 save-file ×3, V206 managed
-  browser localhost form + real confirmation approval, and V207 browser→Notepad
-  report now pass on real device. Calculator/Explorer (V202/V205), model
-  steering/recovery (V209–V211), and real Stop/Esc×2 injection are still not run.
+- Real DeepSeek/OpenCode loop: Notepad smoke, V201 save-file ×3, V205 Explorer
+  folder creation, V206 managed browser localhost form + real confirmation
+  approval, V207 browser→Notepad report and V212 two-task queue now pass on real
+  device. V202 Calculator attempt did not pass (UWP stale/empty tree); model
+  steering/recovery (V209–V211) and real Stop/Esc×2 injection are still not run.
 - Managed browser adapter is implemented via official Playwright with a temporary
   profile and loopback-only URLs (V206/V207 PASS); Drive scope with explicit
   consent was used because the cross-app task allows browser + Notepad. Background

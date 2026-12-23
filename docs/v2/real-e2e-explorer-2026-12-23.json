@@ -1,0 +1,47 @@
+{
+  "run_id": "r1-2026-12-23-explorer",
+  "date": "2026-12-23",
+  "kind": "real_device_real_model",
+  "scope": "V205 real UI -> OpenCode 1.19.6/DeepSeek -> Cua 0.82.1 structured -> File Explorer creates a new test folder",
+  "environment": {
+    "os": "Windows 11 10.0.26300",
+    "app": "D:\u0007ivela\\clients\target\\debug\u0007ivela.exe",
+    "planner": "opencode 1.19.6 + deepseek:deepseek-flash",
+    "computer_use": "Cua Driver 0.82.1 structured, Drive scope (explicit consent)"
+  },
+  "results": {
+    "folder": "V205-F024D7",
+    "fixture": "D:\\tools\\e2e-run-v2\\calc\\v205-fixture-b226",
+    "folder_exists_on_disk": true,
+    "result_ok": true,
+    "result_text": "已在“v205-fixture-b226”窗口的工具栏中选择“新建”→“文件夹”，并将新建的文件夹命名为 **V205-F024D7**。该文件夹已出现在文件列表中，类型为“文件夹”，且为当前选中的项目。",
+    "journal": [
+      [
+        "act_001_3a7fa8",
+        "desktop:invoke",
+        "unknown"
+      ],
+      [
+        "act_002_33a61c",
+        "desktop:invoke",
+        "unknown"
+      ],
+      [
+        "act_004_7cf49a",
+        "desktop:set_value",
+        "failed"
+      ],
+      [
+        "act_005_f2c459",
+        "desktop:press_key",
+        "unknown"
+      ]
+    ],
+    "orphan_cua": [],
+    "orphan_opencode": []
+  },
+  "notes": [
+    "The model used the Explorer command bar New -> Folder and renamed it; the harness verified the folder exists on disk. Some journal rows are honestly unknown/failed because the model actions carried no verify spec (invoke) or the inline rename used press_key; no mock was substituted.",
+    "Fixture folder screen title contained the temp path and the created folder; Explorer windows were closed after the run."
+  ]
+}
