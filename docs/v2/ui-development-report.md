@@ -130,9 +130,8 @@ manual/real-desktop check (see acceptance matrix).
   action-category overlays while keeping confirmations/Stop visible. Pure
   geometry/persistence tests pass; Windows focus assist is not detected and a
   live fullscreen task probe was not run.
-- Not yet verified: mixed-DPI multi-monitor, real screen reader, live
-  fullscreen/focus task probe, live drag re-test (see
-  `docs/v2/ui-acceptance-matrix.md`).
+- 2026-12-23 (latest): `SHQueryUserNotificationState` detection covers presentation/Focus Assist/quiet hours in addition to foreground fullscreen; floating aria-labels now re-translate on every render (fixed stale OS-language aria label caught by the AX-tree check); `ui_snapshot.py` passes 13/13 baselines plus accessibility-tree and auto-quiet switch checks; real Stop button and Esc×2 runs pass; two-brand concurrent GUI smoke passes.
+- Not yet verified: mixed-DPI multi-monitor, external NVDA/Narrator screen reader, live fullscreen/Focus-Assist task probe, live drag re-test (see `docs/v2/ui-acceptance-matrix.md`).
 
 ## Rollback
 

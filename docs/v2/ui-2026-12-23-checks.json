@@ -1,0 +1,17 @@
+{
+  "run_id": "ui-2026-12-23-checks",
+  "date": "2026-12-23",
+  "kind": "real_device_ui",
+  "scope": "ui_snapshot.py v2 invariants, baseline 13/13, accessibility tree, auto-quiet settings and i18n aria-label consistency",
+  "results": {
+    "checks": "passed",
+    "baselines": "13/13 (mean diff 0.00, v2-settings 0.03)",
+    "auto_quiet_switch": "present, default checked, toggles persisted through Rust and restored",
+    "ax_tree": "floating button Ask Aivie…, task Pause/Stop, quick textbox accessible name matches visible language",
+    "fixed": "floating.js translateChromeTexts now runs every render so quick input aria-label follows snapshot language; FL_TEXT send/holdToTalk labels localized"
+  },
+  "notes": [
+    "Real Chromium accessibility tree (Accessibility.getFullAXTree) verified; external NVDA/Narrator screen reader not installed/run.",
+    "Screenshots in out/ui-snapshots and baselines in scripts/acceptance/ui_baseline updated for intentional brand-v3/tint changes."
+  ]
+}

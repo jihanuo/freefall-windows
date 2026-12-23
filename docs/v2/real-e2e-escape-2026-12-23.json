@@ -1,0 +1,21 @@
+{
+  "run_id": "r1-2026-12-23-escape",
+  "date": "2026-12-23",
+  "kind": "real_device",
+  "scope": "V214/UI10 real Esc x2 injection via OS keyboard hook while a real task is active",
+  "results": {
+    "sentinel": "ESC-OK-4687D364",
+    "task_pill_seen_before_escape": true,
+    "task_cleared_after_escape": true,
+    "clear_elapsed_s": 0.25,
+    "journal_count": 0,
+    "no_new_actions_after_stop": true,
+    "ok": true,
+    "orphan_cua": [],
+    "orphan_opencode": [],
+    "note": "summary.json was later overwritten by the Stop-button run sharing the escape temp dir; values are from the run log (escape-e2e.log) at 2026-12-23 23:08."
+  },
+  "notes": [
+    "Two Esc keydown/keyup events with dwExtraInfo=0 were injected with keybd_event; the app cleared the task pill in ~0.25s, no further journal actions were written, and no orphan Cua/OpenCode processes remained."
+  ]
+}

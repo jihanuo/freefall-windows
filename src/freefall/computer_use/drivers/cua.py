@@ -265,6 +265,26 @@ def normalize_element(raw: dict) -> dict:
     return out
 
 
+def drop_frame_host_duplicates(windows: list[WindowInfo]) -> list[WindowInfo]:
+    """Hide UWP ApplicationFrameHost frames when the hosted app window with
+    the same title is present. Cua lists both the frame and the app window;
+    exposing both makes a model pick the empty frame window and turn the real
+    app window stale. A frame without a matching app window is kept."""
+    app_titles = {
+        (w.title or "").strip().casefold()
+        for w in windows
+        if "applicationframehost" not in (w.app_name or "").casefold() and (w.title or "").strip()
+    }
+    return [
+        w
+        for w in windows
+        if not (
+            "applicationframehost" in (w.app_name or "").casefold()
+            and (w.title or "").strip().casefold() in app_titles
+        )
+    ]
+
+
 class CuaDriver:
     """The Cua Driver as a ``ComputerDriver`` over stdio MCP."""
 
@@ -506,7 +526,7 @@ class CuaDriver:
         for pair in list(self._live):
             if pair not in present:
                 self._live.pop(pair, None)
-        return out
+        return drop_frame_host_duplicates(out)
 
     async def observe_window(
         self,

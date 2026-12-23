@@ -1,0 +1,61 @@
+{
+  "run_id": "r1-2026-12-23-stopbutton",
+  "date": "2026-12-23",
+  "kind": "real_device",
+  "scope": "UI10/V214 real floating task-pill Stop button (cancel) while a real task is active",
+  "results": {
+    "sentinel": "ESC-OK-DF03F2AA",
+    "task_pill_seen_before_stop": true,
+    "stop_button_clicked": true,
+    "stop_clicked_at": 1798036244.8063362,
+    "snapshot_after_stop": {
+      "surface": "capsule",
+      "task": {
+        "id": "oc_1",
+        "phase": "idle",
+        "revision": 0,
+        "source": "aivela",
+        "title": "In the open Notepad window, replace the entire document text with exactly ESC-OK-DF03F2AA, then verify it by reading the",
+        "total": null,
+        "verified_count": 0
+      },
+      "run": {
+        "app": "notepad",
+        "finished_at": 1798036244.807336,
+        "id": "oc_1",
+        "last_error": "",
+        "mode": "background",
+        "phase": "cancelled",
+        "result_summary": "Cancelled",
+        "revision": 0,
+        "started_at": 1798036242.798216,
+        "steps": [],
+        "title": "In the open Notepad window, replace the entire document text with exactly ESC-OK-DF03F2AA, then verify it by reading the",
+        "total": null,
+        "updated_at": 1798036244.807336,
+        "verified_count": 0
+      },
+      "capabilities": {
+        "cancel": true,
+        "pause": true,
+        "resume": true,
+        "revise": true,
+        "target_tracking": true
+      },
+      "notice": null,
+      "session_detail": "Stopped"
+    },
+    "task_cleared_after_stop": true,
+    "clear_elapsed_s": 0.26,
+    "journal_after_stop": [],
+    "no_new_actions_after_stop": true,
+    "journal_count": 0,
+    "orphan_cua": [],
+    "orphan_opencode": [],
+    "ok": true
+  },
+  "notes": [
+    "The real Stop button was clicked through the floating UI DOM; the task pill cleared in 0.26s, task phase became idle, run phase cancelled, session detail Stopped, and no further journal rows appeared.",
+    "The floating Stop button cancels the current task; global Esc twice stops the whole session/client as verified separately."
+  ]
+}

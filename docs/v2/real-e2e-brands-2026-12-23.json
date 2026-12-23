@@ -1,0 +1,22 @@
+{
+  "run_id": "r1-2026-12-23-brands",
+  "date": "2026-12-23",
+  "kind": "real_device_smoke",
+  "scope": "UI14 two-brand concurrent GUI smoke (Aivela + Freefall for Windows)",
+  "results": {
+    "freefall_alive": true,
+    "aivela_alive": true,
+    "freefall_windows": [
+      "Freefall"
+    ],
+    "aivela_windows": [
+      "Aivela Overlay",
+      "Aivela Floating"
+    ],
+    "settings_files_separate": true,
+    "same_appdata_root": true
+  },
+  "notes": [
+    "Launched both debug apps concurrently under one APPDATA root with separate Aivela/ and Freefall/ settings files and the Aivela instance mutex override; both stayed alive with their own windows and settings. Cross-brand task/hotkey contention and real model actions in both simultaneously were not run."
+  ]
+}

@@ -143,7 +143,8 @@ watch → overlay presentation bridge, headless Edge fixture screenshots.
 - Managed browser adapter: implemented and V206/V207 pass (see above); Drive
   scope with explicit consent was used for the cross-app run.
 - Multi-task queue: bounded per-origin FIFO implemented and real V212 queue run passes (2026-12-23); parallel resource-tagged background classes remain future work.
-- V202 Calculator real attempt did not pass (UWP Calculator window tree stale/empty in Drive scope; `docs/v2/real-e2e-calc-attempt-2026-12-23.json`); V205 Explorer folder creation passes (`docs/v2/real-e2e-explorer-2026-12-23.json`).
+- V202 Calculator: earlier attempt failed on duplicate ApplicationFrameHost frames (stale/empty tree); fixed by `drop_frame_host_duplicates` in CuaDriver.list_windows and V202 now passes (`docs/v2/real-e2e-calc-2026-12-23.json`). V205 Explorer folder creation passes (`docs/v2/real-e2e-explorer-2026-12-23.json`).
+- V214/UI10 real Stop button + Esc×2 injection pass (`docs/v2/real-e2e-stopbutton-2026-12-23.json`, `docs/v2/real-e2e-escape-2026-12-23.json`).
 - Released: WinEvent dirty hints are wired (Rust WinEvent → `window.dirty` →
   gateway/coordinator debounce) on 2026-12-23; real-desktop dirty-hint timing
   not separately measured.

@@ -426,3 +426,27 @@ def test_gateway_mark_windows_dirty_marks_subscribed_matching_pid_and_coalesces(
         assert gw.coordinator is None
 
     run(go())
+
+
+def test_cua_drops_application_frame_duplicates():
+    from freefall.computer_use.contracts import WindowInfo, WindowKey
+    from freefall.computer_use.drivers.cua import drop_frame_host_duplicates
+
+    def win(app, title, pid):
+        return WindowInfo(
+            key=WindowKey(platform="windows", desktop_session="1", pid=pid, process_start="1", native_window_id="1"),
+            title=title, app_name=app,
+        )
+
+    rows = [
+        win("ApplicationFrameHost.exe", "Calculator", 10),
+        win("CalculatorApp.exe", "Calculator", 11),
+        win("ApplicationFrameHost.exe", "Settings", 12),  # no app window: keep frame
+        win("Notepad.exe", "Notes", 13),
+    ]
+    out = drop_frame_host_duplicates(rows)
+    assert [(w.app_name, w.title) for w in out] == [
+        ("CalculatorApp.exe", "Calculator"),
+        ("ApplicationFrameHost.exe", "Settings"),
+        ("Notepad.exe", "Notes"),
+    ]
