@@ -1,6 +1,7 @@
 """One app, one task store and at most one acting turn at a time."""
 
 import asyncio
+import inspect
 import json
 import math
 import struct
@@ -321,6 +322,9 @@ class Session:
         # user's task, or None to keep the native planner. Never set by
         # Freefall itself; the public brain has no product dependency.
         self.task_submitter = None
+        # Optional embedding hook (Aivela's production runtime): called with
+        # the bound target app's pid on a coalesced WinEvent dirty hint.
+        self.window_dirty_hook = None
         # Transcribes push to talk in the pause before the keys are released
         # (audio/early.py); one per recording, handed to listen() at the end.
         # It only transcribes: nothing is planned or run before the release.
@@ -826,6 +830,15 @@ class Session:
                     # Typed by the user, unless it is a History replay: a replayed
                     # title may be model text, so it never becomes a user task.
                     await self.start(d["text"], user=not replay)
+            case "window.dirty":
+                pid = d.get("pid")
+                if type(pid) is not int or not 1 <= pid <= 0xFFFFFFFF:
+                    raise ValueError("invalid window dirty pid")
+                hook = getattr(self, "window_dirty_hook", None)
+                if callable(hook):
+                    result = hook(pid)
+                    if inspect.isawaitable(result):
+                        await result
             case "client.state":
                 held = d.get("held", [])
                 if not isinstance(held, list) or not all(isinstance(k, str) for k in held):

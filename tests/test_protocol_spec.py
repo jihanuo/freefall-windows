@@ -145,21 +145,26 @@ def received_by_brain() -> set[str]:
 def emitted_by_brain() -> dict[str, list[tuple[str, set[str] | None]]]:
     """event -> [(where, keyword names or None when **kwargs hide them)]."""
     out: dict[str, list] = {}
-    for path in sorted(PKG.rglob("*.py")):
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-        for node in ast.walk(tree):
-            if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)):
-                continue
-            if node.func.attr == "emit" and node.args:
-                kind = _const(node.args[0])
-            elif node.func.attr == "request" and len(node.args) >= 2:
-                kind = _const(node.args[1])
-            else:
-                continue
-            if kind is None:
-                continue
-            names = None if any(k.arg is None for k in node.keywords) else {k.arg for k in node.keywords}
-            out.setdefault(kind, []).append((f"{path.relative_to(PKG)}:{node.lineno}", names))
+    roots = [PKG]
+    product = ROOT / "src" / "aivela"
+    if product.is_dir():
+        roots.append(product)
+    for root in roots:
+        for path in sorted(root.rglob("*.py")):
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            for node in ast.walk(tree):
+                if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)):
+                    continue
+                if node.func.attr == "emit" and node.args:
+                    kind = _const(node.args[0])
+                elif node.func.attr == "request" and len(node.args) >= 2:
+                    kind = _const(node.args[1])
+                else:
+                    continue
+                if kind is None:
+                    continue
+                names = None if any(k.arg is None for k in node.keywords) else {k.arg for k in node.keywords}
+                out.setdefault(kind, []).append((f"{path.relative_to(root)}:{node.lineno}", names))
     return out
 
 
@@ -169,7 +174,12 @@ def test_brain_receives_exactly_the_client_events():
 
 def test_brain_emits_exactly_the_brain_events_with_known_fields():
     emitted = emitted_by_brain()
-    assert set(emitted) == set(events(B2C))
+    expected = set(events(B2C))
+    if not (ROOT / "src" / "aivela").is_dir():
+        # runtime.ready/stopped are emitted by the optional product hook
+        # (aivela.integration.production), not by the base freefall package.
+        expected -= {"runtime.ready", "runtime.stopped"}
+    assert set(emitted) == expected
     for kind, sites in emitted.items():
         schema = DEFS[events(B2C)[kind]]
         props, required = set(schema["properties"]), set(schema.get("required", []))

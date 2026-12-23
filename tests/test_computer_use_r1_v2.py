@@ -259,3 +259,170 @@ def test_refresh_coordinator_is_idle_without_subscriptions():
             await gw.close()
 
     run(go())
+
+# ------------------------------------------------------------ confirmations
+
+
+def test_confirmation_approval_is_bound_and_consumed_once():
+    from freefall.computer_use.gateway import _sensitive_window_action
+
+    async def go():
+        requests: list[dict] = []
+        records: list[dict] = []
+
+        async def confirm(request):
+            requests.append(dict(request))
+            return True
+
+        gw, driver = gateway(
+            request_confirmation=confirm,
+            on_action=lambda record: records.append(dict(record)),
+        )
+        wid = (await gw.list_windows(ctx()))["windows"][0]["window_id"]
+        view = await gw.observe(ctx(), window_id=wid)
+        delete = next(c for c in view["task_view"]["controls"] if c["name"] == "删除")
+        rev = view["task_view"]["state_revision"]
+        out = await gw.act(
+            ctx(), entity_id=delete["entity_id"], action="invoke",
+            expected_state_revision=rev, _allow_sensitive=False,
+        )
+        assert out["status"] in ("executed_unverified", "verified"), out
+        assert len(requests) == 1, requests
+        req = requests[0]
+        assert req["confirmation_id"].startswith("cfl_")
+        assert req["task_id"] == "t1" and req["action"] == "invoke"
+        assert "删除" in req["summary"] and "delete" not in req["summary"].lower()
+        assert any(c[0] == "invoke" for c in driver.calls)
+        assert records and records[-1].get("confirmed") is True
+        assert getattr(gw, "_confirmations") == {}
+        # A stale replay of the same confirmation id is not accepted.
+        assert gw._consume_confirmation(
+            req["confirmation_id"], ctx(), action="invoke", rec=None, state=None,
+            model_id=None, args={}, expected_state_revision=None, verify=None,
+        ) is False
+        # Hotkey / launch policy (window actions, not only entity actions).
+        out = await gw.act(ctx(), action="launch", args={"name": "powershell"})
+        assert out["status"] == "refused" and out["effect"] == "none"
+        assert "blocked by policy" in out["reason"]
+        status, _why = _sensitive_window_action("hotkey", {"keys": ["win", "l"]})
+        assert status == "needs_confirmation"
+        out = await gw.act(ctx(), action="hotkey", window_id=wid, args={"keys": ["win", "l"]})
+        assert out["status"] in ("executed_unverified", "verified"), out
+        assert len(requests) == 2 and requests[-1]["action"] == "hotkey"
+
+    run(go())
+
+
+def test_confirmation_decline_blocks_dispatch_and_pause_cancels_wait():
+    async def go():
+        async def decline(_request):
+            return False
+
+        gw, driver = gateway(request_confirmation=decline)
+        wid = (await gw.list_windows(ctx()))["windows"][0]["window_id"]
+        view = await gw.observe(ctx(), window_id=wid)
+        delete = next(c for c in view["task_view"]["controls"] if c["name"] == "删除")
+        rev = view["task_view"]["state_revision"]
+        out = await gw.act(ctx(), entity_id=delete["entity_id"], action="invoke", expected_state_revision=rev)
+        assert out["status"] == "refused" and not any(c[0] == "invoke" for c in driver.calls)
+        assert "declined" in out["reason"]
+
+        started = asyncio.Event()
+
+        async def wait_forever(_request):
+            started.set()
+            await asyncio.sleep(30)
+            return True
+
+        gw2, driver2 = gateway(request_confirmation=wait_forever)
+        wid2 = (await gw2.list_windows(ctx()))["windows"][0]["window_id"]
+        view2 = await gw2.observe(ctx(), window_id=wid2)
+        delete2 = next(c for c in view2["task_view"]["controls"] if c["name"] == "删除")
+        rev2 = view2["task_view"]["state_revision"]
+        call = asyncio.create_task(
+            gw2.act(ctx(), entity_id=delete2["entity_id"], action="invoke", expected_state_revision=rev2)
+        )
+        await asyncio.wait_for(started.wait(), timeout=2)
+        gw2.cancel_task_confirmations("t1")
+        out2 = await asyncio.wait_for(call, timeout=2)
+        assert out2["status"] == "refused" and "changed" in out2["reason"]
+        assert not any(c[0] == "invoke" for c in driver2.calls)
+        gw2.emergency_stop("test stop")
+        with pytest.raises(Exception):
+            await gw2.list_windows(ctx())
+
+    run(go())
+
+
+def test_confirmation_rejected_when_target_changed_while_waiting():
+    async def go():
+        holder = {}
+
+        async def confirm(_request):
+            # The user edits the window while the confirmation card is open.
+            driver = holder["driver"]
+            driver.elements[0]["value"] = "edited while confirming"
+            return True
+
+        gw, driver = gateway(request_confirmation=confirm)
+        holder["driver"] = driver
+        wid = (await gw.list_windows(ctx()))["windows"][0]["window_id"]
+        view = await gw.observe(ctx(), window_id=wid)
+        delete = next(c for c in view["task_view"]["controls"] if c["name"] == "删除")
+        out = await gw.act(
+            ctx(), entity_id=delete["entity_id"], action="invoke",
+            expected_state_revision=view["task_view"]["state_revision"],
+        )
+        assert out["status"] == "stale", out
+        assert not any(c[0] == "invoke" for c in driver.calls)
+
+    run(go())
+
+def test_gateway_mark_windows_dirty_marks_subscribed_matching_pid_and_coalesces():
+    async def go():
+        gw, driver = gateway()
+        gw.start_refresh(interval_s=5.0)
+        try:
+            wid = (await gw.list_windows(ctx()))["windows"][0]["window_id"]
+            p = await gw.observe(ctx(), window_id=wid)
+            doc = next(c for c in p["task_view"]["controls"] if c["role"] == "Document")
+            assert (await gw.subscribe(ctx(), entity_id=doc["entity_id"], fields=["value"], ttl_ms=60000))["status"] == "ok"
+            coordinator = gw.coordinator
+            coordinator.dirty_debounce_s = 0.15
+            # Wait for the initial periodic refresh to finish, then measure a
+            # dirty-triggered one.
+            deadline = asyncio.get_running_loop().time() + 2.0
+            while coordinator.refreshes < 1 and asyncio.get_running_loop().time() < deadline:
+                await asyncio.sleep(0.02)
+            assert coordinator.refreshes >= 1
+            before = coordinator.refreshes
+            marks_before = coordinator.dirty_marks
+            coalesced_before = coordinator.coalesced
+            assert gw.mark_windows_dirty(9999) == 0
+            assert coordinator.dirty_marks == marks_before
+            driver.elements[0]["value"] = "changed-by-winevent"
+            t0 = asyncio.get_running_loop().time()
+            for _ in range(5):
+                assert gw.mark_windows_dirty(4242) == 1
+            assert coordinator.dirty_marks == marks_before + 5
+            assert coordinator.coalesced >= coalesced_before + 4
+            seen = None
+            deadline = asyncio.get_running_loop().time() + 2.0
+            while asyncio.get_running_loop().time() < deadline:
+                await asyncio.sleep(0.03)
+                entries = gw.subscription_view()
+                if entries and entries[0].get("fields", {}).get("value") == "changed-by-winevent":
+                    seen = entries[0]
+                    break
+            assert seen is not None and seen["fresh"] is True
+            elapsed = asyncio.get_running_loop().time() - t0
+            assert elapsed >= 0.08, elapsed
+            assert coordinator.refreshes == before + 1
+            # window_ids filter works without a pid.
+            assert gw.mark_windows_dirty(window_ids=["win_other"]) == 0
+            assert gw.mark_windows_dirty(window_ids=[wid]) == 1
+        finally:
+            await gw.close()
+        assert gw.coordinator is None
+
+    run(go())

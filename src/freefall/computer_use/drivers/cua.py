@@ -338,7 +338,8 @@ class CuaDriver:
                 except Exception:  # noqa: BLE001
                     worker.cancel()
             try:
-                await asyncio.wait_for(worker, timeout=8.0)
+                async with asyncio.timeout(8.0):
+                    await worker
             except (TimeoutError, asyncio.CancelledError, Exception):  # noqa: BLE001
                 worker.cancel()
                 try:
@@ -358,7 +359,8 @@ class CuaDriver:
         worker, self._worker = self._worker, None
         if worker is not None:
             try:
-                await asyncio.wait_for(worker, timeout=8.0)
+                async with asyncio.timeout(8.0):
+                    await worker
             except (TimeoutError, asyncio.CancelledError):
                 worker.cancel()
                 try:
@@ -433,8 +435,10 @@ class CuaDriver:
         future: asyncio.Future = self._loop.create_future()
         await self._queue.put((future, tool, arguments or {}))
         try:
-            result = await asyncio.wait_for(future, timeout=self.call_timeout_s)
+            async with asyncio.timeout(self.call_timeout_s):
+                result = await future
         except TimeoutError as exc:
+            future.cancel()
             raise DriverTimeout(f"the Cua Driver did not answer {tool} in {self.call_timeout_s:.0f}s") from exc
         return _result_json(result)
 

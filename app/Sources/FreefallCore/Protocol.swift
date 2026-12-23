@@ -25,11 +25,15 @@ public enum EventType {
     public static let answerInsert = "answer.insert"
     /// The user cleared, dismissed or paused drawings, or one moved (docs/draw.md).
     public static let drawEvent = "draw.event"
+    /// A coalesced WinEvent hint: a subscribed window of this pid may have changed.
+    public static let windowDirty = "window.dirty"
     // brain -> client
     public static let liveState = "live.state"
     public static let liveTranscript = "live.transcript"
     public static let liveActivity = "live.activity"
     public static let axQuery = "ax.query"
+    public static let runtimeReady = "runtime.ready"
+    public static let runtimeStopped = "runtime.stopped"
     public static let sessionCreated = "session.created"
     public static let labelUpdated = "computer.label.updated"
     public static let commands = "computer.commands"
@@ -355,6 +359,12 @@ public enum NackScope: String, Codable, Sendable {
     case userInput = "user-input"
     case escape
     case permission
+}
+
+/// Coalesced platform dirty hint (win32): only a pid, never element text.
+public struct WindowDirty: Codable, Equatable, Sendable {
+    public var pid: UInt32
+    public init(pid: UInt32) { self.pid = pid }
 }
 
 public struct InputNack: Codable, Equatable, Sendable {

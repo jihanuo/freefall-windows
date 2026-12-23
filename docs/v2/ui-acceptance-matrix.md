@@ -1,16 +1,18 @@
 # V2-UI Ambient Glass & Live Overlay — acceptance matrix
 
-Date: 2026-12-22
-Environment: Windows 11 build 26300, interactive session 1, single display in
-this session, Microsoft Edge headless used for fixture renders. Real-model
-joint acceptance J01–J08 is blocked by missing OpenCode executable/DeepSeek
-credential (see `r1-acceptance-matrix.md`).
+Date: 2026-12-23 (updated; previous round 2026-12-22)
+Environment: Windows 11 build 26300, WebView2 159.0.4402.72, interactive
+session 1, single display (125% scale), OpenCode 1.19.6 + DeepSeek smoke
+available, Cua Driver 0.82.1. Live glass material was probed in the real
+running app over a synthetic Edge gradient backdrop
+(`docs/v2/glass-live-evidence.json`); real joint smoke now passes
+(`docs/v2/real-e2e-2026-12-23.json`).
 
 | ID | Check | Status | Evidence / note |
 |---|---|---|---|
 | UI01 | Static small icon ↔ hidden | PARTIAL (fixture/unit) | Existing `interaction.rs` idle visibility + new glass icon styling; headless fixture `floating-icon-dark.png`; real click/hide/tray cycle not re-run. |
 | UI02 | Click/shortcut opens input bar, typing, Esc, no home popup | PARTIAL | Existing quick window and `floating.js` input flow preserved; fixture `floating-bar-light.png`; real keyboard/IME/Esc run not re-performed. |
-| UI03 | Acrylic/solid toggle, drag, light/dark, no white flash/black edge | PARTIAL | Pure material decision + unit tests (`glass.rs`), settings persistence test, fixture renders for light/dark/solid/tint; **native DWM material appearance on live window NOT verified in this round**. |
+| UI03 | Acrylic/solid toggle, drag, light/dark, no white flash/black edge | PARTIAL (material fallback verified; drag not re-run) | Live probe 2026-12-23: DWM Acrylic (backdrop 3) and Mica (2) paint the whole padded HWND despite `SetWindowRgn`; legacy accent policy likewise ignores the region, producing a fog slab. Per guide rule, floating surfaces now fall back to readable foreground `tint`/`solid`; `data-material` reports the applied kind (`effective_css`). Region clipping from visible pill/card shapes is applied via `SetWindowRgn`. Screenshots `docs/v2/screenshots/glass-live-tint.png` and `glass-live-native-fog.png`; detail in `docs/v2/glass-live-evidence.json`. Light/dark/solid fixtures remain; live drag not re-run. |
 | UI04 | Inject feedback while user types in fixture: foreground/keyboard/cursor unchanged | PARTIAL | Prior WP0 D05 real-device background write left foreground HWND and cursor unchanged; new overlay is click-through/no-activate; real feedback injection during user typing not run. |
 | UI05 | action started/result verified/unknown distinguishable | PASS (fixture + Rust unit) | `control_bridge.rs` translation test; headless overlay fixture `overlay-kinds-*.png` shows pointer/outline/highlight/arrow/labels; verified=success, failed=danger, unknown/unverified=warning. |
 | UI06 | Burst of actions, clear then stale upsert not revived, idle loop stops | PASS (unit) / PARTIAL (browser timing) | Existing overlay generation/seq/clear gating kept; annotation cap 16 + eviction; expiry deletes; no rAF when empty by existing loop. Rust/Python tests cover clear/seq; browser burst performance not measured. |
@@ -18,11 +20,27 @@ credential (see `r1-acceptance-matrix.md`).
 | UI08 | Dual monitor mixed DPI 100/125/150%, negative coords, hotplug | BLOCKED / NOT RUN | Only one display in this session; existing path-2 global physical pixel math and overlay positioning preserved; mixed-DPI multi-monitor not tested. |
 | UI09 | Risk confirmation card timeout/decline/approve revision change | PARTIAL | Existing independent `confirm.html` untouched (not reworked); annotations/tools cannot open/approve it; stale confirm handled by controller revision checks; real card run not re-performed. |
 | UI10 | Stop/Esc×2/takeover/disconnect; overlay clears; old task gone | PARTIAL | Bridge sends generation clear on runtime stopped/failure; controller stop fences writes; real UI Stop/Esc run not performed in this round. |
-| UI11 | quiet/default/guided modes; fullscreen/focus reduces prompts; Stop/confirm always reachable | PARTIAL | `feedback_mode` persisted/tested; quiet filters action overlay in main; guided/collaborative pass annotations; automatic fullscreen/focus detection not implemented (manual/setting only); Stop/confirm never filtered. |
+| UI11 | quiet/default/guided modes; fullscreen/focus reduces prompts; Stop/confirm always reachable | PARTIAL | `feedback_mode` persisted/tested; quiet filters action overlay in main; guided/collaborative pass annotations; automatic fullscreen/focus detection still not implemented (manual/setting only); Stop/confirm never filtered. |
 | UI12 | reduced-motion, high contrast, keyboard, screen reader | PARTIAL | `data-reduced-motion`, `prefers-reduced-motion`, `forced-colors`, `focus-visible`, keyboard handlers preserved; material falls back under high contrast; screen reader not tested. |
-| UI13 | Offline start, no CDN/Node resident, no leftover windows | PARTIAL | Assets are `include_str!` composed into one document (glass.css registered in build.rs); Rust unit tests + cargo build; no app launch/packaging verification this round. |
+| UI13 | Offline start, no CDN/Node resident, no leftover windows | PARTIAL | Assets are `include_str!` composed into one document (glass.css registered in build.rs); Rust unit tests + cargo build. 2026-12-23: debug app launched offline (invalid brain URL) and rendered the floating pill; a real brain run quit cleanly with no leftover Cua/OpenCode children. Release packaging not rebuilt in this round. |
 | UI14 | Two brands in parallel: icon/settings/hotkey/tray/task ownership independent, cross-brand events refused | PARTIAL | Brand identities unchanged; shared machine write lease from WP0 D11; real two-brand GUI not run. |
-| J01–J08 | Real UI + DeepSeek/OpenCode joint acceptance | BLOCKED | No OpenCode executable / DeepSeek credential in this environment; no mock substituted as pass. |
+| J01–J08 | Real UI + DeepSeek/OpenCode joint acceptance | PARTIAL (smoke pass) | 2026-12-23 real smoke: real floating UI quick input → OpenCode 1.19.6/DeepSeek → structured Cua 0.82.1 Notepad replace/read-back → floating result card shown; app quit cleanly, no orphans (`docs/v2/real-e2e-2026-12-23.json`). Full J01–J08 scenario matrix (overlay annotations live, confirmation click, multi-monitor, etc.) not all run. |
+
+## 2026-12-23 verification addendum
+
+- Native glass live check: `glass-live-evidence.json` records OS build 26300,
+  WebView2 159.0.4402.72, DWM backdrop attributes (3/2/1), `SetWindowRgn`
+  behavior, and the documented fallback decision. `getComputedStyle`/snapshot
+  `data-material` now reflects the actually applied material, not only the
+  preference.
+- Window regions from JS `collectShapes()` (`floating.js`) are sent with
+  `resize_pill` and applied in Rust (`floating.rs::set_window_regions`) for exact
+  shaped clipping/click-through; window region clipping was verified with
+  `GetWindowRgn` returning the pill box [10,13,305,71] at 125% scale.
+- Real smoke run confirms the floating result card appears for structured runs
+  and no screenshot/capture frames are requested in structured mode.
+- `build.rs` now emits `rerun-if-changed` for `ui/floating.html`,
+  `ui/floating.css` and `ui/floating.js` so UI edits always rebuild the asset.
 
 ## Hostile / invalid fixture coverage
 

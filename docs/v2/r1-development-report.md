@@ -124,17 +124,22 @@ watch → overlay presentation bridge, headless Edge fixture screenshots.
 - Rust: `cargo test -p freefall-app` → 130 passed, 0 failed, 1 ignored (see latest run); other workspace crates' results recorded in `docs/v2/r1-evidence.jsonl`.
 - Real-device WP0 (previous round, still valid for Cua 0.82.1): 10 pass / 1 gap
   (`docs/v2/v2-wp0-results.json`).
-- Real model E2E: blocked (no OpenCode executable / DeepSeek credential).
+- Real model E2E: 2026-12-22 state was blocked; 2026-12-23 real smoke passes
+  (OpenCode 1.19.6 + DeepSeek + Cua 0.82.1; see `docs/v2/real-e2e-2026-12-23.json`).
 
 ## Not done / blocked
 
-- Real DeepSeek + OpenCode + UI task loop (V201–V215 real runs, B0–B4 E2E).
-- Managed browser adapter (V206/V207).
+- Real DeepSeek + OpenCode + UI task loop: one real smoke passes (2026-12-23);
+  save-file ×3, V202–V215 full real runs and B0–B4 E2E timings remain.
+- Managed browser adapter (V206/V207): route still unavailable/not re-attempted.
 - Multi-task queue/scheduler and background-parallel task classes.
-- WinEvent dirty hints wired into RefreshCoordinator (periodic subscribed refresh
-  is the current floor; `mark_dirty` is ready).
-- Confirmation-token binding to action digest; the existing confirmation card
-  remains the approval path and sensitive structured actions return
-  `needs_confirmation` without executing.
-- Real glass/DWM verification with screenshots of the running app; fixture
-  renders use headless Edge over a synthetic backdrop.
+- Released: WinEvent dirty hints are wired (Rust WinEvent → `window.dirty` →
+  gateway/coordinator debounce) on 2026-12-23; real-desktop dirty-hint timing
+  not separately measured.
+- Released: confirmation-token binding to action digest (one-time token via
+  existing trusted confirm card) and production stop wrapper freeze; real
+  confirmation-card click not exercised in the smoke.
+- Released: real glass/DWM verification on the running app (2026-12-23) found
+  system backdrop/accent paint the whole padded HWND despite `SetWindowRgn`, so
+  floating surfaces intentionally fall back to foreground tint/solid; see
+  `docs/v2/glass-live-evidence.json` and `ui-development-report.md`.

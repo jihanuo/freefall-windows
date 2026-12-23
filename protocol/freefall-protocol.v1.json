@@ -72,7 +72,7 @@
       "properties": {
         "type": {"enum": [
           "session.create", "input.text.append", "input.audio.end", "computer.command.results", "computer.input.nack",
-          "task.activate", "task.dismiss", "task.finish", "confirm.reply", "client.state", "media.frame.meta",
+          "task.activate", "task.dismiss", "task.finish", "confirm.reply", "client.state", "window.dirty", "media.frame.meta",
           "live.start", "live.stop", "ax.result", "ax.elements", "memory.set", "answer.insert", "draw.event", "routines.set",
           "session.created", "computer.label.updated", "computer.commands", "computer.safety.started",
           "computer.safety.finished", "confirm.request", "ink.draw", "say", "task.updated", "clock.report", "error",
@@ -92,6 +92,7 @@
         {"if": {"properties": {"type": {"enum": ["task.activate", "task.dismiss", "task.finish"]}}}, "then": {"properties": {"data": {"$ref": "#/$defs/TaskAction"}}}},
         {"if": {"properties": {"type": {"const": "confirm.reply"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/ConfirmReply"}}}},
         {"if": {"properties": {"type": {"const": "client.state"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/ClientState"}}}},
+        {"if": {"properties": {"type": {"const": "window.dirty"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/WindowDirty"}}}},
         {"if": {"properties": {"type": {"const": "media.frame.meta"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/FrameMeta"}}}},
         {"if": {"properties": {"type": {"const": "live.start"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/LiveStart"}}}},
         {"if": {"properties": {"type": {"const": "live.stop"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/Empty"}}}},
@@ -299,6 +300,13 @@
         "frames_held_since": {"type": "number", "description": "Session clock time the hold began."}
       },
       "examples": [{"held": [], "frontmost_app": null, "pointer": {"x": 600, "y": 400}}]
+    },
+    "WindowDirty": {
+      "x-events": ["window.dirty"], "x-direction": "client-to-brain", "x-swift": "WindowDirty",
+      "description": "A coalesced WinEvent change in the bound target app (pid only; no element text or values). The structured runtime marks that app's subscribed windows dirty for an early refresh.",
+      "type": "object", "required": ["pid"], "additionalProperties": false,
+      "properties": {"pid": {"type": "integer", "minimum": 1}},
+      "examples": [{"pid": 4242}]
     },
     "FrameMeta": {
       "x-events": ["media.frame.meta"], "x-direction": "client-to-brain", "x-swift": "FrameMeta",

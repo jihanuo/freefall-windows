@@ -1,0 +1,43 @@
+{
+  "run_id": "r1-2026-12-23-real-e2e",
+  "date": "2026-12-23",
+  "kind": "real_device_real_model_smoke",
+  "environment": {
+    "os": "Windows 11 10.0.26300",
+    "app": "D:\\aivela\\clients\\target\\debug\\aivela.exe (Rust Tao/Wry WebView2, FREEFALL_COMPUTER_USE=structured)",
+    "brain": "D:\\aivela\\.venv\\Scripts\\python.exe -m freefall.cli serve --runtime-hook aivela.integration.production:hook",
+    "planner": "OpenCode 1.19.6 + DeepSeek deepseek-flash (key read in-process from local key file, never printed or logged)",
+    "computer_use": "Cua Driver 0.82.1 structured MCP",
+    "fixture": "Notepad opened on a temporary fixture text file; notepad text read directly for verification"
+  },
+  "steps_observed": [
+    "Brain started on loopback and emitted runtime.ready; floating page showed online bar.",
+    "Floating bar click opened the focusable quick input page; scope chip showed 'notepad'.",
+    "Task text submitted through the real quick-input form DOM; task pill appeared with phase running.",
+    "Action act_001_7e6f6b desktop:set_value started; Notepad content changed to V2R1-OK-7c31.",
+    "Task reached done; result card appeared in the floating UI with the model's verified read-back text 'Verified document text: V2R1-OK-7c31 ...'.",
+    "Final Notepad text was V2R1-OK-7c31; write-ahead journal in tasks.sqlite has the action row.",
+    "App quit cleanly via main-window IPC; cua-driver/opencode child processes created by the run exited (no orphans)."
+  ],
+  "results": {
+    "real_ui_to_model_to_cua_to_app_to_ui": "pass_smoke",
+    "notepad_value_verified": true,
+    "result_card_observed": true,
+    "app_quit_cleanly": true,
+    "orphan_cua_driver": [],
+    "orphan_opencode": [],
+    "journal_action": {
+      "action_id": "act_001_7e6f6b",
+      "operation": "desktop:set_value",
+      "status": "unknown",
+      "evidence": "sent, result unverified",
+      "note": "The model's set_value call did not include a gateway verify spec, so the journal honestly records sent/unverified; the model then read the document back and the result card reports the verified value. Not a save-to-file task (V201 save x3 not run)."
+    }
+  },
+  "not_claimed": [
+    "V201 save-file and 3x repetition not run in this smoke.",
+    "V206/V207 managed browser not run.",
+    "Multi-task queue, mixed-DPI multi-monitor, real screen reader, and two-brand GUI not run.",
+    "Production packaging/release rebuild not part of this run."
+  ]
+}

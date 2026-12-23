@@ -363,6 +363,12 @@ pub struct DrawEvent {
     pub by: Option<DrawBy>,
 }
 
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct WindowDirty {
+    pub pid: u32,
+}
+
 /// A decoded client event, as the brain receives it.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ClientEvent {
@@ -385,6 +391,7 @@ pub enum ClientEvent {
     RoutinesSet(RoutinesSet),
     AnswerInsert(AnswerInsert),
     DrawEvent(DrawEvent),
+    WindowDirty(WindowDirty),
 }
 
 /// One received text frame: the envelope's fields and the decoded event.
@@ -423,6 +430,7 @@ impl ClientEvent {
             ev::ROUTINES_SET => ClientEvent::RoutinesSet(d(kind, data)?),
             ev::ANSWER_INSERT => ClientEvent::AnswerInsert(d(kind, data)?),
             ev::DRAW_EVENT => ClientEvent::DrawEvent(d(kind, data)?),
+            ev::WINDOW_DIRTY => ClientEvent::WindowDirty(d(kind, data)?),
             other if BRAIN_TO_CLIENT.contains(&other) => return Err(format!("{other} goes brain to client")),
             other => return Err(format!("unknown event {other}")),
         })
@@ -450,6 +458,7 @@ impl ClientEvent {
             ClientEvent::RoutinesSet(_) => ev::ROUTINES_SET,
             ClientEvent::AnswerInsert(_) => ev::ANSWER_INSERT,
             ClientEvent::DrawEvent(_) => ev::DRAW_EVENT,
+            ClientEvent::WindowDirty(_) => ev::WINDOW_DIRTY,
         }
     }
 }

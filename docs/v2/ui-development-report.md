@@ -31,11 +31,19 @@ manual/real-desktop check (see acceptance matrix).
   system_transparency, high_contrast)`:
   - overlay ⇒ `None` always (never blur the full-screen annotation canvas);
   - high contrast or Windows transparency disabled ⇒ readable `Tint`/`Solid`;
-  - Win11 22H2+ (build ≥ 22621): `DWMWA_SYSTEMBACKDROP_TYPE` Mica for
-    settings or transient-acrylic backdrop for floating surfaces; Acrylic
-    falls back to legacy accent on older builds and to Tint if both fail;
+  - Win11 22H2+ (build ≥ 22621): `DWMWA_SYSTEMBACKDROP_TYPE` Mica for the
+    opaque Settings surface; Acrylic falls back to legacy accent on older builds
+    and to Tint if both fail;
   - Windows 10: legacy acrylic accent policy (`SetWindowCompositionAttribute`)
-    for floating surfaces, Mica downgrades to Tint; failures never panic.
+    for Settings; Mica downgrades to Tint; failures never panic;
+  - **2026-12-23 real-device update:** on Windows 11 26300/WebView2 159, DWM
+    backdrop (acrylic/mica) and legacy accent both paint the entire padded HWND
+    rectangle and ignore `SetWindowRgn`, turning the transparent pill padding
+    into a fog slab. Per the V2-UI guide ("无法保证圆角与非可见部分透明时，回退前景
+    tint"), floating surfaces now always choose readable foreground `tint`
+    (or `solid`), while Settings keeps native Mica/Acrylic policy. Window regions
+    are still clipped to the visible shapes via `SetWindowRgn`. Evidence:
+    `docs/v2/glass-live-evidence.json`, `docs/v2/screenshots/glass-live-*.png`.
 - `configure_material(window, surface, preference)` uses only the pinned
   `windows` crate (no new dependency). Applied at window creation and on
   settings/material/theme changes via `Floating::apply_material`, never per
@@ -110,9 +118,14 @@ manual/real-desktop check (see acceptance matrix).
   floating bar (light), icon (dark, solid fallback), running task pill,
   result card (dark tint), and overlay with arrow + warning label, highlight,
   virtual pointer + label, and verified outline in light/dark themes.
-- Not yet verified: real native DWM acrylic/mica appearance in the running app
-  on a live interactive desktop, mixed-DPI multi-monitor, real screen reader
-  and real model-driven feedback (see `docs/v2/ui-acceptance-matrix.md`).
+- 2026-12-23 real-device update: native DWM/legacy blur was probed on the
+  running app and rejected for padded floating windows (whole-window fog), with
+  the documented tint/solid fallback verified live at 125% scale and snapshot
+  `data-material` now reporting the actually applied kind (`effective_css`).
+  Real joint smoke also confirms the floating result card for structured runs.
+- Not yet verified: mixed-DPI multi-monitor, real screen reader, automatic
+  fullscreen/focus quieting, live drag re-test, and live confirmation-card click
+  (see `docs/v2/ui-acceptance-matrix.md`).
 
 ## Rollback
 

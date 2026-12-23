@@ -176,6 +176,15 @@ mod windows_events {
             target_pid: u32,
             pending: Arc<PendingRefresh>,
         ) -> std::result::Result<WinEvents, String> {
+            Self::start_for_pid(target_pid, pending)
+        }
+
+        /// Start the coalescing WinEvent hook for one target pid without
+        /// needing a UIA client (used by the structured runtime's dirty hint).
+        pub fn start_for_pid(
+            target_pid: u32,
+            pending: Arc<PendingRefresh>,
+        ) -> std::result::Result<WinEvents, String> {
             let (ready_tx, ready_rx) = mpsc::channel::<std::result::Result<u32, String>>();
             std::thread::Builder::new()
                 .name("freefall-uia-events".into())

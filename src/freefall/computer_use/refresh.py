@@ -29,16 +29,25 @@ from typing import Any
 
 DEFAULT_SUBSCRIBED_INTERVAL_S = 0.5
 MIN_INTERVAL_S = 0.05
+DEFAULT_DIRTY_DEBOUNCE_S = 0.10
 
 
 class RefreshCoordinator:
-    def __init__(self, gateway: Any, *, interval_s: float = DEFAULT_SUBSCRIBED_INTERVAL_S):
+    def __init__(
+        self,
+        gateway: Any,
+        *,
+        interval_s: float = DEFAULT_SUBSCRIBED_INTERVAL_S,
+        dirty_debounce_s: float = DEFAULT_DIRTY_DEBOUNCE_S,
+    ):
         self.gateway = gateway
         self.interval_s = max(MIN_INTERVAL_S, float(interval_s))
+        self.dirty_debounce_s = max(0.0, min(0.5, float(dirty_debounce_s)))
         self._wake = asyncio.Event()
         self._task: asyncio.Task | None = None
         self._closed = False
         self._dirty: set[str] = set()
+        self._dirty_ready_at: float | None = None
         self._next_due: dict[str, float] = {}
         self.refreshes = 0
         self.refresh_failures = 0
@@ -70,6 +79,10 @@ class RefreshCoordinator:
             return
         if window_id in self._dirty:
             self.coalesced += 1
+        if not self._dirty or self._dirty_ready_at is None:
+            # Coalesce a burst of WinEvents into one refresh after 100 ms
+            # (guide R2: 80-150 ms); the first mark sets the deadline.
+            self._dirty_ready_at = time.monotonic() + self.dirty_debounce_s
         self._dirty.add(window_id)
         self.dirty_marks += 1
         self._wake.set()
@@ -135,7 +148,20 @@ class RefreshCoordinator:
             self.gateway._prune_subscriptions(now)
             active = self.active_windows()
             dirty = self._dirty & active
+            if dirty and self._dirty_ready_at is not None and now < self._dirty_ready_at:
+                # A dirty burst is still settling: wait for the coalescing
+                # window instead of issuing one refresh per WinEvent.
+                wait = min(0.25, self._dirty_ready_at - now)
+                self._wake.clear()
+                try:
+                    async with asyncio.timeout(max(0.005, wait)):
+                        await self._wake.wait()
+                except TimeoutError:
+                    pass
+                continue
             self._dirty -= dirty
+            if not self._dirty:
+                self._dirty_ready_at = None
             due = [w for w in sorted(active) if w in dirty or self._next_due.get(w, 0.0) <= now]
             if due:
                 for window_id in due:
@@ -151,14 +177,16 @@ class RefreshCoordinator:
                 # Idle: wait for a subscription/dirty wake; never read the desktop.
                 self._wake.clear()
                 try:
-                    await asyncio.wait_for(self._wake.wait(), timeout=0.5)
+                    async with asyncio.timeout(0.5):
+                        await self._wake.wait()
                 except TimeoutError:
                     pass
                 continue
             wait = min(self.interval_s, min((self._next_due.get(w, now) - now) for w in active)) if active else 0.5
             self._wake.clear()
             try:
-                await asyncio.wait_for(self._wake.wait(), timeout=max(0.02, min(0.25, wait)))
+                async with asyncio.timeout(max(0.02, min(0.25, wait))):
+                    await self._wake.wait()
             except TimeoutError:
                 pass
 

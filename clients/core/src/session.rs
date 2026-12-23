@@ -1018,6 +1018,17 @@ impl<T: Transport> Client<T> {
 
     /// `client.state` with the pointer and held keys. `frontmost` is the
     /// frontmost app instance; only the target's name is ever sent.
+    /// The pid of the bound target app, when this session is scoped to one.
+    pub fn target_pid(&self) -> Option<u32> {
+        self.binding().map(|b| b.pid)
+    }
+
+    /// Send a lightweight WinEvent dirty hint for the bound target app. The
+    /// payload is only its pid; no element text or value leaves this process.
+    pub fn send_window_dirty(&mut self, pid: u32) -> Result<(), String> {
+        self.send(ev::WINDOW_DIRTY, &json!({ "pid": pid }))
+    }
+
     pub fn send_state(
         &mut self,
         held: Vec<String>,

@@ -1,0 +1,63 @@
+{
+  "run_id": "ui-2026-12-23-glass-live",
+  "date": "2026-12-23",
+  "environment": {
+    "os": "Windows 11 10.0.26300",
+    "webview2": "159.0.4402.72",
+    "scale_factor": 1.25,
+    "display_count": 1,
+    "app": "D:\\aivela\\clients\\target\\debug\\aivela.exe"
+  },
+  "backdrop": "synthetic Edge gradient window (no user data)",
+  "measurements": [
+    {
+      "preference": "acrylic",
+      "chosen": "acrylic",
+      "dwm_backdrop_type": 3,
+      "window_region": [10, 13, 305, 71],
+      "observed": "DWM system backdrop painted the whole 315x78 HWND rectangle; transparent padding and corners became an opaque/glass fog slab. Explicit SetWindowRgn to (20,12,199,59) clipped WebView content but not the DWM backdrop.",
+      "snapshot_data_material_after_fix": "tint"
+    },
+    {
+      "preference": "mica",
+      "chosen": "mica",
+      "dwm_backdrop_type": 2,
+      "observed": "whole-window opaque light fog; same region limitation",
+      "snapshot_data_material_after_fix": "tint"
+    },
+    {
+      "preference": "tint",
+      "chosen": "tint",
+      "dwm_backdrop_type": 1,
+      "observed": "transparent padding preserved; pill readable over desktop gradient",
+      "snapshot_data_material_after_fix": "tint"
+    },
+    {
+      "preference": "solid",
+      "chosen": "solid",
+      "dwm_backdrop_type": 1,
+      "observed": "opaque solid pill; transparent padding preserved",
+      "snapshot_data_material_after_fix": "solid"
+    }
+  ],
+  "additional_probe": {
+    "legacy_accent_acrylic": "SetWindowCompositionAttribute ACCENT_ENABLE_ACRYLICBLURBEHIND also ignored SetWindowRgn and painted the whole window rectangle",
+    "legacy_accent_blur": "ACCENT_ENABLE_BLURBEHIND also covered the full window rectangle",
+    "os_build_bug_fixed": "GetVersionExW returned 0 without a compatibility manifest; os_build() now reads CurrentBuildNumber=26300 from HKLM registry."
+  },
+  "decision": "Floating surfaces (padded, shaped pill/cards) use the readable foreground tint or solid fallback; configure_material is restricted to native Mica/Acrylic only for the opaque Settings/History surface. Window regions from JS visible shapes (collectShapes -> resize_pill regions -> SetWindowRgn) are still applied for exact clipping/click-through, and snapshot data-material reports the actually applied kind via effective_css.",
+  "screenshots": {
+    "fallback_tint_live": {
+      "path": "docs/v2/screenshots/glass-live-tint.png",
+      "sha256": "302af17793d8777f67d4dce25082943a0ef8633f1dfffce070aee31041f3760e"
+    },
+    "native_backdrop_fog_probe": {
+      "path": "docs/v2/screenshots/glass-live-native-fog.png",
+      "sha256": "7f7e79cbd3df6cf1b9fc91ac72a28a00ff13af948c909461992b062616ee1eb3"
+    }
+  },
+  "notes": [
+    "No raw user desktop or private windows were captured; the backdrop is a synthetic gradient test page.",
+    "Guide rule applied: when rounded/non-visible padding cannot stay transparent with native blur, fall back to foreground tint without changing click paths (U1/UI03)."
+  ]
+}

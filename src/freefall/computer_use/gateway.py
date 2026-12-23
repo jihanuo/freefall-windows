@@ -19,7 +19,10 @@ predicate the status is ``executed_unverified``.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import itertools
+import json
+import secrets
 import time
 import uuid
 from dataclasses import dataclass
@@ -58,6 +61,20 @@ DEFAULT_REFRESH_AGE_S = 2.0
 DEFAULT_WAIT_MS = 5000
 MAX_WAIT_MS = 10000
 VERIFY_POLL_S = 0.15
+CONFIRMATION_TIMEOUT_S = 60.0
+
+# Launching an interpreter, shell or system tool from a model action is never
+# an ordinary task step; these are refused at the gateway (not only the
+# prompt). Legitimate apps (Notepad, Calculator, Explorer, the managed
+# browser) stay allowed.
+BLOCKED_LAUNCH_STEMS = frozenset(
+    {
+        "cmd", "command", "powershell", "pwsh", "wsl", "bash", "sh", "wt", "windowsterminal",
+        "regedit", "regedt32", "taskmgr", "msiexec", "schtasks", "sc", "net", "netsh",
+        "certutil", "bitsadmin", "rundll32", "regsvr32", "wscript", "cscript", "mshta", "mmc",
+    }
+)
+BLOCKED_LAUNCH_EXTS = (".bat", ".cmd", ".ps1", ".vbs", ".js", ".hta", ".scr", ".msi", ".reg")
 
 
 @dataclass(frozen=True)
@@ -69,6 +86,104 @@ class TaskContext:
     origin: str | None = None
     attempt_id: str | None = None
     scope_generation: int | None = None
+
+
+@dataclass(frozen=True)
+class PendingConfirmation:
+    """One-time approval bound to a concrete action attempt and target.
+
+    The token never enters the journal, the model-visible schema or a log.
+    The digest covers the trusted task/attempt context, the action and its
+    arguments, the resolved target identity, the target state revision and
+    the verify spec, so an approval for one target cannot be replayed for a
+    different action, task revision, window or changed tree.
+    """
+
+    token: str
+    summary: str
+    digest: str
+    task_id: str
+    task_revision: int
+    attempt_id: str | None
+    scope_generation: int | None
+    origin: str | None
+    action_id: str
+    action: str
+    entity_id: str | None
+    window_id: str | None
+    window_key: str | None
+    state_revision: int | None
+    expires_at: float
+
+
+def _confirmation_digest(
+    ctx: TaskContext,
+    *,
+    action: str,
+    entity_id: str | None,
+    window_id: str | None,
+    window_key: str | None,
+    state_revision: int | None,
+    args: dict,
+    expected_state_revision: int | None,
+    verify: Any,
+) -> str:
+    payload = {
+        "task_id": ctx.task_id,
+        "task_revision": ctx.task_revision,
+        "origin": ctx.origin,
+        "attempt_id": ctx.attempt_id,
+        "scope_generation": ctx.scope_generation,
+        "action": action,
+        "entity_id": entity_id,
+        "window_id": window_id,
+        "window_key": window_key,
+        "state_revision": state_revision,
+        "expected_state_revision": expected_state_revision,
+        "args": args,
+        "verify": verify,
+    }
+    raw = json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str)
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def _sensitive_window_action(action: str, args: dict) -> tuple[str, str] | None:
+    """Policy for window-level actions (launch / system shortcuts)."""
+    if action == "launch":
+        raw = args.get("path") or args.get("name") or ""
+        value = str(raw).strip().strip('"')
+        base = value.replace("\\", "/").rsplit("/", 1)[-1].casefold()
+        stem = base[:-4] if base.endswith(".exe") else base
+        stem = stem.split(".", 1)[0]
+        if stem in BLOCKED_LAUNCH_STEMS or value.casefold().endswith(BLOCKED_LAUNCH_EXTS):
+            return (
+                STATUS_REFUSED,
+                "launching shells, scripts, installers or system tools is blocked by policy",
+            )
+        return None
+    keys: list[str] = []
+    if action == "hotkey":
+        raw_keys = args.get("keys")
+        if isinstance(raw_keys, list):
+            keys = [str(k).strip().casefold() for k in raw_keys if str(k).strip()]
+    elif action == "press_key":
+        key = str(args.get("key") or "").strip().casefold()
+        if key:
+            keys.append(key)
+        mods = args.get("modifiers")
+        if isinstance(mods, list):
+            keys.extend(str(m).strip().casefold() for m in mods if str(m).strip())
+    if not keys:
+        return None
+    keyset = set(keys)
+    label = "+".join(keys)
+    if keyset & {"win", "windows", "meta", "super", "cmd", "command"}:
+        return STATUS_NEEDS_CONFIRMATION, f"system shortcut '{label}' needs explicit confirmation"
+    if {"alt", "f4"} <= keyset:
+        return STATUS_NEEDS_CONFIRMATION, f"closing a window with '{label}' needs explicit confirmation"
+    if {"ctrl", "shift", "esc"} <= keyset or {"ctrl", "alt", "del"} <= keyset or {"ctrl", "shift", "delete"} <= keyset:
+        return STATUS_NEEDS_CONFIRMATION, f"system shortcut '{label}' needs explicit confirmation"
+    return None
 
 
 def _sanitize_args(action: str, args: dict) -> dict:
@@ -151,6 +266,8 @@ class ComputerUseGateway:
         on_prepare: Callable[[dict], Any] | None = None,
         on_presentation: Callable[[dict], Any] | None = None,
         presentation: PresentationHub | None = None,
+        request_confirmation: Callable[[dict], Any] | None = None,
+        confirmation_timeout_s: float = CONFIRMATION_TIMEOUT_S,
     ):
         self.driver = driver
         self.env = environment or DesktopRegistry(driver_generation=getattr(driver, "generation", None))
@@ -177,6 +294,14 @@ class ComputerUseGateway:
         self._allowed_keys: set[str] = set()
         self._action_seq = itertools.count(1)
         self._subscriptions: dict[str, dict] = {}
+        # One-time confirmation requests (sensitive actions); never exposed to
+        # the model. The trusted callback asks the user through the owner UI;
+        # without one, sensitive actions keep returning needs_confirmation.
+        self.request_confirmation = request_confirmation
+        self.confirmation_timeout_s = max(1.0, float(confirmation_timeout_s))
+        self._confirmations: dict[str, PendingConfirmation] = {}
+        self._confirm_cancels: dict[str, asyncio.Event] = {}
+        self._stopped_reason: str | None = None
         self._started = False
         self._closed = False
 
@@ -203,6 +328,7 @@ class ComputerUseGateway:
         if self._closed:
             return
         self._closed = True
+        self.cancel_all_confirmations()
         if self.coordinator is not None:
             try:
                 await self.coordinator.close()
@@ -235,6 +361,7 @@ class ComputerUseGateway:
         if self.env.set_scope_generation(generation):
             self._allowed_keys.clear()
             self._subscriptions.clear()
+            self.cancel_all_confirmations()
             try:
                 self.presentation.reset_scope("scope generation changed")
             except Exception:  # noqa: BLE001
@@ -246,6 +373,7 @@ class ComputerUseGateway:
         self.env.revoke(reason)
         self._allowed_keys.clear()
         self._subscriptions.clear()
+        self.cancel_all_confirmations()
         try:
             self.presentation.annotation_clear(reason="authorization revoked")
             self.presentation.reset_scope(reason[:64])
@@ -255,6 +383,8 @@ class ComputerUseGateway:
             self.coordinator.wake()
 
     def _require(self, ctx: TaskContext, *, write: bool = False) -> None:
+        if self._stopped_reason is not None:
+            raise Refused(f"the runtime was stopped: {self._stopped_reason}")
         if not isinstance(ctx, TaskContext) or not isinstance(ctx.task_id, str) or not ctx.task_id:
             raise Refused("no task binding for this call")
         if isinstance(ctx.task_revision, bool) or not isinstance(ctx.task_revision, int):
@@ -413,12 +543,236 @@ class ComputerUseGateway:
             sid: sub for sid, sub in self._subscriptions.items()
             if sub.get("task_id") != task_id
         }
+        self.cancel_task_confirmations(task_id)
         try:
             self.presentation.drop_task(task_id)
         except Exception:  # noqa: BLE001
             pass
         if self.coordinator is not None:
             self.coordinator.wake()
+
+    def cancel_task_confirmations(self, task_id: str) -> None:
+        """Withdraw pending confirmations of one task without consuming them."""
+        event = self._confirm_cancels.pop(task_id, None)
+        if event is not None:
+            event.set()
+        for token, pending in list(self._confirmations.items()):
+            if pending.task_id == task_id:
+                self._confirmations.pop(token, None)
+
+    def cancel_all_confirmations(self) -> None:
+        for event in list(self._confirm_cancels.values()):
+            event.set()
+        self._confirm_cancels.clear()
+        self._confirmations.clear()
+
+    def emergency_stop(self, reason: str = "stopped") -> None:
+        """Trusted Stop/Esc path: freeze all new dispatch at once.
+
+        In-flight driver calls cannot be recalled; they still record their
+        honest outcome. No new confirmation or action is admitted afterwards.
+        """
+        if self._stopped_reason is None:
+            self._stopped_reason = str(reason or "stopped")[:120]
+        self.cancel_all_confirmations()
+
+    def mark_windows_dirty(self, pid: int | None = None, *, window_ids: list[str] | None = None) -> int:
+        """A platform dirty hint (WinEvent): mark subscribed windows dirty.
+
+        Only already-subscribed windows are touched; the hint carries no
+        element text or user data. Returns how many windows were marked.
+        """
+        coordinator = self.coordinator
+        if coordinator is None:
+            return 0
+        marked = 0
+        now = time.monotonic()
+        for sub in list(self._subscriptions.values()):
+            if float(sub.get("expires_at", 0.0)) <= now:
+                continue
+            wid = sub.get("window_id")
+            if not isinstance(wid, str) or wid not in self.env.windows:
+                continue
+            state = self.env.window(wid)
+            if window_ids is not None and wid not in window_ids:
+                continue
+            if pid is not None and state.key.pid != pid:
+                continue
+            coordinator.mark_dirty(wid)
+            marked += 1
+        return marked
+
+    def _confirmation_summary(self, action: str, rec: EntityRecord | None, state: WindowState | None) -> str:
+        if rec is not None:
+            target = sanitize_label(rec.name or rec.role or "control", 60)
+            app = sanitize_label((state.app_name if state is not None else "") or "the target window", 40)
+            return sanitize_label(
+                f'Allow one action: {action} "{target}" in {app}. Only this exact target; nothing else runs.',
+                180,
+            )
+        if action == "launch":
+            return "Allow Aivela to start an application? Only the exact launch you asked for."
+        return sanitize_label(f"Allow one system action ({action})? It affects the active window.", 180)
+
+    async def _ask_confirmation(self, request: dict) -> bool:
+        callback = self.request_confirmation
+        if callback is None:
+            return False
+        try:
+            answer = callback(request)
+            if isinstance(answer, Awaitable):
+                answer = await answer
+            return answer is True
+        except Exception:  # noqa: BLE001 - a failed prompt never approves
+            return False
+
+    async def _request_confirmation(
+        self,
+        ctx: TaskContext,
+        *,
+        action_id: str,
+        action: str,
+        rec: EntityRecord | None,
+        state: WindowState | None,
+        model_id: str | None,
+        args: dict,
+        expected_state_revision: int | None,
+        verify: Any,
+        why: str,
+    ) -> tuple[str | None, str | None]:
+        """Ask the owner UI for one action; never holds the machine lease."""
+        summary = self._confirmation_summary(action, rec, state)
+        token = f"cfl_{secrets.token_hex(12)}"
+        now = time.monotonic()
+        timeout = self.confirmation_timeout_s
+        window_key = state.key.key() if state is not None else None
+        state_revision = state.state_revision if state is not None else None
+        digest = _confirmation_digest(
+            ctx,
+            action=action,
+            entity_id=rec.entity_id if rec is not None else None,
+            window_id=model_id,
+            window_key=window_key,
+            state_revision=state_revision,
+            args=args,
+            expected_state_revision=expected_state_revision,
+            verify=verify,
+        )
+        self._confirmations[token] = PendingConfirmation(
+            token=token,
+            summary=summary,
+            digest=digest,
+            task_id=ctx.task_id,
+            task_revision=int(ctx.task_revision),
+            attempt_id=ctx.attempt_id,
+            scope_generation=ctx.scope_generation,
+            origin=ctx.origin,
+            action_id=action_id,
+            action=action,
+            entity_id=rec.entity_id if rec is not None else None,
+            window_id=model_id,
+            window_key=window_key,
+            state_revision=state_revision,
+            expires_at=now + timeout,
+        )
+        cancel = asyncio.Event()
+        self._confirm_cancels[ctx.task_id] = cancel
+        try:
+            event = self.presentation.needs_confirmation(
+                task_id=ctx.task_id,
+                task_revision=ctx.task_revision,
+                action_id=action_id,
+                label=summary or why,
+            )
+            await self._publish_presentation(event)
+        except Exception:  # noqa: BLE001 - the confirmation card is the authority, not the overlay
+            pass
+        request = {
+            "confirmation_id": token,
+            "task_id": ctx.task_id,
+            "task_revision": int(ctx.task_revision),
+            "attempt_id": ctx.attempt_id,
+            "scope_generation": ctx.scope_generation,
+            "action_id": action_id,
+            "action": action,
+            "entity_id": rec.entity_id if rec is not None else None,
+            "window_id": model_id,
+            "summary": summary,
+            "timeout_s": timeout,
+        }
+        ask = asyncio.create_task(self._ask_confirmation(request), name=f"aivela-confirm-{action_id}")
+        waiter = asyncio.create_task(cancel.wait(), name=f"aivela-confirm-cancel-{action_id}")
+        approved = False
+        reason: str | None = None
+        try:
+            done, _ = await asyncio.wait({ask, waiter}, timeout=timeout, return_when=asyncio.FIRST_COMPLETED)
+            if cancel.is_set():
+                reason = "the task changed while waiting for confirmation"
+            elif ask not in done:
+                reason = "the confirmation timed out"
+            else:
+                try:
+                    approved = (await ask) is True
+                except Exception:  # noqa: BLE001
+                    approved = False
+                if not approved:
+                    reason = "the action was declined in the confirmation card"
+        finally:
+            for task in (ask, waiter):
+                if not task.done():
+                    task.cancel()
+            await asyncio.gather(ask, waiter, return_exceptions=True)
+            if self._confirm_cancels.get(ctx.task_id) is cancel:
+                self._confirm_cancels.pop(ctx.task_id, None)
+            if not approved:
+                self._confirmations.pop(token, None)
+        return (token if approved else None), reason
+
+    def _consume_confirmation(
+        self,
+        token: str,
+        ctx: TaskContext,
+        *,
+        action: str,
+        rec: EntityRecord | None,
+        state: WindowState | None,
+        model_id: str | None,
+        args: dict,
+        expected_state_revision: int | None,
+        verify: Any,
+    ) -> bool:
+        """Validate a one-time approval against the fresh target and consume it."""
+        pending = self._confirmations.get(token)
+        if pending is None:
+            return False
+        window_key = state.key.key() if state is not None else None
+        state_revision = state.state_revision if state is not None else None
+        digest = _confirmation_digest(
+            ctx,
+            action=action,
+            entity_id=rec.entity_id if rec is not None else None,
+            window_id=model_id,
+            window_key=window_key,
+            state_revision=state_revision,
+            args=args,
+            expected_state_revision=expected_state_revision,
+            verify=verify,
+        )
+        ok = (
+            pending.expires_at > time.monotonic()
+            and pending.digest == digest
+            and pending.task_id == ctx.task_id
+            and pending.task_revision == int(ctx.task_revision)
+            and pending.attempt_id == ctx.attempt_id
+            and pending.scope_generation == ctx.scope_generation
+            and pending.origin == ctx.origin
+            and pending.action == action
+            and pending.entity_id == (rec.entity_id if rec is not None else None)
+            and pending.window_key == window_key
+            and pending.state_revision == state_revision
+        )
+        self._confirmations.pop(token, None)
+        return ok
 
     async def refresh(self, ctx: TaskContext, *, window_id: str | None = None) -> dict:
         self._require(ctx)
@@ -762,11 +1116,15 @@ class ComputerUseGateway:
                     f"state revision is {state.state_revision}, not {expected_state_revision}",
                     state_revision=state.state_revision, next="observe",
                 )
+        confirmation_token: str | None = None
         if action in ENTITY_ACTIONS and rec is not None:
             problem = self._validate_entity_target(rec, action, _allow_sensitive)
-            if problem is not None:
-                status, why = problem
-                if status == STATUS_NEEDS_CONFIRMATION:
+        else:
+            problem = _sensitive_window_action(action, args)
+        if problem is not None:
+            status, why = problem
+            if status == STATUS_NEEDS_CONFIRMATION and not _allow_sensitive:
+                if self.request_confirmation is None:
                     try:
                         event = self.presentation.needs_confirmation(
                             task_id=ctx.task_id, task_revision=ctx.task_revision,
@@ -775,6 +1133,26 @@ class ComputerUseGateway:
                         await self._publish_presentation(event)
                     except Exception:  # noqa: BLE001
                         pass
+                    return self._refusal(action_id, status, why, next="ask_user")
+                token, decline = await self._request_confirmation(
+                    ctx,
+                    action_id=action_id,
+                    action=action,
+                    rec=rec,
+                    state=state,
+                    model_id=model_id,
+                    args=args,
+                    expected_state_revision=expected_state_revision,
+                    verify=verify,
+                    why=why,
+                )
+                if token is None:
+                    return self._refusal(
+                        action_id, STATUS_REFUSED, decline or "the action was not confirmed",
+                        next="do_not_retry",
+                    )
+                confirmation_token = token
+            else:
                 return self._refusal(action_id, status, why, **({"next": "ask_user"} if status == STATUS_NEEDS_CONFIRMATION else {}))
 
         record: dict[str, Any] = {
@@ -837,14 +1215,40 @@ class ComputerUseGateway:
                                 f"state revision is {state.state_revision}, not {expected_state_revision}",
                                 state_revision=state.state_revision, next="observe",
                             )
-                    if action in ENTITY_ACTIONS and rec is not None:
-                        problem = self._validate_entity_target(rec, action, _allow_sensitive)
-                        if problem is not None:
-                            status, why = problem
+                    confirmed = bool(_allow_sensitive)
+                    if confirmation_token is not None:
+                        # Lease-inner revalidation of the one-time approval:
+                        # same task/attempt/scope, same target identity and
+                        # state revision, same action/args/verify. Consumed
+                        # once only after every check passes.
+                        if not self._consume_confirmation(
+                            confirmation_token,
+                            ctx,
+                            action=action,
+                            rec=rec,
+                            state=state,
+                            model_id=model_id,
+                            args=args,
+                            expected_state_revision=expected_state_revision,
+                            verify=verify,
+                        ):
                             return self._refusal(
-                                action_id, status, why,
-                                **({"next": "ask_user"} if status == STATUS_NEEDS_CONFIRMATION else {}),
+                                action_id, STATUS_STALE,
+                                "the target changed or the approval expired; ask again",
+                                next="observe",
                             )
+                        confirmed = True
+                        confirmation_token = None
+                    if action in ENTITY_ACTIONS and rec is not None:
+                        problem = self._validate_entity_target(rec, action, confirmed)
+                    else:
+                        problem = _sensitive_window_action(action, args) if not confirmed else None
+                    if problem is not None:
+                        status, why = problem
+                        return self._refusal(
+                            action_id, status, why,
+                            **({"next": "ask_user"} if status == STATUS_NEEDS_CONFIRMATION else {}),
+                        )
 
                     pre: dict = {}
                     if state is not None and state.snapshot is not None:
@@ -858,6 +1262,8 @@ class ComputerUseGateway:
                         target = {"element_token": rec.element_token, "row": rec.row, "entity_id": rec.entity_id}
                     record["entity_id"] = rec.entity_id if rec is not None else None
                     record["state_revision_before"] = state.state_revision if state is not None else None
+                    if confirmed and not _allow_sensitive:
+                        record["confirmed"] = True
 
                     # ---- write-ahead journal boundary: durable prepared +
                     # executing MUST commit before the driver sees anything.

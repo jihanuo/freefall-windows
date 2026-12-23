@@ -27,6 +27,7 @@ pub mod ev {
     pub const TASK_FINISH: &str = "task.finish";
     pub const CONFIRM_REPLY: &str = "confirm.reply";
     pub const CLIENT_STATE: &str = "client.state";
+    pub const WINDOW_DIRTY: &str = "window.dirty";
     pub const FRAME_META: &str = "media.frame.meta";
     pub const LIVE_START: &str = "live.start";
     pub const LIVE_STOP: &str = "live.stop";
@@ -59,7 +60,7 @@ pub mod ev {
     pub const RUNTIME_STOPPED: &str = "runtime.stopped";
 }
 
-pub const CLIENT_TO_BRAIN: [&str; 19] = [
+pub const CLIENT_TO_BRAIN: [&str; 20] = [
     ev::SESSION_CREATE,
     ev::INPUT_TEXT_APPEND,
     ev::INPUT_AUDIO_END,
@@ -70,6 +71,7 @@ pub const CLIENT_TO_BRAIN: [&str; 19] = [
     ev::TASK_FINISH,
     ev::CONFIRM_REPLY,
     ev::CLIENT_STATE,
+    ev::WINDOW_DIRTY,
     ev::FRAME_META,
     ev::LIVE_START,
     ev::LIVE_STOP,
