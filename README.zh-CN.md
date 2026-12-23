@@ -8,14 +8,18 @@
   <img src="assets/windows/home.png" alt="Freefall for Windows main window" width="300">
 </p>
 
-> 对标 OpenAI Skydive 的开源 Windows 桌面语音与屏幕操作智能体：说话或打字，它看懂屏幕并在你的应用里执行操作（点击、输入、滚动），支持任意模型（OpenAI、Anthropic、Gemini、OpenRouter、DeepSeek、本地 Ollama 或离线 Demo）。
+> 开源的 Windows Computer Use Agent 项目：Aivie 理解你正在使用的应用，读取内容并操作受支持的应用——说话或打字均可，支持任意模型（OpenAI、Anthropic、Gemini、OpenRouter、DeepSeek、本地 Ollama 或离线 Demo）。Freefall for Windows 目前是**源码预览**，不提供已签名安装包下载。
 
-本项目基于开源项目 [walidboulanouar/freefall](https://github.com/walidboulanouar/freefall)（MIT）继续开发。在共享 Rust 客户端核心与真实 Windows 后端之上，我们交付一套完整、可日常使用的 Windows 智能体：原生桌面客户端，支持按住说话、Live 全双工语音、事件驱动的控件树刷新、后台执行、任务控制与恢复；上游的安全门、Private 模式、密码字段保护与同意流程全部原样保留。
+本项目基于开源项目 [walidboulanouar/freefall](https://github.com/walidboulanouar/freefall)（MIT）继续开发。Freefall for Windows 沿用上游 Freefall 名称以获得开源可见度，并保留上游 Rust 客户端核心、Windows 后端与安全设计。它在共享 Rust 客户端核心与真实 Windows 后端之上增加了原生 Windows 桌面应用（托盘 + WebView2 UI、按住说话、Live 语音、后台执行、确认卡片与覆盖层），同时包含共享的结构化 Computer Use 运行时与测试。
+
+**两个品牌，同一产品类别。** Freefall for Windows 是开源项目；**Aivela** 是独立的长期品牌，**Aivie** 是助手名。两者都属于高级 Computer Use Agent。Freefall for Windows 与 OpenAI 及上游 Freefall 维护者无关联，也未获其赞助或背书。每项能力的证据与允许表述见 [docs/website-claims.md](docs/website-claims.md)。
 
 - 许可证：MIT（见 [LICENSE](LICENSE)）
 - 上游项目：<https://github.com/walidboulanouar/freefall>
 - 本 Fork：<https://github.com/jihanuo/freefall-windows>
 - 项目主页：<https://jihanuo.github.io/freefall-windows/>
+- 网站能力声明与证据：[docs/website-claims.md](docs/website-claims.md)
+- 贡献指南：[CONTRIBUTING.md](CONTRIBUTING.md)
 - 上游原始 README：[README.upstream.md](README.upstream.md)
 - English README：[README.md](README.md)
 
@@ -23,13 +27,14 @@
 
 ## 状态
 
-本节与官网共享同一份三态表。
+本节与官网共享同一份状态表。
 
 | 状态 | 内容 |
 |---|---|
-| 源码预览 | 应用、构建脚本与文档公开；尚未发布已签名的 Windows 安装包 |
-| 验证中 | 事件驱动 UIA 刷新、音频中断与输入链路已有自动化用例；真机实录待补 |
-| 开发中 | Authenticode 签名、逐显示器覆盖层、发布产物整理 |
+| 源码预览 | 应用、构建脚本与文档公开；尚未发布已签名的 Windows 安装包。本仓库不提供下载按钮。 |
+| 共享运行时 | `src/freefall/computer_use/` 及定向测试已同步到本仓库（结构化 Computer Use 运行时 + 测试；2026-12-23 检出中 43 项测试通过）。`docs/v2` 中的真机结构化证据通过共享/Aivela 生产 hook 录制，并已如实标注。 |
+| Freefall 桌面 UI | 托盘 + WebView2 工作台、确认卡片、点击穿透覆盖层，以及源码中的 V1.2 浮窗（图标、胶囊、快捷输入）。它是独立的 Windows 外壳，不是完整的 Aivela v2 氛围 UI（没有玻璃材质适配器，也没有 Aivela v2 的动作反馈模式/自动安静设置）。 |
+| 待验证 | 真实模型中途改需求与暂停/恢复端到端、Freefall UI 接入结构化运行时、多显示器混合 DPI、外部读屏软件、实时专注助手/全屏、双品牌并发争用、Authenticode 签名与发布产物。 |
 
 ---
 
@@ -53,15 +58,33 @@
 |---|---|
 | ![Confirm](assets/windows/confirm.png) | ![Dark theme](assets/windows/dark.png) |
 
-> 另有全屏透明覆盖层：`point`、`circle`、`arrow`、`highlight` 和 `ink.draw` 会在屏幕上绘制伙伴指针与标注（见下文）。
+> 另有全屏透明覆盖层：`point`、`circle`、`arrow`、`highlight` 和 `ink.draw` 会在屏幕上绘制伙伴指针与标注（见下文）。源码中也包含 V1.2 浮窗（图标、胶囊、快捷输入）；完整的 Aivela v2 氛围玻璃 UI 尚未进入本仓库的桌面应用。
+
+---
+
+## 结构化理解（共享运行时）
+
+Aivie 可以直接利用受支持应用提供的文本、控件和页面信息。在结构化信息足够的任务中，它不需要反复截屏来理解每一步。工作环境发生变化时，状态也随之更新。自绘控件、纯图像内容与未支持的应用仍可能需要截图，或暂时无法处理。
+
+当前本仓库包含：
+
+- `src/freefall/computer_use/` —— 共享的、无品牌结构化 Computer Use 运行时：冻结契约、桌面注册表与实体快照、带机器写租约的网关、读回校验与写前日志、Cua 驱动（`drivers/cua.py`）、受管 Playwright 浏览器适配器（`drivers/browser.py`）、刷新协调器与展示事件。
+- `tests/test_computer_use_v2.py`、`tests/test_computer_use_r1_v2.py`、`tests/test_presentation_contract_v2.py`、`tests/test_browser_adapter_v2.py`、`tests/test_window_dirty_event.py` —— mock/单元测试覆盖（本次检出 43 项通过）。
+- `docs/v2/` —— 验收矩阵、开发报告、驱动契约与共享运行时的真机证据。
+
+本仓库**不**声称：
+
+- Freefall 桌面应用不是完整的 Aivela v2 氛围 UI。Aivela 专属生产接线（`aivela.integration.*`，包括 task control、MCP 与 OpenCode 集成）位于 Aivela 仓库，不在本仓库。Freefall 桌面应用尚未端到端接入结构化运行时。
+- `docs/v2` 中的真机运行使用 `aivela.exe` 与共享/Aivela 生产 hook 执行，属于共享运行时证据，而非 Freefall 桌面 UI 证据；引用前请先看 `docs/v2/r1-acceptance-matrix.md`、`docs/v2/v2-acceptance-matrix.md` 与 `docs/v2/ui-acceptance-matrix.md` 的状态标注。
+- 共享/Aivela 运行时中的结构化模式为显式开启（`FREEFALL_COMPUTER_USE=structured`）。公开的 Freefall 桌面应用仍使用上游 client/session 路径，尚未接入该模式。
 
 ---
 
 ## 这个 Windows UI 版做了什么
 
-上游的 Windows 预览版只有 `freefall-windows.exe` 终端客户端 + 一个只跑干跑（dry-run）的 `freefall.cmd` 启动脚本。本版本新增了独立的桌面应用 crate `clients/windows-app`（产物 `freefall.exe`），实现了：
+上游的 Windows 预览版只有 `freefall-windows.exe` 终端客户端 + 一个只跑干跑（dry-run）的 `freefall.cmd` 启动脚本。本版本新增了独立的桌面应用 crate `clients/windows-app`（产物 `freefall.exe`），目前为源码预览，实现了：
 
-| 能力 | 上游 Windows 预览版 | 本仓库 Windows UI 版 |
+| 能力 | 上游 Windows 预览版 | Freefall 桌面应用（源码预览） |
 |---|---|---|
 | 界面 | 终端命令行 | 原生托盘 + WebView2 桌面应用：窄图标栏、助手工作台、History 历史页、Settings 设置页、三步 Onboarding、浅色/深色主题 |
 | 模型与密钥 | 环境变量 | 图形化选择 provider / model，密钥存 Windows Credential Manager（不落盘） |
@@ -83,6 +106,7 @@
 ### 桌面界面
 
 - **Agent 助手式桌面布局（860×660，可调整大小，默认浅色薄荷绿→天蓝，可切换深色）**：无边框圆角窗口，自定义标题栏，左侧 68px 窄图标栏（Assistant / History / Settings 与主题切换），右侧居中内容画布。刻意做成助手工作台而非聊天窗口：没有聊天气泡和对话流。
+- **V1.2 浮窗（源码）**：独立的无边框窗口，支持图标、胶囊、快捷输入面板三种形态（`ui/floating.html`、`ui/floating.css`、`ui/floating.js`、`floating.rs`、`interaction.rs`、`placement.rs`、`presentation_settings.rs`）。支持空闲可见性、记忆位置、主题、减少动态效果与屏幕反馈显示开关。这是 V1.2 外壳，不是完整的 Aivela v2 氛围玻璃 UI（玻璃材质适配器、反馈模式与自动安静设置属于 Aivela 侧）。
 - **Assistant 助手主页**：顶部 hero 卡片含头像、当前状态、大号命令栏（输入框、按住说话麦克风、快捷键提示、发送按钮）、快捷建议 chips、模式分段控件（Dry-run / Background / Drive / Guide）、目标应用选择与模式说明。下方依次为当前任务卡片（标题、状态徽标、brain notes、带 ✓/✕/进行中 标记与错误信息的步骤时间线）、醒目的 **Freefall says** 回答卡片、Live 字幕卡片、紧凑的 Activity 活动记录（最近的请求、系统消息、错误与日志），底部为披露文本与 `brain verified` 徽标。
 - **History 历史页**：以可折叠卡片展示历史任务及状态、notes，最新任务默认展开。
 - **Settings 设置页**：应用内双栏设置界面，左侧 **Model & keys / Voice / Behavior** 标签：provider/model、Credential Manager 密钥保存与移除、语音识别（Off / OpenAI / Deepgram / Fake 测试）、语音语言、说话快捷键、开机自启、窗口置顶、Drive 总开关、语音朗读、Live 朗读、屏幕绘制等；一键保存，需要时自动重启 brain。
@@ -311,17 +335,20 @@ tests/                            更新对应 Python 测试
 
 ## 验证情况
 
+- 共享结构化运行时（本次检出，2026-12-23）：`pytest tests/test_computer_use_v2.py tests/test_computer_use_r1_v2.py tests/test_presentation_contract_v2.py tests/test_browser_adapter_v2.py tests/test_window_dirty_event.py -o addopts="" -q` → **43 项通过**（mock/单元测试）。真机证据及其确切环境在 `docs/v2/`，来自共享/Aivela 生产 hook；逐条能力状态见 [docs/website-claims.md](docs/website-claims.md)。
 - `cargo test --locked`（`freefall-app` / `freefall-client-core` / `freefall-protocol` / `freefall-windows`）：全部通过（app 7 个测试覆盖调度解析、设置/参数、音频重采样、PTT 钩子注入测试等）。
 - `cargo clippy --locked ... --all-targets -- -D warnings`：通过。
 - MSI 相关 Python 测试（`test_check_msi.py`、`test_msi_paths.py`、`test_msi_rustflags.py`、`test_windows_msi_installer.py`）：通过（其中 cmd.exe launcher 测试依赖本机交互环境）。
-- 实机端到端验证（真实 brain + 模拟 brain）：Onboarding、设置保存/重启 brain、模式切换、Drive 同意、consent 弹窗、确认卡片批准与超时拒绝、Stop、Esc 两次、全局 PTT 热键与音频分块、overlay 透明绘制、单实例、退出时 brain 结束。
+- 实机端到端验证（legacy 运行时；真实 brain + 模拟 brain）：Onboarding、设置保存/重启 brain、模式切换、Drive 同意、consent 弹窗、确认卡片批准与超时拒绝、Stop、Esc 两次、全局 PTT 热键与音频分块、overlay 透明绘制、单实例、退出时 brain 结束。
 - release 便携版（`freefall.exe` + `WebView2Loader.dll` + 图标 + 运行时 DLL）实际启动验证 UI 渲染正常。
 
 ---
 
 ## 已知限制与后续计划
 
-- **未做代码签名**：SmartScreen 首次运行会提示；MSI 也需要 Authenticode 证书。
+- **源码预览，无已签名安装包**：本地构建的 exe 首次运行会触发 SmartScreen 提示；MSI 也需要 Authenticode 证书，目前尚未发布已签名发布产物。
+- **结构化运行时尚未接入 Freefall 桌面 UI**：共享包与测试已在本仓库，`docs/v2` 中的真机结构化运行通过 Aivela 生产 hook 完成。Freefall 桌面 UI 的端到端结构化任务尚未验证。
+- **Freefall 桌面 UI 不是完整的 Aivela v2 氛围 UI**：没有玻璃材质适配器，也没有 Aivela v2 的动作反馈模式/自动安静/跟随标注设置；覆盖层支持 v1 绘制图形与轮廓标注。
 - **MSI 需在带 WiX/.NET/PowerShell 7 的环境构建**：本仓库脚本与检查已更新，但本机缺少相应工具链未实际产出安装包。
 - **Live 语音与云端 STT/模型** 需要真实 API Key 与麦克风，当前在无 key 环境仅验证了协议与音频通路。
 - **覆盖层仅覆盖主显示器**；多显示器 / 混合 DPI 下其他屏幕的绘制待支持。
@@ -330,7 +357,12 @@ tests/                            更新对应 Python 测试
 
 ---
 
+## 参与贡献
+
+欢迎贡献——见 [CONTRIBUTING.md](CONTRIBUTING.md) 与待处理的 [issues](https://github.com/jihanuo/freefall-windows/issues)。网站源码位于仓库的 `gh-pages` 分支；能力声明记录在 [docs/website-claims.md](docs/website-claims.md)。请勿在没有对应证据的情况下添加下载按钮或新的能力声明。独立品牌 Aivela 见 <https://github.com/jihanuo/aivela>。
+
 ## 致谢与许可证
 
 - 上游项目：[walidboulanouar/freefall](https://github.com/walidboulanouar/freefall) —— brain、协议、Rust 客户端核心、Windows 后端与安全设计均来自上游。
+- Freefall for Windows 与 OpenAI 及上游 Freefall 维护者无关联，也未获其赞助或背书。
 - 本项目同样以 **MIT** 许可证发布，详见 [LICENSE](LICENSE)。

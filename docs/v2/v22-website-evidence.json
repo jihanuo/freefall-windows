@@ -1,0 +1,54 @@
+{
+  "date": "2026-12-23",
+  "screenshots": [
+    {
+      "name": "aivela-en-light-1440.png",
+      "source_size": [
+        1200,
+        5843
+      ],
+      "bytes": 1716372,
+      "sha256": "be5245294c248979f58e7ac6d4f34294193d01ec4cda3c32727991aacac35603"
+    },
+    {
+      "name": "aivela-zh-light-1440.png",
+      "source_size": [
+        1200,
+        5661
+      ],
+      "bytes": 1642055,
+      "sha256": "cb03a78cce5a04dd478f76d64485a6049654bf9ca56f0e5d7e6f16abed0d1c3d"
+    },
+    {
+      "name": "aivela-en-light-360.png",
+      "source_size": [
+        360,
+        11914
+      ],
+      "bytes": 1152652,
+      "sha256": "af862a0315fb5196d0cc8ab8c0705dcf18115374ce32a5097328d8292750dce4"
+    },
+    {
+      "name": "freefall-en-1440-hero.png",
+      "source_size": [
+        1440,
+        900
+      ],
+      "bytes": 343158,
+      "sha256": "90762c0dd56c74637b22504951c4491525bee8dd3201fe06e9efe09ba3498f56"
+    },
+    {
+      "name": "freefall-zh-360-hero.png",
+      "source_size": [
+        360,
+        900
+      ],
+      "bytes": 139248,
+      "sha256": "ca9f6a08d0fb5604c9be781e6bd91addeeaf591aab30d28fca38294c643152e8"
+    }
+  ],
+  "checks": {
+    "aivela": "docs/v2/v22-aivela-site-report.json",
+    "freefall": "docs/v2/v22-freefall-site-check.json"
+  }
+}

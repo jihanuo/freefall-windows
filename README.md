@@ -8,14 +8,18 @@
   <img src="assets/windows/home.png" alt="Freefall for Windows main window" width="300">
 </p>
 
-> An open-source Windows desktop voice-and-screen agent in the spirit of OpenAI Skydive: talk or type, and it sees your screen and acts in your apps (clicks, typing, scrolling), with any model — OpenAI, Anthropic, Gemini, OpenRouter, DeepSeek, a local Ollama model, or the offline Demo.
+> An open-source Windows Computer Use Agent project: Aivie understands your workspace, reads content, and takes action across supported apps — talk or type, with any model (OpenAI, Anthropic, Gemini, OpenRouter, DeepSeek, local Ollama, or the offline Demo). Freefall for Windows is a **source preview**; there is no signed installer download.
 
-This repository builds on [walidboulanouar/freefall](https://github.com/walidboulanouar/freefall) (MIT), whose Windows side shipped as a **terminal preview**. On the shared Rust client core and the real Windows backends we ship a complete, daily-usable Windows agent: a native desktop client with push-to-talk, full-duplex Live voice, event-driven accessibility refresh, background execution, task steering and recovery — while the upstream safety gate, private mode, password-field protection and consent flow stay unchanged.
+This repository builds on [walidboulanouar/freefall](https://github.com/walidboulanouar/freefall) (MIT), whose Windows side shipped as a **terminal preview**. Freefall for Windows keeps the upstream Freefall name for open-source visibility and keeps the upstream Rust client core, Windows backends and safety design intact. It adds a native Windows desktop app (tray + WebView2 UI, push-to-talk, Live voice, background execution, confirmation card and overlay) and carries the shared structured computer-use runtime and tests.
+
+**Two brands, one product category.** Freefall for Windows is the open-source project; **Aivela** is the independent long-term brand, and **Aivie** is the assistant name. Both are an advanced Computer Use Agent. Freefall for Windows is not affiliated with, sponsored by, or endorsed by OpenAI or by the upstream Freefall maintainers. Per-claim evidence and allowed wording are tracked in [docs/website-claims.md](docs/website-claims.md).
 
 - License: MIT (see [LICENSE](LICENSE))
 - Upstream project: <https://github.com/walidboulanouar/freefall>
 - This fork: <https://github.com/jihanuo/freefall-windows>
 - Website: <https://jihanuo.github.io/freefall-windows/>
+- Website claims and evidence: [docs/website-claims.md](docs/website-claims.md)
+- Contributing: [CONTRIBUTING.md](CONTRIBUTING.md)
 - Upstream original README: [README.upstream.md](README.upstream.md)
 - 中文文档：[README.zh-CN.md](README.zh-CN.md)
 
@@ -23,13 +27,14 @@ This repository builds on [walidboulanouar/freefall](https://github.com/walidbou
 
 ## Status
 
-The website and this README share the same three-state table.
+The website and this README share the same status table.
 
 | State | Items |
 |---|---|
-| Source preview | Application, build scripts and docs are public; no signed Windows installer is published yet |
-| Being verified | Event-driven UIA refresh, audio interruption and input paths have automated cases; real-machine recordings are pending |
-| In development | Authenticode signing, per-monitor overlays, packaged release artifacts |
+| Source preview | Application, build scripts and docs are public; no signed Windows installer is published. There is no download button. |
+| Shared runtime | `src/freefall/computer_use/` and its targeted tests are synced into this repository (structured computer-use runtime + tests; 43 tests passed in the 2026-12-23 checkout). Real-device structured evidence in `docs/v2` was recorded through the shared/Aivela production hook and is labeled as such. |
+| Freefall desktop UI | Tray + WebView2 dashboard, confirmation card, click-through overlay, and the V1.2 floating shell (icon, capsule, quick input) in source. It is its own Windows shell, not the full Aivela v2 ambient UI (no glass material adapter or Aivela v2 feedback-mode/auto-quiet settings). |
+| Deferred | Real-model steering and pause/resume E2E, Freefall UI integration with the structured runtime, multi-monitor mixed DPI, external screen readers, live Focus Assist/fullscreen, cross-brand contention, Authenticode signing and release artifacts. |
 
 ---
 
@@ -53,15 +58,33 @@ The interface is a light-first teal-to-sky-blue desktop design with an optional 
 |---|---|
 | ![Confirm](assets/windows/confirm.png) | ![Dark theme](assets/windows/dark.png) |
 
-> There is also a full-screen transparent overlay that draws the companion pointer and annotations (`point`, `circle`, `arrow`, `highlight`, `ink.draw`) on your screen — see below.
+> There is also a full-screen transparent overlay that draws the companion pointer and annotations (`point`, `circle`, `arrow`, `highlight`, `ink.draw`) on your screen — see below. The V1.2 floating shell (icon, capsule, quick input) is in source as well; the full Aivela v2 ambient glass UI is not part of this repository's desktop app yet.
+
+---
+
+## Structured understanding (shared runtime)
+
+Aivie works with text, controls, and page information exposed by supported applications. When structured information is sufficient, it can understand and act without repeatedly taking screenshots. Custom-drawn controls, image-only content and unsupported apps may still need screenshots or may not be available.
+
+What is in this repository today:
+
+- `src/freefall/computer_use/` — the shared, brand-free structured computer-use runtime: frozen contracts, desktop registry and entity snapshots, gateway with machine write lease, read-back verification and write-ahead journal, Cua driver (`drivers/cua.py`), managed Playwright browser adapter (`drivers/browser.py`), refresh coordinator and presentation events.
+- `tests/test_computer_use_v2.py`, `tests/test_computer_use_r1_v2.py`, `tests/test_presentation_contract_v2.py`, `tests/test_browser_adapter_v2.py`, `tests/test_window_dirty_event.py` — mock/unit coverage (43 tests passed in the current checkout).
+- `docs/v2/` — acceptance matrices, development reports, driver contract and real-device evidence from the shared runtime.
+
+What is **not** claimed for this repository:
+
+- The Freefall desktop app is not the full Aivela v2 ambient UI. The Aivela-specific production wiring (`aivela.integration.*`, including task control, MCP and OpenCode integration) lives in Aivela and is not in this repository. The Freefall desktop app does not yet expose the structured runtime end-to-end.
+- The real-device runs in `docs/v2` were executed with `aivela.exe` through the shared/Aivela production hook. They are shared-runtime evidence, not Freefall desktop UI evidence; read the labels in `docs/v2/r1-acceptance-matrix.md`, `docs/v2/v2-acceptance-matrix.md` and `docs/v2/ui-acceptance-matrix.md` before quoting them.
+- Structured mode in the shared/Aivela runtime is opt-in (`FREEFALL_COMPUTER_USE=structured`). The public Freefall desktop app continues to use the upstream client/session path and does not wire this mode yet.
 
 ---
 
 ## What the Windows UI version adds
 
-Upstream's Windows preview is a terminal client only. This fork adds a new crate, `clients/windows-app`, which builds `freefall.exe` — a desktop app with:
+Upstream's Windows preview is a terminal client only. This fork adds a new crate, `clients/windows-app`, which builds `freefall.exe` — a desktop app (source preview) with:
 
-| Capability | Upstream Windows preview | This Windows UI version |
+| Capability | Upstream Windows preview | Freefall desktop app (source preview) |
 |---|---|---|
 | Interface | Terminal CLI | Native tray + WebView2 desktop app: slim icon rail, assistant dashboard, History and Settings views, three-step onboarding, light/dark themes |
 | Models & keys | Environment variables | Graphical provider/model picker; keys stored in Windows Credential Manager (never written to disk) |
@@ -83,6 +106,7 @@ Upstream's Windows preview is a terminal client only. This fork adds a new crate
 ### Desktop UI
 
 - **Agent-assistant desktop layout (860×660, resizable, light-first teal/sky-blue, optional dark theme)**: borderless rounded-corner window with a custom title bar, a slim icon rail (Assistant / History / Settings + theme toggle) and a centered content canvas. It is deliberately an assistant dashboard rather than a chat window: there are no chat bubbles or conversation threads.
+- **V1.2 floating shell (source)**: a separate frameless window with icon, capsule and quick-panel states (`ui/floating.html`, `ui/floating.css`, `ui/floating.js`, `floating.rs`, `interaction.rs`, `placement.rs`, `presentation_settings.rs`). Idle visibility, remembered placement, theme, reduced motion and screen-feedback visibility are supported. This is the V1.2 shell, not the full Aivela v2 ambient glass UI (glass material adapter, feedback modes and auto-quiet settings are Aivela-side).
 - **Assistant dashboard**: a hero card with the Freefall avatar, live status, a large command bar (input, hold-to-talk mic button, hotkey chip, send), quick suggestion chips, a mode segmented control (Dry-run / Background / Drive / Guide), the target-app picker and a mode hint. Below it sit the current-task card (title, state badge, brain notes, step timeline with ✓/✕/pending marks and error text), a prominent **Freefall says** answer card, a Live transcript card, a compact Activity feed (recent prompts, system notes, errors and logs) and a footer line with the disclosure text and `brain verified` badge.
 - **History view**: past tasks in a collapsible list with state badges and their notes; the newest task is expanded by default.
 - **Settings page**: an in-app two-pane settings screen with **Model & keys**, **Voice** and **Behavior** tabs — provider/model, Credential Manager keys (save or remove), speech-to-text (Off / OpenAI / Deepgram / Fake for testing), speech language, talk shortcut, launch at login, always-on-top, global Drive consent, spoken replies, Live speech and on-screen drawing. Changes are saved with one button and the brain restarts when needed.
@@ -313,17 +337,20 @@ The desktop app reuses `freefall-client-core`'s session safety state machine (mo
 
 ## Verification
 
+- Shared structured runtime (current checkout, 2026-12-23): `pytest tests/test_computer_use_v2.py tests/test_computer_use_r1_v2.py tests/test_presentation_contract_v2.py tests/test_browser_adapter_v2.py tests/test_window_dirty_event.py -o addopts="" -q` → **43 passed** (mock/unit coverage). Real-device evidence and its exact environment are in `docs/v2/` and come from the shared/Aivela production hook; see [docs/website-claims.md](docs/website-claims.md) for the claim-by-claim status.
 - `cargo test --locked` (`freefall-app`, `freefall-client-core`, `freefall-protocol`, `freefall-windows`): all pass (the 7 `freefall-app` tests cover shortcut parsing, settings/arguments, audio resampling, and an injected-key test for the PTT hook, among others).
 - `cargo clippy --locked ... --all-targets -- -D warnings`: clean.
 - MSI-related Python tests (`test_check_msi.py`, `test_msi_paths.py`, `test_msi_rustflags.py`, `test_windows_msi_installer.py`): pass (the cmd.exe launcher test depends on an interactive local shell).
-- End-to-end on a real desktop (real brain + mock brain): onboarding, settings save and brain restart, mode switching, Drive consent, consent dialog, confirmation approve and timeout-deny, Stop, Esc twice, global PTT hotkey and audio chunks, transparent overlay drawing, single instance, and brain shutdown on exit.
+- End-to-end on a real desktop (legacy runtime; real brain + mock brain): onboarding, settings save and brain restart, mode switching, Drive consent, consent dialog, confirmation approve and timeout-deny, Stop, Esc twice, global PTT hotkey and audio chunks, transparent overlay drawing, single instance, and brain shutdown on exit.
 - The release portable build (`freefall.exe` + `WebView2Loader.dll` + icon + runtime DLLs) was launched and verified to render the UI.
 
 ---
 
 ## Known limitations and roadmap
 
-- **Not code-signed yet**: SmartScreen warns on first run; the MSI also needs an Authenticode certificate.
+- **Source preview, no signed installer**: SmartScreen warns on first run of a locally built executable; the MSI also needs an Authenticode certificate and no signed release artifact is published yet.
+- **Structured runtime not wired into the Freefall desktop UI**: the shared package and tests are in this repository, and the documented real-device structured runs were made through the Aivela production hook. Freefall desktop UI end-to-end structured tasks are not verified.
+- **Freefall desktop UI is not the full Aivela v2 ambient UI**: no glass material adapter and no Aivela v2 feedback-mode/auto-quiet/follow-annotation settings; the overlay supports the v1 draw shapes and outline annotations.
 - **MSI must be built where WiX/.NET/PowerShell 7 exist**: scripts and checks are updated, but this machine lacks that toolchain so no MSI was produced here.
 - **Live voice and cloud STT/models** need a real API key and a working microphone; in the keyless environment only the protocol and audio path were verified.
 - **Overlay covers the primary monitor only**; multi-monitor / mixed-DPI drawing is future work.
@@ -332,7 +359,12 @@ The desktop app reuses `freefall-client-core`'s session safety state machine (mo
 
 ---
 
+## Contribute
+
+Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md) and the open [issues](https://github.com/jihanuo/freefall-windows/issues). The website source lives on the repository's `gh-pages` branch; capability claims are tracked in [docs/website-claims.md](docs/website-claims.md). Please do not add download buttons or new capability claims without matching evidence in that file. For the independent Aivela brand, see <https://github.com/jihanuo/aivela>.
+
 ## Credits and license
 
 - Upstream project: [walidboulanouar/freefall](https://github.com/walidboulanouar/freefall) — the brain, protocol, Rust client core, Windows backends and safety design all come from upstream.
+- Freefall for Windows is not affiliated with, sponsored by, or endorsed by OpenAI or by the upstream Freefall maintainers.
 - This repository is released under the **MIT** license, see [LICENSE](LICENSE).

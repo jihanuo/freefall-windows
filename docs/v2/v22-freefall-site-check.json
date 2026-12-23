@@ -1,0 +1,136 @@
+{
+  "console": [],
+  "pages": {
+    "en": {
+      "360": {
+        "status": 200,
+        "title": "Freefall for Windows — Your computer, working with you.",
+        "h1": "Your computer,\nworking with you.",
+        "scroll": [
+          360,
+          360
+        ],
+        "badImages": 0,
+        "badAnchors": [],
+        "wide": [],
+        "console": 0
+      },
+      "768": {
+        "status": 200,
+        "title": "Freefall for Windows — Your computer, working with you.",
+        "h1": "Your computer,\nworking with you.",
+        "scroll": [
+          768,
+          768
+        ],
+        "badImages": 0,
+        "badAnchors": [],
+        "wide": [],
+        "console": 0
+      },
+      "1440": {
+        "status": 200,
+        "title": "Freefall for Windows — Your computer, working with you.",
+        "h1": "Your computer,\nworking with you.",
+        "scroll": [
+          1440,
+          1440
+        ],
+        "badImages": 0,
+        "badAnchors": [],
+        "wide": [],
+        "console": 0
+      }
+    },
+    "zh": {
+      "360": {
+        "status": 200,
+        "title": "Freefall for Windows — 让电脑，跟上你的想法。",
+        "h1": "让电脑，\n跟上你的想法。",
+        "scroll": [
+          360,
+          360
+        ],
+        "badImages": 0,
+        "badAnchors": [],
+        "wide": [],
+        "console": 0
+      },
+      "768": {
+        "status": 200,
+        "title": "Freefall for Windows — 让电脑，跟上你的想法。",
+        "h1": "让电脑，\n跟上你的想法。",
+        "scroll": [
+          768,
+          768
+        ],
+        "badImages": 0,
+        "badAnchors": [],
+        "wide": [],
+        "console": 0
+      },
+      "1440": {
+        "status": 200,
+        "title": "Freefall for Windows — 让电脑，跟上你的想法。",
+        "h1": "让电脑，\n跟上你的想法。",
+        "scroll": [
+          1440,
+          1440
+        ],
+        "badImages": 0,
+        "badAnchors": [],
+        "wide": [],
+        "console": 0
+      }
+    }
+  },
+  "interactions": {
+    "en-1440": {
+      "copy_label": "Copied",
+      "demo_step_2": "2",
+      "demo_panel_2_visible": true,
+      "sp_group_2_focus": true,
+      "demo_toggle_before": "Pause",
+      "demo_toggle_after": "Play",
+      "details_open": true,
+      "sp_groups_visible": 3,
+      "case_autoplay_toggle": "Pause",
+      "case_autoplay_frame_before": "0",
+      "case_autoplay_frame_after": "1",
+      "case_frame_before": "0",
+      "case_frame_after": "1",
+      "case_cap_after": "1",
+      "case_dot_after": "1",
+      "case_dot_click_frame": "2",
+      "case_toggle_before": "Pause",
+      "case_toggle_after": "Play",
+      "consoleErrors": []
+    },
+    "demo_autoplay": [
+      "1",
+      "2"
+    ],
+    "zh-1440": {
+      "copy_label": "已复制",
+      "demo_step_after_next": "2",
+      "demo_toggle": "暂停"
+    }
+  },
+  "reduced_motion": {
+    "demo_toggle": "Play",
+    "case_toggle": "Play",
+    "demo_step_stable": [
+      "1",
+      "1"
+    ],
+    "case_frame_stable": [
+      "0",
+      "0"
+    ]
+  },
+  "no_js": {
+    "visible_frames_first_card": 3,
+    "visible_caps_first_card": 3,
+    "scrollWidth": 1440
+  }
+}

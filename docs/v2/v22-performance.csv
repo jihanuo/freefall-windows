@@ -1,0 +1,9 @@
+metric,context,value,unit,status,note
+stop_button_to_clear,real device floating task-pill Stop button,0.26,s,measured,"task cancelled and pill cleared; measured 2026-12-23, target 100 ms local path not met (control status poll 250 ms)"
+esc_x2_to_clear,real device OS keybd_event Esc x2 injection,0.25,s,measured,"task/user stop cleared pill; target 100 ms not met"
+idle_process_tree_working_set,idle floating bar 4 s after launch,598.0,MB,measured,"sum of aivela.exe + msedgewebview2.exe child tree (10 processes)"
+idle_process_tree_private,idle floating bar 4 s after launch,315.3,MB,measured,"sum of aivela.exe + msedgewebview2.exe child tree (10 processes)"
+idle_cpu_time_after_4s,app+webview2 child tree,1.52,s,measured,"total CPU time at 4 s after launch (includes startup; not steady-state per-second)"
+hotkey_to_visible,local shortcut wake path,,,not_measured,"no timestamp instrumentation in this round"
+event_to_paint,presentation watch -> overlay draw,,,not_measured,"no paint timestamp instrumentation in this round"
+active_animation_fps_p95,animation frame timing,,,not_measured,"not profiled in this round"
