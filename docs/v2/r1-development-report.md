@@ -127,7 +127,7 @@ watch → overlay presentation bridge, headless Edge fixture screenshots.
 
 ## Tests
 
-- Python: `pytest tests/aivela tests/test_computer_use_v2.py tests/test_computer_use_r1_v2.py tests/test_presentation_contract_v2.py tests/test_browser_adapter_v2.py tests/test_window_dirty_event.py tests/test_protocol_spec.py tests/test_no_wait_for.py tests/test_hosted_services_disclosed_1250.py -o addopts="" -q` → **339 passed, 1 skipped** (2026-12-23 evening).
+- Python: `pytest tests/aivela tests/test_computer_use_v2.py tests/test_computer_use_r1_v2.py tests/test_presentation_contract_v2.py tests/test_browser_adapter_v2.py tests/test_window_dirty_event.py tests/test_protocol_spec.py tests/test_no_wait_for.py tests/test_hosted_services_disclosed_1250.py -o addopts="" -q` → **342 passed, 1 skipped** (2026-12-23 evening, includes queue tests).
 - Rust: `cargo test -p freefall-app` → 131 passed, 0 failed, 1 ignored (2026-12-23 evening); other workspace crates' results recorded in `docs/v2/r1-evidence.jsonl`.
 - Real-device WP0 (previous round, still valid for Cua 0.82.1): 10 pass / 1 gap
   (`docs/v2/v2-wp0-results.json`).
@@ -142,7 +142,8 @@ watch → overlay presentation bridge, headless Edge fixture screenshots.
   E2E timings remain.
 - Managed browser adapter: implemented and V206/V207 pass (see above); Drive
   scope with explicit consent was used for the cross-app run.
-- Multi-task queue/scheduler and background-parallel task classes.
+- Multi-task queue: bounded per-origin FIFO implemented and real V212 queue run passes (2026-12-23); parallel resource-tagged background classes remain future work.
+- V202 Calculator real attempt did not pass (UWP Calculator window tree stale/empty in Drive scope; `docs/v2/real-e2e-calc-attempt-2026-12-23.json`).
 - Released: WinEvent dirty hints are wired (Rust WinEvent → `window.dirty` →
   gateway/coordinator debounce) on 2026-12-23; real-desktop dirty-hint timing
   not separately measured.

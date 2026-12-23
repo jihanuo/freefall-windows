@@ -1,0 +1,46 @@
+{
+  "run_id": "r1-2026-12-23-calc-attempt",
+  "date": "2026-12-23",
+  "kind": "real_device_attempt_not_passed",
+  "scope": "V202 Calculator real attempt (OpenCode 1.19.6 + DeepSeek + Cua 0.82.1 structured, Drive scope)",
+  "result": {
+    "passed": false,
+    "observed": "UWP Calculator window tree became stale / an ApplicationFrameHost window exposed an empty UI tree; model could not complete 137+286=423; no success claimed.",
+    "model_result_text": "当前无法继续：计算器窗口 win_002 已变为 stale，且 win_001 仅暴露空 UI 树，无法恢复或操作。请手动将“计算器”窗口还原到前台（不要最小化）后告诉我继续，或明确是否允许我重新启动计算器。",
+    "journal_tail": [
+      [
+        "act_001_edbe82",
+        "desktop:invoke",
+        "failed"
+      ],
+      [
+        "act_002_b3c32c",
+        "desktop:invoke",
+        "unknown"
+      ],
+      [
+        "act_003_91bdc8",
+        "desktop:scroll",
+        "unknown"
+      ],
+      [
+        "act_004_707bba",
+        "desktop:invoke",
+        "unknown"
+      ],
+      [
+        "act_008_b29cc9",
+        "desktop:hotkey",
+        "unknown"
+      ],
+      [
+        "act_009_213c39",
+        "desktop:hotkey",
+        "unknown"
+      ]
+    ]
+  },
+  "notes": [
+    "Earlier attempts in Background scope also could not bind CalculatorApp via win::find_target (no visible window of that app was found) or lacked the Calculator window in model scope; Drive scope reached the UWP frame but its structured tree was stale/empty. Honest NOT PASSED; UWP Calculator reliability remains a gap."
+  ]
+}

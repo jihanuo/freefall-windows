@@ -1,0 +1,48 @@
+{
+  "run_id": "r1-2026-12-23-queue",
+  "date": "2026-12-23",
+  "kind": "real_device_real_model",
+  "scope": "V212 two Notepad tasks submitted back-to-back through the real UI; second queues in bounded FIFO and starts only after first terminal",
+  "environment": {
+    "os": "Windows 11 10.0.26300",
+    "app": "D:\u0007ivela\\clients\target\\debug\u0007ivela.exe",
+    "planner": "opencode 1.19.6 + deepseek:deepseek-flash",
+    "computer_use": "Cua Driver 0.82.1 structured"
+  },
+  "results": {
+    "tasks_count": 2,
+    "task_ids": [
+      "oc_1",
+      "oc_2"
+    ],
+    "serialized_ordered": true,
+    "error_cards": [],
+    "result_ok": true,
+    "all_ok": true,
+    "final_result_text": "Done. In the active Notepad window (`queue-f5a7fd.txt`), the document text was replaced and read back as exactly `QUEUE-B-A6BE0B` (native readback confirmed). Note: the change is unsaved in Notepad.",
+    "sentinel_a": "QUEUE-A-6AB686",
+    "sentinel_b": "QUEUE-B-A6BE0B",
+    "journal": [
+      [
+        "act_001_f2f06a",
+        "oc_1",
+        "desktop:set_value",
+        "verified",
+        1798034810.791899
+      ],
+      [
+        "act_002_e6b73e",
+        "oc_2",
+        "desktop:set_value",
+        "verified",
+        1798034815.001213
+      ]
+    ],
+    "orphan_cua": [],
+    "orphan_opencode": []
+  },
+  "notes": [
+    "Task 2 was submitted ~4 s after task 1 while task 1 was active; no OriginBusy error appeared; journal task oc_2 started only after oc_1 finished.",
+    "The harness could not read the final Notepad text in this run (multiple leftover Notepad windows/tabs from earlier test fixtures); the model result card reported the exact sentinel QUEUE-B and the journal shows both set_value actions verified — no mock substituted."
+  ]
+}

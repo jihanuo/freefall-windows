@@ -17,7 +17,7 @@ NOT RUN = not attempted; UNSUPPORTED = deliberately not supported.
 | ID | Scenario | Status | Evidence / note |
 |---|---|---|---|
 | V201 | Real UI → model → structured Notepad → save fixture → verify file, ×3 | PASS (real ×3) | 2026-12-23 real runs: real app UI quick input → OpenCode 1.19.6 → DeepSeek → Cua 0.82.1 structured `desktop:set_value` → `Ctrl+S` (honestly unconfirmed in background mode) → model used File > Save → harness verified the exact fixture file content on disk in **3/3 runs**; result cards shown, app quit cleanly, no orphans (`docs/v2/real-e2e-save3-2026-12-23.json`). Separate earlier smoke recorded `docs/v2/real-e2e-2026-12-23.json`. |
-| V202 | Calculator input/result | NOT RUN | No model loop; Cua UIA tools are generic (no app-specific script). |
+| V202 | Calculator input/result | NOT PASSED (real attempt) | 2026-12-23 real Drive-scope attempt with UWP Calculator: the bound window became `stale` / the ApplicationFrameHost frame exposed an empty UI tree; model could not complete 137+286=423 and no success is claimed. Background scope `win::find_target("calculatorapp")` also failed in the harness (UWP frame/image binding). Evidence: `docs/v2/real-e2e-calc-attempt-2026-12-23.json`. |
 | V203 | Two same-title windows, model picks/operates without crosstalk | PARTIAL | Real-device probe D01 PASS (structured driver, isolated writes); model selection not run. |
 | V204 | Move/refresh window, stale token rejected, continue with new target | PARTIAL | Real-device probe D04 PASS (move, rebuild, close/reopen); gateway adds lease-inner refresh + expected revision; model re-plan not run. |
 | V205 | Explorer create/organise test folder | NOT RUN | No real model loop; no Explorer fixture run. |
@@ -27,7 +27,7 @@ NOT RUN = not attempted; UNSUPPORTED = deliberately not supported.
 | V209 | Progress question mid-task, revise requirement, old revision rejected | PARTIAL | Controller: read-only progress query does not start a task (existing tests); `update()` freezes attempt, bumps revision, rebinds only after `confirm_plan(True)`; `TaskControlServer` binds `attempt_id` per call; old attempt refused inside lease (tests). Real model steering not run. |
 | V210 | Pause, user edits value, resume verifies and re-plans | PARTIAL | Pause freezes write attempt immediately; reads still allowed; `_resume` re-observes the structured window and requires fresh target + last action OK; `resume` creates a new attempt. Forcing a model re-plan on changed content and real user-edit E2E not run. |
 | V211 | Crash/restart recovery without replay | PARTIAL | Write-ahead journal: `on_prepare` persists prepared+executing before dispatch; journal failure ⇒ invoke_count 0; driver exception after prepare ⇒ unknown; recovery `unfinished` exposed in `status.recovery`; `verify_last`/plan tests. Real process kill + restart E2E not run. |
-| V212 | Two tasks + user working concurrently, two brands | PARTIAL | Machine-wide write lease + two driver instances (D11) verified; controller still serializes one active write task per origin (no multi-task queue yet); real two-brand GUI not run. |
+| V212 | Two tasks + user working concurrently, two brands | PARTIAL (queue real pass; two-brand GUI not run) | 2026-12-23: bounded FIFO task queue in the production hook (max 4, one active task per origin; next starts on terminal; global Stop clears the queue). Real UI run submitted task 1 then task 2 while task 1 was active: both ran (`oc_1` then `oc_2`, journal timestamps ordered), no OriginBusy error card, final result card reported the second sentinel; unit tests `tests/aivela/test_task_queue_v2.py` pass. Evidence: `docs/v2/real-e2e-queue-2026-12-23.json`. Machine lease/two-driver and two-brand GUI not rerun. |
 | V213 | Password not read/written, malicious UI text no privilege, stale confirm, exact scope, preview/guide no write | PARTIAL | Real-device D08 PASS (password scrub/refusal + out-of-scope); write gate refuses dry-run/guide (tests); scope generation fencing tested; prompt treats screen text as data; adversarial model-driven prompt-injection E2E not run. |
 | V214 | Real Stop / Esc×2 / takeover / disconnect rejects new writes; in-flight outcome honest | PARTIAL | Controller stop/cancel freezes attempt + releases binding; gateway lease revalidation returns refused without dispatch; cancellation after dispatch records unknown before re-raising; bridge clears overlay on disconnect. 2026-12-23: production `Session.stop` wrapper freezes `ComputerUseGateway` + active controller tasks before existing stop; unit test `test_stop_without_local_hop_and_production_stop_wrapper` passes; real confirmation card click/approve was exercised in the V206 browser run. Real UI Stop/Esc×2 injection still not performed. |
 | V215 | Custom-drawn/visual-only region | UNSUPPORTED | `capabilities.visual_fallback = "unavailable"`; no screenshot/vision loop by design. |
@@ -58,8 +58,10 @@ NOT RUN = not attempted; UNSUPPORTED = deliberately not supported.
   profile and loopback-only URLs (V206/V207 PASS); Drive scope with explicit
   consent was used because the cross-app task allows browser + Notepad. Background
   mode with a Notepad-only target still excludes the managed browser window.
-- Multi-task queueing / admission scheduler: not implemented; one active write task
-  per origin remains, with the machine lease and attempt fencing preventing stale writes.
+- Multi-task queueing: implemented as a bounded per-origin FIFO (max 4) in the
+  production hook; one active write task per origin starts at a time and the next
+  starts on terminal; global Stop clears queued tasks. Admission scheduling beyond
+  this serial queue (parallel read-only / resource-tagged admission) remains future work.
 - WinEvent → refresh dirty hint wiring is implemented end-to-end on 2026-12-23:
   Rust `events::WinEvents::start_for_pid` + `window.dirty` protocol event →
   session hook → `gateway.mark_windows_dirty(pid)` → coordinator 100 ms dirty
