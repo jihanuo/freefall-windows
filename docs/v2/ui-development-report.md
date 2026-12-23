@@ -123,9 +123,16 @@ manual/real-desktop check (see acceptance matrix).
   the documented tint/solid fallback verified live at 125% scale and snapshot
   `data-material` now reporting the actually applied kind (`effective_css`).
   Real joint smoke also confirms the floating result card for structured runs.
-- Not yet verified: mixed-DPI multi-monitor, real screen reader, automatic
-  fullscreen/focus quieting, live drag re-test, and live confirmation-card click
-  (see `docs/v2/ui-acceptance-matrix.md`).
+- 2026-12-23 (later): fullscreen auto-quiet — Settings → General adds
+  `auto_quiet_fullscreen` (default on, stored and applied without brain restart);
+  Rust detects when another process's foreground window covers its whole monitor
+  (`covers_monitor` + `foreground_fullscreen_other`) and suppresses ordinary
+  action-category overlays while keeping confirmations/Stop visible. Pure
+  geometry/persistence tests pass; Windows focus assist is not detected and a
+  live fullscreen task probe was not run.
+- Not yet verified: mixed-DPI multi-monitor, real screen reader, live
+  fullscreen/focus task probe, live drag re-test (see
+  `docs/v2/ui-acceptance-matrix.md`).
 
 ## Rollback
 

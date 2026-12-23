@@ -16,20 +16,20 @@ NOT RUN = not attempted; UNSUPPORTED = deliberately not supported.
 
 | ID | Scenario | Status | Evidence / note |
 |---|---|---|---|
-| V201 | Real UI → model → structured Notepad → save fixture → verify file, ×3 | PARTIAL (real smoke) | 2026-12-23 real run: real app UI quick input → OpenCode 1.19.6 → DeepSeek → Cua 0.82.1 structured `desktop:set_value` → Notepad text `V2R1-OK-7c31` read back → floating result card showed verified read-back; app quit cleanly, no orphan children (`docs/v2/real-e2e-2026-12-23.json`). The model's `set_value` had no gateway verify spec so the journal row is honestly `unknown` ("sent, result unverified"); save-to-file ×3 not run. |
+| V201 | Real UI → model → structured Notepad → save fixture → verify file, ×3 | PASS (real ×3) | 2026-12-23 real runs: real app UI quick input → OpenCode 1.19.6 → DeepSeek → Cua 0.82.1 structured `desktop:set_value` → `Ctrl+S` (honestly unconfirmed in background mode) → model used File > Save → harness verified the exact fixture file content on disk in **3/3 runs**; result cards shown, app quit cleanly, no orphans (`docs/v2/real-e2e-save3-2026-12-23.json`). Separate earlier smoke recorded `docs/v2/real-e2e-2026-12-23.json`. |
 | V202 | Calculator input/result | NOT RUN | No model loop; Cua UIA tools are generic (no app-specific script). |
 | V203 | Two same-title windows, model picks/operates without crosstalk | PARTIAL | Real-device probe D01 PASS (structured driver, isolated writes); model selection not run. |
 | V204 | Move/refresh window, stale token rejected, continue with new target | PARTIAL | Real-device probe D04 PASS (move, rebuild, close/reopen); gateway adds lease-inner refresh + expected revision; model re-plan not run. |
 | V205 | Explorer create/organise test folder | NOT RUN | No real model loop; no Explorer fixture run. |
-| V206 | Managed browser localhost form fill/readback | BLOCKED (not re-run) | Prior probe (`docs/v2/r3-browser-probe.json`): Cua `browser_prepare` isolated_new refused `browser_route_unavailable`; Playwright install failed when D: was full. Disk space is now ample, but the managed-browser route was not re-attempted this round; no user browser profile touched. |
-| V207 | Browser data → Notepad report | BLOCKED | Depends on V206; not run. |
+| V206 | Managed browser localhost form fill/readback | PASS (real) | 2026-12-23: official Playwright 1.56.0 managed isolated adapter (`drivers/browser.py`) launched system Edge with a temporary profile (no user profile/cookies/history), opened loopback fixture form, exposed DOM controls as a Managed Browser virtual window via the existing gateway; real model filled Name/Email (verified), clicked Submit → sensitive target requested the trusted confirmation card → real confirm IPC approval (`confirm.request`/`confirm.reply`) → page result text `submitted:Ada Lovelace:ada@example.test` read back (`docs/v2/real-e2e-browser-2026-12-23.json`). Adapter probe regenerated `docs/v2/r3-browser-probe.json` (`adapter_status=available`). |
+| V207 | Browser data → Notepad report | PASS (real) | 2026-12-23 in the same real run: model read the browser result text and wrote `Report: submitted:Ada Lovelace:ada@example.test` into an open Notepad fixture, saved via File > Save, and the harness verified the exact bytes on disk; no orphan Cua/OpenCode children (`docs/v2/real-e2e-browser-2026-12-23.json`). |
 | V208 | Excel (optional) | BLOCKED / optional | Office fixture not verified on this machine. |
 | V209 | Progress question mid-task, revise requirement, old revision rejected | PARTIAL | Controller: read-only progress query does not start a task (existing tests); `update()` freezes attempt, bumps revision, rebinds only after `confirm_plan(True)`; `TaskControlServer` binds `attempt_id` per call; old attempt refused inside lease (tests). Real model steering not run. |
 | V210 | Pause, user edits value, resume verifies and re-plans | PARTIAL | Pause freezes write attempt immediately; reads still allowed; `_resume` re-observes the structured window and requires fresh target + last action OK; `resume` creates a new attempt. Forcing a model re-plan on changed content and real user-edit E2E not run. |
 | V211 | Crash/restart recovery without replay | PARTIAL | Write-ahead journal: `on_prepare` persists prepared+executing before dispatch; journal failure ⇒ invoke_count 0; driver exception after prepare ⇒ unknown; recovery `unfinished` exposed in `status.recovery`; `verify_last`/plan tests. Real process kill + restart E2E not run. |
 | V212 | Two tasks + user working concurrently, two brands | PARTIAL | Machine-wide write lease + two driver instances (D11) verified; controller still serializes one active write task per origin (no multi-task queue yet); real two-brand GUI not run. |
 | V213 | Password not read/written, malicious UI text no privilege, stale confirm, exact scope, preview/guide no write | PARTIAL | Real-device D08 PASS (password scrub/refusal + out-of-scope); write gate refuses dry-run/guide (tests); scope generation fencing tested; prompt treats screen text as data; adversarial model-driven prompt-injection E2E not run. |
-| V214 | Real Stop / Esc×2 / takeover / disconnect rejects new writes; in-flight outcome honest | PARTIAL | Controller stop/cancel freezes attempt + releases binding; gateway lease revalidation returns refused without dispatch; cancellation after dispatch records unknown before re-raising; bridge clears overlay on disconnect. 2026-12-23: production `Session.stop` wrapper now freezes `ComputerUseGateway` + active controller tasks before existing stop; unit test `test_stop_without_local_hop_and_production_stop_wrapper` passes. Real UI Stop/Esc×2 injection still not performed. |
+| V214 | Real Stop / Esc×2 / takeover / disconnect rejects new writes; in-flight outcome honest | PARTIAL | Controller stop/cancel freezes attempt + releases binding; gateway lease revalidation returns refused without dispatch; cancellation after dispatch records unknown before re-raising; bridge clears overlay on disconnect. 2026-12-23: production `Session.stop` wrapper freezes `ComputerUseGateway` + active controller tasks before existing stop; unit test `test_stop_without_local_hop_and_production_stop_wrapper` passes; real confirmation card click/approve was exercised in the V206 browser run. Real UI Stop/Esc×2 injection still not performed. |
 | V215 | Custom-drawn/visual-only region | UNSUPPORTED | `capabilities.visual_fallback = "unavailable"`; no screenshot/vision loop by design. |
 
 ## Fault-injection / race tests added
@@ -50,10 +50,14 @@ NOT RUN = not attempted; UNSUPPORTED = deliberately not supported.
 
 ## Not implemented / limitations
 
-- Real DeepSeek/OpenCode loop: one real smoke task now passes (Notepad replace +
-  read-back + result card). Save-to-file ×3, Calculator/Explorer, real model
-  steering/recovery, and real Stop/Esc×2 injection are still not run.
-- Browser adapter (Playwright/Cua managed browser): blocked/not re-attempted (V206).
+- Real DeepSeek/OpenCode loop: Notepad smoke, V201 save-file ×3, V206 managed
+  browser localhost form + real confirmation approval, and V207 browser→Notepad
+  report now pass on real device. Calculator/Explorer (V202/V205), model
+  steering/recovery (V209–V211), and real Stop/Esc×2 injection are still not run.
+- Managed browser adapter is implemented via official Playwright with a temporary
+  profile and loopback-only URLs (V206/V207 PASS); Drive scope with explicit
+  consent was used because the cross-app task allows browser + Notepad. Background
+  mode with a Notepad-only target still excludes the managed browser window.
 - Multi-task queueing / admission scheduler: not implemented; one active write task
   per origin remains, with the machine lease and attempt fencing preventing stale writes.
 - WinEvent → refresh dirty hint wiring is implemented end-to-end on 2026-12-23:
@@ -67,7 +71,26 @@ NOT RUN = not attempted; UNSUPPORTED = deliberately not supported.
   `confirm.reply` card; model text/annotations still cannot approve. Real
   confirmation-card click in the live UI was not part of the smoke run.
 
-## 2026-12-23 verification addendum
+## 2026-12-23 verification addendum (evening)
+- V201 save-file ×3: `docs/v2/real-e2e-save3-2026-12-23.json` — 3/3 exact disk
+  verification after the task guidance covered the observed background `Ctrl+S`
+  uncertainty (File > Save fallback); the model also reported reading back the
+  document, while the harness independently read the file bytes from disk.
+- V206/V207 browser: `docs/v2/real-e2e-browser-2026-12-23.json` — real Playwright
+  managed browser adapter, localhost form fill/submit with real confirmation card
+  approve, browser result read back, cross-app Notepad report exact file verified,
+  no orphan Cua/OpenCode processes. Unit/integration coverage:
+  `tests/test_browser_adapter_v2.py` (3 tests) and MCP policy tests.
+- Adapter probe: `docs/v2/r3-browser-probe.json` now records
+  `adapter_status=available` with Playwright 1.56.0 + Edge 148.0.3967.83; no user
+  browser profile/cookies/history are read or attached.
+- Fullscreen auto-quiet: Rust `covers_monitor` + `foreground_fullscreen_other`
+  suppresses ordinary action overlays while another process is fullscreen;
+  `auto_quiet_fullscreen` setting (default on, toggle in Settings General,
+  persisted without brain restart) can disable it; confirmations/Stop are never
+  filtered. Rust tests 131 passed / 1 ignored; live fullscreen probe not run.
+
+## 2026-12-23 verification addendum (earlier)
 
 - Real smoke run: `docs/v2/real-e2e-2026-12-23.json` with OpenCode 1.19.6,
   DeepSeek `deepseek-flash`, Cua Driver 0.82.1; no mock substituted.

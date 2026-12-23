@@ -774,6 +774,119 @@ class ComputerUseGateway:
         self._confirmations.pop(token, None)
         return ok
 
+    async def browser_open(self, ctx: TaskContext, *, url: str) -> dict:
+        """Open a loopback test page in the managed, isolated browser.
+
+        Navigation is a trusted write action: it goes through the same task
+        binding, write gate, machine lease, write-ahead journal, presentation
+        events and scope filter as every other act. Only the managed temporary
+        profile is used; user browsers/profiles are never attached.
+        """
+        self._require(ctx, write=True)
+        from .drivers.browser import validate_loopback_url
+
+        target = validate_loopback_url(url)
+        opener = getattr(self.driver, "browser_open", None)
+        if not callable(opener):
+            raise InvalidArguments("the managed browser adapter is not available in this runtime")
+        action_id = f"act_{next(self._action_seq):03d}_{uuid.uuid4().hex[:6]}"
+        record: dict[str, Any] = {
+            "action_id": action_id,
+            "task_id": ctx.task_id,
+            "task_revision": ctx.task_revision,
+            "attempt_id": ctx.attempt_id,
+            "scope_generation": ctx.scope_generation,
+            "window_id": None,
+            "entity_id": None,
+            "action": "browser_open",
+            "args": {"action": "browser_open", "url": target[:200]},
+            "state_revision_before": None,
+            "driver_generation": getattr(self.driver, "generation", None),
+            "started_at": time.time(),
+        }
+        try:
+            async with self.lease:
+                self._require(ctx, write=True)
+                if self.on_prepare is not None:
+                    try:
+                        prepared = self.on_prepare(record)
+                        if isinstance(prepared, Awaitable):
+                            await prepared
+                    except Exception as exc:  # noqa: BLE001 - journal failure forbids the write
+                        return self._refusal(
+                            action_id, STATUS_REFUSED, f"journal unavailable: {exc}"[:200], next="do_not_retry"
+                        )
+                await self._present_action_started(record, None, None)
+                try:
+                    result = opener(target)
+                    if isinstance(result, Awaitable):
+                        result = await result
+                except (InvalidArguments, Refused) as exc:
+                    record.update({"status": STATUS_REFUSED, "effect": "none", "reason": str(exc)[:200]})
+                    await self._emit_action(record)
+                    await self._present_action_result(record, None, None)
+                    return self._envelope(record, None, None, ctx)
+                except Exception as exc:  # noqa: BLE001 - navigation may or may not have happened
+                    record.update({
+                        "status": STATUS_UNKNOWN,
+                        "effect": "unconfirmed",
+                        "reason": f"{type(exc).__name__}: {exc}"[:200],
+                    })
+                    await self._emit_action(record)
+                    await self._present_action_result(record, None, None)
+                    return self._envelope(record, None, None, ctx)
+                if not isinstance(result, dict) or not result.get("ok"):
+                    reason = str((result or {}).get("reason") if isinstance(result, dict) else "browser open failed")[:200]
+                    record.update({"status": STATUS_REFUSED, "effect": "none", "reason": reason})
+                    await self._emit_action(record)
+                    await self._present_action_result(record, None, None)
+                    return self._envelope(record, None, None, ctx)
+                # The new browser window must pass the same trusted window
+                # filter as native windows; if the scope forbids it, the open
+                # is refused rather than silently granting access.
+                await self._refresh_index()
+                model_id = next(
+                    (wid for wid, st in self.env.windows.items() if getattr(st.key, "platform", "") == "browser"),
+                    None,
+                )
+                if model_id is None or not self._allowed(self.env.window(model_id).key):
+                    record.update({
+                        "status": STATUS_REFUSED,
+                        "effect": "none",
+                        "reason": "the managed browser window is outside the authorized scope",
+                    })
+                    await self._emit_action(record)
+                    await self._present_action_result(record, None, None)
+                    return self._envelope(record, None, None, ctx)
+                lock = self._lock(model_id)
+                await lock.acquire()
+                try:
+                    refresh = await self._refresh_locked(model_id)
+                finally:
+                    lock.release()
+                state = self.env.window(model_id)
+                fresh = state.status == FRESH and isinstance(refresh, dict) and refresh.get("status") in ("changed", "unchanged")
+                record.update({
+                    "status": STATUS_VERIFIED if fresh else STATUS_UNVERIFIED,
+                    "effect": "confirmed" if fresh else "unconfirmed",
+                    "window_id": model_id,
+                    "state_revision": state.state_revision,
+                    "refresh_status": refresh.get("status") if isinstance(refresh, dict) else None,
+                    "verification": {
+                        "status": "satisfied" if fresh else "unknown",
+                        "source": "browser_dom",
+                        "url": str(result.get("url") or target)[:200],
+                        "title": str(result.get("title") or "")[:120],
+                    },
+                })
+                await self._emit_action(record)
+                await self._present_action_result(record, state, None)
+                return self._envelope(record, state, model_id, ctx)
+        except DesktopBusy as exc:
+            return self._refusal(action_id, STATUS_REFUSED, str(exc)[:200])
+        except Refused as exc:
+            return self._refusal(action_id, STATUS_REFUSED, str(exc)[:200])
+
     async def refresh(self, ctx: TaskContext, *, window_id: str | None = None) -> dict:
         self._require(ctx)
         target = await self._window_model(window_id)

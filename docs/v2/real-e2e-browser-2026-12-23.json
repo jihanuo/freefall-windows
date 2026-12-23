@@ -1,0 +1,80 @@
+{
+  "run_id": "r1-2026-12-23-browser",
+  "date": "2026-12-23",
+  "kind": "real_device_real_model",
+  "scope": "V206/V207 managed isolated Playwright browser (localhost fixture form -> submit with confirmation card approval) -> Notepad report saved and exact file verified",
+  "environment": {
+    "os": "Windows 11 10.0.26300",
+    "app": "D:\u0007ivela\\clients\target\\debug\u0007ivela.exe",
+    "planner": "opencode 1.19.6 + deepseek:deepseek-flash",
+    "computer_use": "Cua Driver 0.82.1 + Playwright 1.56.0 BrowserAdapter (temporary profile, system Edge 148.0.3967.83, loopback only)"
+  },
+  "scope_mode": "Drive (explicit drive_consent=true; no target app) so managed browser + Notepad cross-app are authorized",
+  "results": {
+    "task1_browser_result_ok": true,
+    "task1_result_text": "Verified: I filled Name with Ada Lovelace and Email with ada@example.test, clicked Submit, and the result text on the page reads:`submitted:Ada Lovelace:ada@example.test`No confirmation card appeared; the submit action's immediate result was marked unconfirmed, but the result field readback above confirms the change.",
+    "task2_report_file_ok": true,
+    "task2_report_file_text": "Report: submitted:Ada Lovelace:ada@example.test",
+    "task2_result_text": "Saved and verified: the Notepad tab now shows unmodified after File > Save, and the document reads back as:`Report: submitted:Ada Lovelace:ada@example.test`",
+    "confirm_card_approved": true,
+    "approve_count": 1,
+    "orphan_cua": [],
+    "orphan_opencode": [],
+    "all_ok": true
+  },
+  "journal_tail": [
+    [
+      "act_001_ea916d",
+      "oc_1",
+      "desktop:browser_open",
+      "verified"
+    ],
+    [
+      "act_002_5929e5",
+      "oc_1",
+      "desktop:set_value",
+      "failed"
+    ],
+    [
+      "act_003_f444ab",
+      "oc_1",
+      "desktop:set_value",
+      "verified"
+    ],
+    [
+      "act_004_8030a1",
+      "oc_1",
+      "desktop:set_value",
+      "verified"
+    ],
+    [
+      "act_005_01dcc6",
+      "oc_1",
+      "desktop:invoke",
+      "unknown"
+    ],
+    [
+      "act_006_bb73af",
+      "oc_2",
+      "desktop:set_value",
+      "verified"
+    ],
+    [
+      "act_007_8350f2",
+      "oc_2",
+      "desktop:invoke",
+      "unknown"
+    ],
+    [
+      "act_008_902238",
+      "oc_2",
+      "desktop:invoke",
+      "verified"
+    ]
+  ],
+  "notes": [
+    "The Submit button matched the sensitive_target policy and the gateway requested one-time confirmation; the real confirmation card IPC approve click answered True before dispatch (temporary debug line in the brain log recorded AIVELA_CONFIRM_REQUESTED / ANSWER True during the run; debug prints removed afterwards).",
+    "desktop:browser_open and both field set_value actions journaled verified; the Submit click was journaled unknown because the model omitted a verify spec, then the model read the result text back and the harness verified the browser result and exact report file.",
+    "No user browser profile, cookies or history were touched; the browser used a temporary profile removed on close."
+  ]
+}

@@ -101,12 +101,19 @@ Driver: Cua Driver 0.82.1 (`cua-driver.exe` SHA-256 `ce5be93497ad92237f498353d86
 
 ### R3 browser
 
-`scripts/acceptance/v2_r3_browser_probe.py` re-checked the Cua
-`browser_prepare isolated_new` route (refused `browser_route_unavailable` after
-~25 s) and Playwright availability (package partially installed after pip
-ENOSPC on the full D: drive; driver runtime invalid). Evidence:
-`docs/v2/r3-browser-probe.json`. Managed browser adapter remains blocked; no
-user profile is attached or read. V206/V207/D09 stay gaps.
+2026-12-23 update: the managed browser adapter is implemented in
+`src/freefall/computer_use/drivers/browser.py` using official Playwright 1.56.0
+`launch_persistent_context` with a temporary profile and the local Edge
+executable (never the user's profile/cookies/history; loopback URLs only).
+`BrowserAdapter` exposes the page as a virtual `Managed Browser` window through
+`HybridDriver`, so the existing gateway scope, attempt fencing, write-ahead
+journal, verification, refresh, annotations and confirmation policy are reused.
+`desktop_browser_open` was added to MCP/TaskControl policy; Submit controls are
+sensitive and use the trusted `confirm.request` card. Real V206/V207 runs pass
+(`docs/v2/real-e2e-browser-2026-12-23.json`); adapter probe:
+`docs/v2/r3-browser-probe.json` (`adapter_status=available`). Previous round's
+Cua `browser_prepare` refusal/ENOSPC note is retained in history; this round's
+re-check returned `status=ok`, but the product uses the Playwright adapter.
 
 ### UI (paired V2-UI work on the same branch)
 
@@ -120,8 +127,8 @@ watch → overlay presentation bridge, headless Edge fixture screenshots.
 
 ## Tests
 
-- Python: `pytest tests/aivela tests/test_computer_use_v2.py tests/test_computer_use_r1_v2.py tests/test_presentation_contract_v2.py -o addopts="" -q` → **307 passed, 1 skipped**.
-- Rust: `cargo test -p freefall-app` → 130 passed, 0 failed, 1 ignored (see latest run); other workspace crates' results recorded in `docs/v2/r1-evidence.jsonl`.
+- Python: `pytest tests/aivela tests/test_computer_use_v2.py tests/test_computer_use_r1_v2.py tests/test_presentation_contract_v2.py tests/test_browser_adapter_v2.py tests/test_window_dirty_event.py tests/test_protocol_spec.py tests/test_no_wait_for.py tests/test_hosted_services_disclosed_1250.py -o addopts="" -q` → **339 passed, 1 skipped** (2026-12-23 evening).
+- Rust: `cargo test -p freefall-app` → 131 passed, 0 failed, 1 ignored (2026-12-23 evening); other workspace crates' results recorded in `docs/v2/r1-evidence.jsonl`.
 - Real-device WP0 (previous round, still valid for Cua 0.82.1): 10 pass / 1 gap
   (`docs/v2/v2-wp0-results.json`).
 - Real model E2E: 2026-12-22 state was blocked; 2026-12-23 real smoke passes
@@ -129,9 +136,12 @@ watch → overlay presentation bridge, headless Edge fixture screenshots.
 
 ## Not done / blocked
 
-- Real DeepSeek + OpenCode + UI task loop: one real smoke passes (2026-12-23);
-  save-file ×3, V202–V215 full real runs and B0–B4 E2E timings remain.
-- Managed browser adapter (V206/V207): route still unavailable/not re-attempted.
+- Real DeepSeek + OpenCode + UI task loop: Notepad smoke, V201 save-file ×3 and
+  V206/V207 browser cross-app runs pass (2026-12-23); V202/V205 (Calculator/
+  Explorer), V209–V211 steering/recovery, real Stop/Esc×2 injection and B0–B4
+  E2E timings remain.
+- Managed browser adapter: implemented and V206/V207 pass (see above); Drive
+  scope with explicit consent was used for the cross-app run.
 - Multi-task queue/scheduler and background-parallel task classes.
 - Released: WinEvent dirty hints are wired (Rust WinEvent → `window.dirty` →
   gateway/coordinator debounce) on 2026-12-23; real-desktop dirty-hint timing

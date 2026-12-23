@@ -15,7 +15,8 @@
       "desktop_wait",
       "desktop_subscribe",
       "desktop_batch",
-      "freefall_stop"
+      "freefall_stop",
+      "desktop_browser_open"
     ],
     "legacy_tools_not_registered_in_structured_mode": [
       "freefall_observe",
@@ -130,6 +131,13 @@
       ],
       "registered_in_structured_mode": true,
       "note": "Guidance only: bounded text annotation on an authorized entity (outline/highlight/pointer/arrow/text/region); never a confirmation or action."
+    },
+    "desktop_browser_open": {
+      "allowed_arguments": [
+        "url"
+      ],
+      "registered_in_structured_mode": true,
+      "note": "Opens a localhost/127.0.0.1 test page in a managed, isolated Playwright browser profile (never the user personal browser). Navigation goes through the trusted write gate, machine lease, write-ahead journal and presentation events; after opening, the page appears as a Managed Browser virtual window for desktop_observe/act and submit controls require confirmation."
     }
   },
   "actions": [
