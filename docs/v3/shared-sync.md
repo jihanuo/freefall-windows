@@ -1,6 +1,6 @@
 # V3 shared modules — sync from Aivela (round 1)
 
-Date: 2026-12-24 · Source: Aivela `dev` @ `ae4ff52` (V3 round 1) · Freefall `dev` base `12dd4cd`.
+Date: 2026-12-24 · Source: Aivela `dev` @ `9711931` (V3 round 1) · Freefall `dev` base `12dd4cd`.
 
 The V3 guide specifies integrating the shared runtime in Aivela first and then syncing the shared Python modules and tests to Freefall Windows. This sync covers the brand-free/shared layer only:
 
