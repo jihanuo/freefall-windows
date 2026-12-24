@@ -89,7 +89,7 @@ def environment() -> dict:
         "office_com": {"pywin32": False, "excel": False, "word": False},
         "playwright": {"installed": False, "version": None},
         "sherpa_asr": {"installed": False, "model_available": False},
-        "visual_fallback": {"available": False, "note": "OmniParser v3 + OCR pipeline planned (Phase 1)"},
+        "visual_fallback": {"available": False, "note": "local OCR visual fallback not probed"},
     }
     try:
         from freefall.computer_use.drivers.cua import discover_cua_driver
@@ -121,6 +121,21 @@ def environment() -> dict:
             "installed": bool(cap.get("sherpa_onnx_installed")),
             "model_available": bool(cap.get("sherpa_model_available")),
             "adapter": bool(cap.get("local_streaming_adapter")),
+        }
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        from freefall.computer_use.visual import local_ocr_capabilities, omniparser_v3_status
+        ocr = local_ocr_capabilities()
+        omni = omniparser_v3_status()
+        env["visual_fallback"] = {
+            "available": bool(ocr.get("available")),
+            "ocr_engine": ocr.get("engine"),
+            "ocr_version": ocr.get("version"),
+            "ocr_license": ocr.get("license"),
+            "ocr_models": ocr.get("models", []),
+            "omniparser_v3_available": bool(omni.get("available")),
+            "note": "local OCR text-region visual fallback; icon-only/no-text controls need OmniParser v3 (not installed)",
         }
     except Exception:  # noqa: BLE001
         pass

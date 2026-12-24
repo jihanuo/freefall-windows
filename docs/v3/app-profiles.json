@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-24T14:13:26",
+  "generated_at": "2026-12-24T14:36:08",
   "platform": {
     "system": "Windows",
     "release": "11",
@@ -66,38 +66,44 @@
         "custom-drawn",
         "canvas"
       ],
-      "coverage": "D",
-      "coverage_label": "needs human takeover / blocked",
+      "coverage": "C",
+      "coverage_label": "visual fallback / best-effort",
       "target_coverage": "C",
-      "status": "planned",
+      "status": "isolated-verified",
       "adapters": [
         {
-          "adapter_id": "visual-fallback",
+          "adapter_id": "visual-ocr",
           "kind": "visual",
-          "status": "planned",
-          "verified": false,
+          "status": "available",
+          "verified": true,
           "supports": [
-            "screenshot_grounding",
-            "ocr",
-            "set_of_marks"
+            "capture_region",
+            "ocr_locate",
+            "set_of_marks",
+            "visual_click",
+            "ocr_readback_verify"
           ],
-          "limits": "visual pipeline not implemented yet"
+          "limits": "local PP-OCRv4 text marks on a synthetic custom-drawn Canvas window; explicit authorization required"
         }
       ],
       "capabilities": [
+        "visual_locate",
         "visual_click",
-        "visual_type"
+        "ocr_readback_verify",
+        "text_bearing_custom_drawn"
       ],
-      "evidence": [],
+      "evidence": [
+        "docs/v3/runs/v3-visual-fallback-2026-12-24.json"
+      ],
       "known_limits": [
-        "no visual fallback pipeline yet",
-        "requires user-authorized screenshot"
+        "text-bearing custom-drawn controls only; icon-only/no-text controls need OmniParser v3 (not installed)",
+        "explicit user authorization required (default off); sensitive OCR text redacted and refused"
       ],
       "fallback_order": [
-        "visual-fallback"
+        "visual-ocr"
       ],
-      "verified_on": "",
-      "notes": "target for Phase 1 visual fallback MVP"
+      "verified_on": "2026-12-24",
+      "notes": "real isolated Tk Canvas + RapidOCR + Win32 click + OCR read-back through Gateway; zero UIA controls"
     },
     {
       "schema_version": 1,

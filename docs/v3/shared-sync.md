@@ -83,3 +83,13 @@ Synced from Aivela:
 - `tests/test_v3_browser_policy.py` (2 new tests), `scripts/acceptance/v3_browser_authorized_smoke.py`, evidence `docs/v3/runs/v3-browser-authorized-2026-12-24.json`
 
 Freefall shared suite after round 7: **103 passed**. Aivela-only bootstrap config wiring/MCP/TaskControl tests are not in Freefall. Aivela V3/V2 regression: 160 passed. Real smoke used public example.com with a temporary isolated profile; no user browser data touched.
+
+## Round 8 sync — visual fallback MVP (2026-12-24)
+
+Synced from Aivela:
+- `src/freefall/computer_use/visual/` package (coords, capture, ocr, detector, marks, fusion, executor, fallback)
+- `src/freefall/computer_use/gateway.py` (`visual_locate`/`visual_act`, default-off `visual_authorized`, `capabilities["visual_fallback"]`)
+- `src/freefall/computer_use/apps/builtin.py` + `docs/v3/app-profiles.json` / `app-coverage.json` (`custom-drawn-test` C→C isolated-verified, visual-ocr evidence)
+- `tests/test_v3_visual_fallback.py` (8 shared tests), `scripts/acceptance/v3_visual_fallback_smoke.py`, `scripts/acceptance/v3_app_probe.py` (visual probe), evidence `docs/v3/runs/v3-visual-fallback-2026-12-24.json`
+
+Freefall shared suite after round 8: **111 passed** (test_v3_* + test_computer_use_v2 + test_computer_use_r1_v2 + test_browser_adapter_v2). Aivela-only MCP policy/TaskControl/journal flattening/bootstrap visual flag/tests are not in Freefall. Aivela V3/V2 regression: 171 passed. `rapidocr-onnxruntime==1.4.4` installed in D:\freefall\.venv (dev only, not bundled). Visual smoke captures only its synthetic Tk Canvas window; raw image never saved.

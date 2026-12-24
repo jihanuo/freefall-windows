@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-24T14:13:26",
+  "generated_at": "2026-12-24T14:36:08",
   "environment": {
     "platform": {
       "system": "Windows",
@@ -28,8 +28,17 @@
       "adapter": true
     },
     "visual_fallback": {
-      "available": false,
-      "note": "OmniParser v3 + OCR pipeline planned (Phase 1)"
+      "available": true,
+      "ocr_engine": "rapidocr-onnxruntime",
+      "ocr_version": "1.4.4",
+      "ocr_license": "Apache-2.0",
+      "ocr_models": [
+        "ch_PP-OCRv4_det_infer.onnx",
+        "ch_PP-OCRv4_rec_infer.onnx",
+        "ch_ppocr_mobile_v2.0_cls_infer.onnx"
+      ],
+      "omniparser_v3_available": false,
+      "note": "local OCR text-region visual fallback; icon-only/no-text controls need OmniParser v3 (not installed)"
     }
   },
   "profiles": [
@@ -667,20 +676,39 @@
     {
       "app_id": "custom-drawn-test",
       "display_name": "Custom-drawn / no-UIA test window",
-      "coverage": "D",
+      "coverage": "C",
       "target_coverage": "C",
-      "status": "planned",
+      "status": "isolated-verified",
       "installed_executables": [],
-      "evidence": {},
+      "evidence": {
+        "docs/v3/runs/v3-visual-fallback-2026-12-24.json": true
+      },
       "probe": {
         "app_id": "custom-drawn-test",
-        "grade": "D",
+        "grade": "C",
         "target_grade": "C",
-        "status": "planned",
-        "adapters": [],
-        "fallback_order": [],
+        "status": "isolated-verified",
+        "adapters": [
+          {
+            "adapter_id": "visual-ocr",
+            "kind": "visual",
+            "status": "available",
+            "verified": true,
+            "supports": [
+              "capture_region",
+              "ocr_locate",
+              "set_of_marks",
+              "visual_click",
+              "ocr_readback_verify"
+            ],
+            "limits": "local PP-OCRv4 text marks on a synthetic custom-drawn Canvas window; explicit authorization required"
+          }
+        ],
+        "fallback_order": [
+          "visual-ocr"
+        ],
         "blocked": false,
-        "reason": "profile custom-drawn-test current grade D; target C",
+        "reason": "profile custom-drawn-test current grade C; target C",
         "signals": {
           "executable": "",
           "process_name": "",
@@ -698,15 +726,15 @@
           "notes": []
         },
         "details": {
-          "planned_adapters": [
-            "visual-fallback"
-          ]
+          "planned_adapters": []
         }
       },
-      "available_adapters": [],
+      "available_adapters": [
+        "visual-ocr"
+      ],
       "limits": [
-        "no visual fallback pipeline yet",
-        "requires user-authorized screenshot"
+        "text-bearing custom-drawn controls only; icon-only/no-text controls need OmniParser v3 (not installed)",
+        "explicit user authorization required (default off); sensitive OCR text redacted and refused"
       ]
     }
   ],
@@ -714,13 +742,13 @@
     "grades": {
       "A": 3,
       "B": 3,
-      "C": 5,
-      "D": 1
+      "C": 6,
+      "D": 0
     },
     "status": {
       "verified": 4,
-      "isolated-verified": 2,
-      "planned": 6
+      "isolated-verified": 3,
+      "planned": 5
     },
     "installed_profiles": 5
   },

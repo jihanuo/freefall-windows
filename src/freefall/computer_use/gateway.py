@@ -271,6 +271,8 @@ class ComputerUseGateway:
         office_adapters: dict[str, Any] | None = None,
         office_factory: Callable[[str], Any] | None = None,
         context: Any = None,
+        visual: Any = None,
+        visual_authorized: bool = False,
     ):
         self.driver = driver
         self.env = environment or DesktopRegistry(driver_generation=getattr(driver, "generation", None))
@@ -317,6 +319,11 @@ class ComputerUseGateway:
         # Optional ContextProjection: a successful office read projects the
         # document/selection so deictic references ("this formula") resolve.
         self.context = context
+        # V3 Phase 1 WB-C visual fallback. Default off: captures only after
+        # the trusted caller explicitly enables visual authorization, and
+        # every click still goes through the normal write gate/journal/fence.
+        self.visual = visual
+        self.visual_authorized = bool(visual_authorized)
 
     # ---------------------------------------------------------------- life
     async def start(self) -> None:
@@ -384,6 +391,20 @@ class ComputerUseGateway:
                 out["browser_policy"] = describe()
             except Exception:  # noqa: BLE001 - diagnostics only
                 pass
+        visual_desc: dict = {"authorized": bool(self.visual_authorized), "available": False}
+        if self.visual is not None:
+            vd = getattr(self.visual, "describe", None)
+            if callable(vd):
+                try:
+                    info = vd()
+                    if isinstance(info, dict):
+                        visual_desc.update(info)
+                except Exception:  # noqa: BLE001 - diagnostics only
+                    pass
+            else:
+                av = getattr(self.visual, "available", None)
+                visual_desc["available"] = bool(av()) if callable(av) else False
+        out["visual_fallback"] = visual_desc
         return out
 
     def set_scope_generation(self, generation: int) -> None:
@@ -1214,6 +1235,330 @@ class ComputerUseGateway:
                 envelope["state_revision"] = result.get("revision")
                 envelope["office"] = result
                 return envelope
+        except DesktopBusy as exc:
+            return self._refusal(action_id, STATUS_REFUSED, str(exc)[:200])
+        except Refused as exc:
+            return self._refusal(action_id, STATUS_REFUSED, str(exc)[:200])
+
+    # ------------------------------------------------------------- visual
+    def _visual_check(self, *, write: bool = False) -> dict | None:
+        """Trusted authorization + availability gate for visual fallback."""
+        if not self.visual_authorized:
+            return {"status": STATUS_REFUSED, "effect": "none", "error_kind": "policy_refused",
+                    "reason": "visual fallback is not authorized; enable it explicitly in settings"}
+        if self.visual is None:
+            return {"status": STATUS_REFUSED, "effect": "none", "error_kind": "unsupported",
+                    "reason": "visual fallback is not available in this runtime"}
+        try:
+            available = bool(self.visual.available())
+        except Exception:  # noqa: BLE001
+            available = False
+        if not available:
+            return {"status": STATUS_REFUSED, "effect": "none", "error_kind": "unsupported",
+                    "reason": "visual fallback is unavailable (local OCR or capture missing)"}
+        if write:
+            can_click = getattr(self.visual, "can_click", None)
+            if callable(can_click) and not can_click():
+                return {"status": STATUS_REFUSED, "effect": "none", "error_kind": "unsupported",
+                        "reason": "visual click executor is not available"}
+        return None
+
+    async def visual_locate(
+        self,
+        ctx: TaskContext,
+        *,
+        window_id: str | None = None,
+        query: str | None = None,
+    ) -> dict:
+        """Authorized window-region capture + local OCR + Set-of-Marks + fusion.
+
+        Returns metadata/marks/fused candidates only; raw pixels never leave
+        the visual module and never enter the model context or journal.
+        """
+        from .visual import CaptureDenied, CaptureError, VisualUnavailableError
+
+        self._require(ctx)
+        bad = self._visual_check()
+        if bad is not None:
+            return bad
+        if query is not None and (not isinstance(query, str) or len(query) > 80):
+            raise InvalidArguments("query must be a short string")
+        model_id = await self._window_model(window_id)
+        await self._refresh(model_id)
+        state = self.env.window(model_id)
+        if not self._allowed(state.key):
+            return {"status": STATUS_REFUSED, "effect": "none", "error_kind": "policy_refused",
+                    "reason": "window is outside the authorized scope"}
+        if state.status != FRESH:
+            status = STATUS_STALE if state.status == STALE else STATUS_REFUSED
+            return {"status": status, "effect": "none",
+                    "error_kind": "stale" if status == STATUS_STALE else "unsupported",
+                    "reason": f"window is {state.status}", "next": "observe"}
+        if getattr(state.key, "platform", "") == "browser":
+            return {"status": STATUS_REFUSED, "effect": "none", "error_kind": "unsupported",
+                    "reason": "visual fallback does not capture the virtual managed-browser window; use DOM tools"}
+        if state.minimized or not state.bounds:
+            return {"status": STATUS_REFUSED, "effect": "none", "error_kind": "unsupported",
+                    "reason": "window has no visible screen bounds"}
+        try:
+            bounds = tuple(int(v) for v in state.bounds)
+            if len(bounds) != 4:
+                raise ValueError("bounds")
+        except Exception:  # noqa: BLE001
+            return {"status": STATUS_REFUSED, "effect": "none", "error_kind": "unsupported",
+                    "reason": "window bounds are invalid"}
+        entities = [rec for rec in state.entities.values() if not getattr(rec, "secure", False)]
+        try:
+            session = await asyncio.to_thread(
+                self.visual.locate,
+                window_id=model_id,
+                window_key=state.key.key(),
+                window_hwnd=str(getattr(state.key, "native_window_id", "") or ""),
+                window_pid=int(getattr(state.key, "pid", 0) or 0),
+                bounds=bounds,
+                structured_entities=entities,
+                query=query,
+                authorized=True,
+            )
+        except CaptureDenied as exc:
+            return {"status": STATUS_REFUSED, "effect": "none", "error_kind": "policy_refused",
+                    "reason": str(exc)[:200]}
+        except CaptureError as exc:
+            return {"status": STATUS_REFUSED, "effect": "none", "error_kind": "capture_failed",
+                    "reason": str(exc)[:200]}
+        except VisualUnavailableError as exc:
+            return {"status": STATUS_REFUSED, "effect": "none", "error_kind": "unsupported",
+                    "reason": str(exc)[:200]}
+        except Exception as exc:  # noqa: BLE001
+            return {"status": STATUS_FAILED, "effect": "none", "error_kind": "failed",
+                    "reason": f"{type(exc).__name__}: {exc}"[:200]}
+        payload = session.as_dict()
+        payload["status"] = "ok"
+        payload["window_id"] = model_id
+        payload["state_revision"] = state.state_revision
+        return payload
+
+    async def visual_act(
+        self,
+        ctx: TaskContext,
+        *,
+        window_id: str,
+        mark_id: str,
+        expected_capture_revision: int,
+        verify: Any = None,
+        _allow_sensitive: bool = False,
+    ) -> dict:
+        """Click one captured visual mark through the trusted write path.
+
+        Authorization/write gate, lease and target lock, write-ahead journal
+        (metadata only), presentation, final dispatch fence, Win32 hit-test
+        verified click, then optional fresh capture + OCR read-back verify.
+        """
+        from .visual import VisualPolicyError, VisualStaleError, VisualUnavailableError
+
+        self._require(ctx, write=True)
+        bad = self._visual_check(write=True)
+        if bad is not None:
+            return bad
+        if not isinstance(mark_id, str) or not mark_id.strip() or len(mark_id) > 32:
+            raise InvalidArguments("mark_id must be a short string")
+        mark_id = mark_id.strip()
+        if (
+            isinstance(expected_capture_revision, bool)
+            or not isinstance(expected_capture_revision, int)
+            or expected_capture_revision < 0
+        ):
+            raise InvalidArguments("expected_capture_revision must be a non-negative integer")
+        if verify is not None:
+            if not isinstance(verify, dict) or set(verify) - {"text_contains"}:
+                raise InvalidArguments("verify must be {'text_contains': '...'} or null")
+            text = verify.get("text_contains")
+            if not isinstance(text, str) or not text.strip() or len(text) > 120:
+                raise InvalidArguments("verify.text_contains must be a short non-empty string")
+            verify = {"text_contains": text.strip()}
+        action_id = f"vis_{next(self._action_seq):03d}_{uuid.uuid4().hex[:6]}"
+        model_id = await self._window_model(window_id)
+        state = self.env.window(model_id)
+        if not self._allowed(state.key):
+            return self._refusal(action_id, STATUS_REFUSED, "window is outside the authorized scope",
+                                 error_kind="policy_refused")
+        if state.status != FRESH:
+            status = STATUS_STALE if state.status == STALE else STATUS_REFUSED
+            return self._refusal(action_id, status, f"window is {state.status}", next="observe",
+                                 error_kind="stale" if status == STATUS_STALE else "unsupported")
+        if getattr(state.key, "platform", "") == "browser":
+            return self._refusal(action_id, STATUS_REFUSED,
+                                 "visual fallback does not click the virtual managed-browser window",
+                                 error_kind="unsupported")
+        if state.minimized or not state.bounds:
+            return self._refusal(action_id, STATUS_REFUSED, "window has no visible screen bounds",
+                                 error_kind="unsupported")
+        bounds = tuple(int(v) for v in state.bounds)
+        try:
+            session, mark = self.visual.validate_target(
+                window_id=model_id, mark_id=mark_id, expected_revision=expected_capture_revision
+            )
+        except VisualStaleError as exc:
+            return self._refusal(action_id, STATUS_STALE, str(exc)[:200], next="observe", error_kind="stale")
+        except Exception as exc:  # noqa: BLE001
+            return self._refusal(action_id, STATUS_FAILED, str(exc)[:200], error_kind="unknown")
+        if session.window_key != state.key.key() or tuple(session.window_bounds) != bounds:
+            return self._refusal(action_id, STATUS_STALE,
+                                 "the window moved or changed since the visual capture; locate again",
+                                 next="observe", error_kind="stale")
+        if mark.sensitive and not _allow_sensitive:
+            try:
+                event = self.presentation.needs_confirmation(
+                    task_id=ctx.task_id, task_revision=ctx.task_revision,
+                    action_id=action_id, label="该视觉目标是敏感字段，需要你确认后才能操作",
+                )
+                await self._publish_presentation(event)
+            except Exception:  # noqa: BLE001
+                pass
+            return self._refusal(action_id, STATUS_NEEDS_CONFIRMATION,
+                                 "the visual target looks like a sensitive field; it needs explicit confirmation",
+                                 next="ask_user", error_kind="needs_confirmation")
+        record: dict[str, Any] = {
+            "action_id": action_id,
+            "task_id": ctx.task_id,
+            "task_revision": ctx.task_revision,
+            "attempt_id": ctx.attempt_id,
+            "scope_generation": ctx.scope_generation,
+            "window_id": model_id,
+            "entity_id": None,
+            "action": "visual_click",
+            "args": {"action": "visual_click", "mark_id": mark_id, "label_length": len(mark.label)},
+            "visual": {
+                "mark_id": mark_id,
+                "mark_source": mark.source,
+                "mark_kind": mark.kind,
+                "confidence": round(float(mark.confidence), 3),
+                "capture_revision": int(expected_capture_revision),
+                "coordinate_space": "global_physical_px",
+                "bbox": {"x": mark.bbox[0], "y": mark.bbox[1], "w": mark.bbox[2], "h": mark.bbox[3]},
+                "window_bounds": list(bounds),
+                "sensitive": bool(mark.sensitive),
+                "label_length": len(mark.label),
+            },
+            "state_revision_before": state.state_revision,
+            "driver_generation": getattr(self.driver, "generation", None),
+            "started_at": time.time(),
+        }
+        try:
+            async with self.lease:
+                self._require(ctx, write=True)
+                lock = self._lock(model_id)
+                await lock.acquire()
+                try:
+                    self._require(ctx, write=True)
+                    state = self.env.window(model_id)
+                    if not self._allowed(state.key):
+                        return self._refusal(action_id, STATUS_REFUSED,
+                                             "window is outside the authorized scope", error_kind="policy_refused")
+                    if state.status != FRESH:
+                        status = STATUS_STALE if state.status == STALE else STATUS_REFUSED
+                        return self._refusal(action_id, status, f"window is {state.status}", next="observe",
+                                             error_kind="stale" if status == STATUS_STALE else "unsupported")
+                    if tuple(int(v) for v in (state.bounds or ())) != bounds:
+                        return self._refusal(action_id, STATUS_STALE,
+                                             "the window moved or resized since the visual capture; locate again",
+                                             next="observe", error_kind="stale")
+                    try:
+                        self.visual.validate_target(
+                            window_id=model_id, mark_id=mark_id, expected_revision=expected_capture_revision
+                        )
+                    except VisualStaleError as exc:
+                        return self._refusal(action_id, STATUS_STALE, str(exc)[:200], next="observe",
+                                             error_kind="stale")
+                    if self.on_prepare is not None:
+                        try:
+                            prepared = self.on_prepare(record)
+                            if isinstance(prepared, Awaitable):
+                                await prepared
+                        except Exception as exc:  # noqa: BLE001
+                            return self._refusal(action_id, STATUS_REFUSED,
+                                                 f"journal unavailable: {exc}"[:200], next="do_not_retry")
+                    await self._present_action_started(record, state, None)
+                    self._dispatch_fence_checks += 1
+                    try:
+                        self._require(ctx, write=True)
+                    except Refused as exc:
+                        self._dispatch_fence_refusals += 1
+                        record.update({"status": STATUS_REFUSED, "effect": "none", "reason": str(exc)[:200]})
+                        await self._emit_action(record)
+                        await self._present_action_result(record, state, None)
+                        return self._envelope(record, state, model_id, ctx)
+                    try:
+                        click_result = await asyncio.to_thread(
+                            self.visual.click,
+                            window_id=model_id,
+                            mark_id=mark_id,
+                            expected_revision=expected_capture_revision,
+                            window_key=state.key.key(),
+                            window_bounds=bounds,
+                        )
+                    except asyncio.CancelledError:
+                        record.update({"status": STATUS_UNKNOWN, "effect": "unconfirmed",
+                                       "reason": "cancelled after dispatch"})
+                        await self._emit_action(record)
+                        await self._present_action_result(record, state, None)
+                        raise
+                    except VisualStaleError as exc:
+                        record.update({"status": STATUS_STALE, "effect": "none",
+                                       "reason": str(exc)[:200], "error_kind": "stale"})
+                        await self._emit_action(record)
+                        await self._present_action_result(record, state, None)
+                        return self._envelope(record, state, model_id, ctx)
+                    except (VisualPolicyError, VisualUnavailableError) as exc:
+                        record.update({"status": STATUS_REFUSED, "effect": "none",
+                                       "reason": str(exc)[:200], "error_kind": "policy_refused"})
+                        await self._emit_action(record)
+                        await self._present_action_result(record, state, None)
+                        return self._envelope(record, state, model_id, ctx)
+                    except Exception as exc:  # noqa: BLE001
+                        record.update({"status": STATUS_UNKNOWN, "effect": "unconfirmed",
+                                       "reason": f"{type(exc).__name__}: {exc}"[:200], "error_kind": "unknown"})
+                        await self._emit_action(record)
+                        await self._present_action_result(record, state, None)
+                        return self._envelope(record, state, model_id, ctx)
+                    if isinstance(click_result, dict):
+                        record["click"] = {k: click_result[k] for k in ("point", "backend") if k in click_result}
+                    verification: dict | None = None
+                    if verify is not None:
+                        try:
+                            verification = await asyncio.to_thread(
+                                self.visual.verify_text,
+                                window_bounds=bounds,
+                                expected_text=verify["text_contains"],
+                                authorized=True,
+                            )
+                        except Exception as exc:  # noqa: BLE001
+                            verification = {"status": "unknown", "source": "visual_ocr",
+                                            "reason": f"{type(exc).__name__}: {exc}"[:160]}
+                        if verification.get("status") == "satisfied":
+                            status, effect = STATUS_VERIFIED, "confirmed"
+                        elif verification.get("status") == "unsatisfied":
+                            status, effect = STATUS_FAILED, "sent_not_verified"
+                        else:
+                            status, effect = STATUS_UNKNOWN, "unconfirmed"
+                    else:
+                        status, effect = STATUS_UNVERIFIED, "unconfirmed"
+                    record.update({
+                        "status": status,
+                        "effect": effect,
+                        "verification": verification,
+                        "state_revision": state.state_revision,
+                    })
+                    await self._emit_action(record)
+                    await self._present_action_result(record, state, None)
+                    envelope = self._envelope(record, state, model_id, ctx)
+                    envelope["capture_revision"] = int(expected_capture_revision)
+                    envelope["visual"] = dict(record["visual"])
+                    if "click" in record:
+                        envelope["click"] = record["click"]
+                    return envelope
+                finally:
+                    lock.release()
         except DesktopBusy as exc:
             return self._refusal(action_id, STATUS_REFUSED, str(exc)[:200])
         except Refused as exc:

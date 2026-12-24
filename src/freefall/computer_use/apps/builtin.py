@@ -10,6 +10,7 @@ from .profile import AdapterBinding, AppProfile, AppProfileStore
 
 OFFICE_SMOKE = "docs/v3/runs/v3-office-com-2026-12-24.json"
 OFFICE_GATEWAY_SMOKE = "docs/v3/runs/v3-office-gateway-2026-12-24.json"
+VISUAL_SMOKE = "docs/v3/runs/v3-visual-fallback-2026-12-24.json"
 
 
 def builtin_profiles() -> list[AppProfile]:
@@ -184,15 +185,18 @@ def builtin_profiles() -> list[AppProfile]:
             display_name="Custom-drawn / no-UIA test window",
             executables=(),
             frameworks=("custom-drawn", "canvas"),
-            coverage="D", target_coverage="C", status="planned",
+            coverage="C", target_coverage="C", status="isolated-verified",
             adapters=(
-                AdapterBinding("visual-fallback", "visual", "planned", False,
-                               ("screenshot_grounding", "ocr", "set_of_marks"), "visual pipeline not implemented yet"),
+                AdapterBinding("visual-ocr", "visual", "available", True,
+                               ("capture_region", "ocr_locate", "set_of_marks", "visual_click", "ocr_readback_verify"),
+                               "local PP-OCRv4 text marks on a synthetic custom-drawn Canvas window; explicit authorization required"),
             ),
-            capabilities=("visual_click", "visual_type"),
-            known_limits=("no visual fallback pipeline yet", "requires user-authorized screenshot"),
-            fallback_order=("visual-fallback",), verified_on="",
-            notes="target for Phase 1 visual fallback MVP",
+            capabilities=("visual_locate", "visual_click", "ocr_readback_verify", "text_bearing_custom_drawn"),
+            evidence=(VISUAL_SMOKE,),
+            known_limits=("text-bearing custom-drawn controls only; icon-only/no-text controls need OmniParser v3 (not installed)",
+                          "explicit user authorization required (default off); sensitive OCR text redacted and refused"),
+            fallback_order=("visual-ocr",), verified_on="2026-12-24",
+            notes="real isolated Tk Canvas + RapidOCR + Win32 click + OCR read-back through Gateway; zero UIA controls",
         ),
     ]
 

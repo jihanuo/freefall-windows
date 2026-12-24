@@ -1,0 +1,165 @@
+{
+  "date": "2026-12-24",
+  "kind": "visual-fallback-custom-drawn-ocr-closed-loop",
+  "ocr": {
+    "engine": "rapidocr-onnxruntime",
+    "available": true,
+    "version": "1.4.4",
+    "license": "Apache-2.0",
+    "models": [
+      "ch_PP-OCRv4_det_infer.onnx",
+      "ch_PP-OCRv4_rec_infer.onnx",
+      "ch_ppocr_mobile_v2.0_cls_infer.onnx"
+    ],
+    "models_license_note": "PP-OCRv4 ONNX models bundled in rapidocr-onnxruntime; derived from PaddleOCR (Apache-2.0); verify before redistribution",
+    "cloud_upload": false,
+    "sensitive_redaction": true,
+    "min_confidence": 0.5,
+    "onnxruntime": true
+  },
+  "omniparser_v3": {
+    "available": false,
+    "name": "OmniParser icon_detect_v3 (MIT) + Florence-2 captioner",
+    "reason": "weights/adapter not installed; icon-only or no-text custom-drawn controls are not supported yet",
+    "policy": "only the MIT icon_detect_v3 detector is allowed; the older AGPL icon_detect must never be used"
+  },
+  "note": "Synthetic borderless Tk Canvas window only (zero UIA controls); only its own region is captured; raw image never saved; no cloud upload.",
+  "locate": {
+    "query": "Start",
+    "marks": [
+      "m1"
+    ],
+    "selected_mark": {
+      "mark_id": "m1",
+      "label": "Start Calc",
+      "bbox": {
+        "x": 500,
+        "y": 408,
+        "w": 222,
+        "h": 41
+      },
+      "confidence": 0.992,
+      "coordinate_space": "global_physical_px",
+      "kind": "text",
+      "sensitive": false
+    },
+    "capture": {
+      "bounds": [
+        260,
+        200,
+        700,
+        380
+      ],
+      "width": 700,
+      "height": 380,
+      "coordinate_space": "global_physical_px",
+      "dpi_scale": 1.25,
+      "captured_at_ms": 81119296.0,
+      "sha256": "c01abc9c3946ccdf847396984fd556f3176fc3ac9ba808a652f8de4a57acfd3b"
+    },
+    "capture_revision": 1,
+    "ocr_engine": "rapidocr-onnxruntime",
+    "structured_count": 0,
+    "visual_only_count": 1,
+    "omniparser_v3": {
+      "available": false,
+      "name": "OmniParser icon_detect_v3 (MIT) + Florence-2 captioner",
+      "reason": "weights/adapter not installed; icon-only or no-text custom-drawn controls are not supported yet",
+      "policy": "only the MIT icon_detect_v3 detector is allowed; the older AGPL icon_detect must never be used"
+    }
+  },
+  "act": {
+    "status": "verified",
+    "effect": "confirmed",
+    "next": "continue",
+    "verification": {
+      "status": "satisfied",
+      "source": "visual_ocr",
+      "expected": "Done 42",
+      "matched_text": "Status: Done 42",
+      "line_count": 3,
+      "capture_sha256": "6436049a7f5b0a4c"
+    },
+    "click": {
+      "point": [
+        611,
+        428
+      ],
+      "backend": "win32-mouse"
+    },
+    "visual": {
+      "mark_id": "m1",
+      "mark_source": "ocr-text",
+      "mark_kind": "text",
+      "confidence": 0.992,
+      "capture_revision": 1,
+      "coordinate_space": "global_physical_px",
+      "bbox": {
+        "x": 500,
+        "y": 408,
+        "w": 222,
+        "h": 41
+      },
+      "window_bounds": [
+        260,
+        200,
+        700,
+        380
+      ],
+      "sensitive": false,
+      "label_length": 10
+    },
+    "capture_revision": 1
+  },
+  "canvas_after_click": {
+    "clicked": true,
+    "click_xy": [
+      351,
+      228
+    ],
+    "status_text": "Status: Done 42"
+  },
+  "journal": {
+    "prepared": 1,
+    "terminal": 1,
+    "operation": "desktop:visual_click",
+    "prepared_visual_keys": [
+      "bbox",
+      "capture_revision",
+      "confidence",
+      "coordinate_space",
+      "label_length",
+      "mark_id",
+      "mark_kind",
+      "mark_source",
+      "sensitive",
+      "window_bounds"
+    ],
+    "prepared_has_label_or_image": false,
+    "terminal_status": "verified",
+    "verification_source": "visual_ocr"
+  },
+  "presentation": {
+    "kinds": [
+      "action.started",
+      "action.result"
+    ],
+    "attempt_ids": [
+      "att-visual"
+    ]
+  },
+  "status": "pass",
+  "window": {
+    "bounds": [
+      260,
+      200,
+      700,
+      380
+    ],
+    "classes": "borderless Tk Canvas (custom-drawn)",
+    "structured_controls": 0
+  },
+  "cleanup": {
+    "worker_alive": false
+  }
+}
