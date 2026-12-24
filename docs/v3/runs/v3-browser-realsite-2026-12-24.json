@@ -15,12 +15,12 @@
     "loopback_port_boundary": "The default loopback policy allows any port on localhost/127.0.0.1/::1, so a second local port is NOT an unauthorized navigation target under the default policy.",
     "cross_origin_iframe": "The second local port is used only to make the iframe cross-origin (origin includes port); that iframe is refused as a cross-origin frame and its DOM is not flattened (observation completeness is partial), independent of URL policy.",
     "unauthorized_popup": "Popup target http://blocked.localhost:<port>/popup.html is denied because that hostname is neither localhost/127.0.0.1/::1 nor an explicitly authorized domain. Chromium may resolve *.localhost to loopback, so the popup can issue a local request before the Playwright popup handler classifies and closes it; it is closed on the popup event, not blocked before any request, and is never observed/acted on.",
-    "same_scope_popup": "A same-origin popup is also closed (single managed page is the only target), bumps tab_revision, and leaves the main page alive."
+    "same_scope_popup": "A same-origin popup is adopted as a managed tab in the same temporary profile, bumps tab_revision so old tokens are stale, and leaves the opener tab alive."
   },
   "servers": {
-    "main": "http://127.0.0.1:63847",
-    "cross_origin_frame": "http://127.0.0.1:63846",
-    "unauthorized_popup": "http://blocked.localhost:63847/popup.html"
+    "main": "http://127.0.0.1:59245",
+    "cross_origin_frame": "http://127.0.0.1:59244",
+    "unauthorized_popup": "http://blocked.localhost:59245/popup.html"
   },
   "open": {
     "title": "V3 Real-Site Smoke Home",
@@ -45,7 +45,7 @@
         "frame_path": [
           1
         ],
-        "src": "http://127.0.0.1:63846/cross.html",
+        "src": "http://127.0.0.1:59244/cross.html",
         "reason": "cross-origin frame refused"
       }
     ],
@@ -70,7 +70,7 @@
     "set_value_ok": true,
     "button_invoke_ok": true,
     "status_updated": true,
-    "document_id": "doc-my1adoig-0r2ecnapcj"
+    "document_id": "doc-my1q97yv-f28ggtg3xm"
   },
   "upload_gate": {
     "file_input_detected": true,
@@ -79,7 +79,7 @@
     "direct_refuse_reason": "file uploads are not allowed in the managed browser adapter",
     "chooser_trigger_sent": true,
     "chooser_refused": true,
-    "chooser_elapsed_ms": 109,
+    "chooser_elapsed_ms": 108,
     "no_user_file_read": true,
     "events": [
       {
@@ -93,7 +93,7 @@
     "download_events": [
       {
         "outcome": "refused",
-        "url": "http://127.0.0.1:63847/download.txt"
+        "url": "http://127.0.0.1:59245/download.txt"
       }
     ],
     "policy_denied": true,
@@ -104,7 +104,7 @@
     "popup_event": {
       "outcome": "closed",
       "scope": "unauthorized",
-      "url": "http://blocked.localhost:63847/popup.html"
+      "url": "http://blocked.localhost:59245/popup.html"
     },
     "tab_revision_before": 1,
     "tab_revision_after": 2,
@@ -115,13 +115,14 @@
   "same_scope_popup": {
     "link_action_ok": true,
     "popup_event": {
-      "outcome": "closed",
+      "outcome": "adopted",
       "scope": "authorized",
-      "url": "http://127.0.0.1:63847/popup.html"
+      "url": "http://127.0.0.1:59245/popup.html",
+      "tab_id": "tab-958054b993"
     },
     "tab_revision_before": 2,
     "tab_revision_after": 3,
-    "popup_closed": true,
+    "popup_adopted": true,
     "main_page_alive": true,
     "old_token_stale": true
   },
@@ -152,7 +153,7 @@
     "events": [
       {
         "outcome": "allowed",
-        "url": "http://127.0.0.1:63847/download.txt",
+        "url": "http://127.0.0.1:59245/download.txt",
         "saved_in_temp_profile": true
       }
     ],

@@ -14,6 +14,9 @@ VISUAL_SMOKE = "docs/v3/runs/v3-visual-fallback-2026-12-24.json"
 VISUAL_TYPING_SMOKE = "docs/v3/runs/v3-visual-typing-2026-12-24.json"
 OMNIPARSER_PROBE = "docs/v3/runs/v3-omniparser-probe-2026-12-24.json"
 BROWSER_REALSITE_SMOKE = "docs/v3/runs/v3-browser-realsite-2026-12-24.json"
+BROWSER_MULTITAB_SMOKE = "docs/v3/runs/v3-browser-multitab-2026-12-24.json"
+VISUAL_ICON_SMOKE = "docs/v3/runs/v3-visual-icon-2026-12-24.json"
+FLORENCE_PROBE = "docs/v3/runs/v3-florence-captioner-2026-12-24.json"
 
 
 def builtin_profiles() -> list[AppProfile]:
@@ -72,10 +75,11 @@ def builtin_profiles() -> list[AppProfile]:
                                      "managed temporary profile; localhost login/iframe/download/upload/popup fixture + authorized example.com page verified; never touches user profile"),),
             capabilities=("dom_observe", "form_set_value", "submit_with_confirmation", "authorized_domain_policy",
                           "same_origin_iframe", "upload_refusal", "download_policy", "popup_guard",
-                          "document_tab_bound_tokens"),
+                          "document_tab_bound_tokens", "multi_tab_adoption", "subresource_policy_opt_in"),
             evidence=("docs/v2/real-e2e-browser-2026-12-23.json", "docs/v3/runs/v3-browser-authorized-2026-12-24.json",
-                      BROWSER_REALSITE_SMOKE),
-            known_limits=("local fixture login form, same-origin iframe, download/upload policy and popup guard verified; no real external authenticated account, cross-origin frames are refused (not read), uploads are always refused and same-scope popups are closed", "never attaches to user profile/cookies"),
+                      BROWSER_REALSITE_SMOKE, BROWSER_MULTITAB_SMOKE),
+            known_limits=("local fixture login/iframe/download/upload/popup + public practice-site demo login verified; multi-tab same-scope adoption verified; unauthorized popups may issue a brief request before closure; cross-origin frames refused; uploads always refused; no real personal accounts or payments",
+                          "never attaches to user profile/cookies; external smoke uses public demo credentials and exact-host policy with subresource blocking opt-in"),
             fallback_order=("browser-playwright",), verified_on="2026-12-24",
         ),
         AppProfile(
@@ -198,12 +202,12 @@ def builtin_profiles() -> list[AppProfile]:
                                "local PP-OCRv4 text marks + optional MIT icon_detect_v3; synthetic custom-drawn Canvas window; explicit authorization required"),
             ),
             capabilities=("visual_locate", "visual_click", "visual_type", "ocr_readback_verify",
-                          "text_bearing_custom_drawn", "icon_detect_optional"),
-            evidence=(VISUAL_SMOKE, VISUAL_TYPING_SMOKE, OMNIPARSER_PROBE),
-            known_limits=("text-bearing controls and OCR typing verified on a synthetic Tk Canvas; OmniParser v3 icon_detect_v3 (MIT, external weights, opt-in) verified on a synthetic image only; Florence-2 captions, icon-only third-party apps and visual scroll/hotkey not verified",
-                          "explicit user authorization required (default off); sensitive OCR text redacted and refused"),
+                          "text_bearing_custom_drawn", "icon_detect_optional", "icon_caption_optional"),
+            evidence=(VISUAL_SMOKE, VISUAL_TYPING_SMOKE, OMNIPARSER_PROBE, VISUAL_ICON_SMOKE, FLORENCE_PROBE),
+            known_limits=("text-bearing controls and OCR typing verified on a synthetic Tk Canvas; OmniParser v3 icon_detect_v3 (MIT, external weights, opt-in, UI switch) detected an icon-only synthetic control but the end-to-end click was blocked by suppressed desktop input in that smoke; Florence-2 icon captions (MIT, external ~1.09GB weights, CPU) verified on synthetic crops incl. redaction (toy-shape mislabels possible); no third-party custom app benchmark, icon-only click pass, or visual scroll/hotkey yet",
+                          "explicit user authorization required (default off); sensitive OCR/caption text redacted and refused; weights/torch/transformers are not bundled in the portable package"),
             fallback_order=("visual-ocr",), verified_on="2026-12-24",
-            notes="real isolated Tk Canvas + RapidOCR + Win32 click/Unicode typing + OCR read-back through Gateway; optional OmniParser v3 MIT icon detector probe; zero UIA controls",
+            notes="real isolated Tk Canvas + RapidOCR + Win32 click/Unicode typing + OCR read-back through Gateway; optional OmniParser v3 MIT icon detector + Florence-2 captioner (external weights, CPU, opt-in); zero UIA controls",
         ),
     ]
 

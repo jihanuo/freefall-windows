@@ -12,11 +12,11 @@ the per-folder LICENSE file):
   from the MIT-licensed MultimediaTechLab/YOLO implementation and released
   under **MIT**; the older YOLOv8-based ``icon_detect`` is **AGPL-3.0** and is
   never used or downloaded by this project.
-* The optional ``icon_caption`` Florence-2 captioner is also MIT, but its
-  ``model.safetensors`` is 1083916964 bytes (~1.09 GB) plus tokenizer/config
-  and requires ``transformers``; it is over the probe budget and is not
-  installed, so regions use the generic ``"icon"`` label unless a caller
-  injects a captioner callable.
+* The optional ``icon_caption`` Florence-2 captioner is also MIT; see
+  ``florence_captioner.py`` for pinned hashes and provenance. When its verified
+  local files and runtime deps (torch + transformers) are present, the
+  detector lazily attaches it as the captioner; otherwise regions keep the
+  generic ``"icon"`` label. A caller may still inject any callable.
 
 Weights are **not** bundled in the repository. They are looked up (in order) at
 ``$AIVELA_OMNIPARSER_V3_MODEL``, ``$AIVELA_OMNIPARSER_V3_DIR/model.pt``, or
@@ -35,7 +35,12 @@ import threading
 from pathlib import Path
 from typing import Any, Callable, Sequence
 
-from .ocr import MASK, SENSITIVE_TEXT_RE
+from .florence_captioner import (
+    Florence2Captioner,
+    captioner_status as _florence_captioner_status,
+    is_sensitive_caption,
+)
+from .ocr import MASK
 
 REPO_ID = "microsoft/OmniParser-v2.0"
 MODEL_SUBDIR = "icon_detect_v3"
@@ -168,19 +173,36 @@ def torch_runtime_status() -> dict:
     return {"runtime": "torch", "installed": installed, "version": version, "device": "cpu"}
 
 
-def captioner_status() -> dict:
-    return {
-        "name": CAPTIONER_NAME,
-        "available": False,
-        "license": "MIT",
-        "weights_bytes": CAPTIONER_SIZE_BYTES,
-        "weights_sha256": CAPTIONER_SHA256,
-        "source": f"{REPO_ID}/icon_caption/model.safetensors",
-        "reason": (
-            "not downloaded: 1.09 GB exceeds the ~600 MB probe budget and needs transformers; "
-            "detector-only regions carry the generic 'icon' label"
-        ),
-    }
+def resolve_captioner_dir(model_path: str | os.PathLike[str] | None = None):
+    """Resolve the companion ``icon_caption`` dir for a detector model path.
+
+    ``AIVELA_OMNIPARSER_V3_CAPTIONER_DIR`` (if set) wins; otherwise the folder
+    is looked up next to the detector assets (sibling of ``icon_detect_v3`` or
+    ``<model_dir>/icon_caption``), which resolves to the default cache path for
+    the default model and keeps custom model installs self-contained.
+    """
+    from .florence_captioner import ENV_MODEL_DIR, default_model_dir
+
+    env_dir = os.environ.get(ENV_MODEL_DIR, "").strip()
+    if env_dir:
+        return Path(env_dir).expanduser()
+    resolved = resolve_model_path(model_path)
+    parent = resolved.parent
+    if parent.name == MODEL_SUBDIR:
+        return parent.parent / "icon_caption"
+    return parent / "icon_caption"
+
+
+def captioner_status(
+    model_dir: str | os.PathLike[str] | None = None,
+    *,
+    verify_sha256: bool = True,
+    model_path: str | os.PathLike[str] | None = None,
+) -> dict:
+    """Honest MIT icon_caption captioner status (weights + runtime, no load)."""
+    if model_dir is None and model_path is not None:
+        model_dir = resolve_captioner_dir(model_path)
+    return _florence_captioner_status(model_dir, verify_sha256=verify_sha256)
 
 
 def _format_reason(status: dict) -> str | None:
@@ -215,9 +237,10 @@ def detector_status(
     verify_sha256: bool = True,
 ) -> dict:
     """Honest status of the OmniParser v3 pipeline (no inference is run)."""
-    weights = model_weights_status(model_path, verify_sha256=verify_sha256)
+    resolved_model_path = resolve_model_path(model_path)
+    weights = model_weights_status(resolved_model_path, verify_sha256=verify_sha256)
     runtime = torch_runtime_status()
-    captioner = captioner_status()
+    captioner = captioner_status(model_path=resolved_model_path, verify_sha256=verify_sha256)
     probe = {"weights": weights, "runtime": runtime}
     available = bool(weights["verified"] and runtime["installed"])
     reason = None if available else _format_reason(probe)
@@ -427,6 +450,8 @@ class OmniParserV3Detector:
         imgsz: int = IMGSZ,
         max_regions: int = 40,
         captioner: Callable[[Any], str] | None = None,
+        captioner_dir: str | os.PathLike[str] | None = None,
+        auto_captioner: bool = True,
     ):
         self.model_path = resolve_model_path(model_path)
         self._inference = inference
@@ -436,6 +461,10 @@ class OmniParserV3Detector:
         self.imgsz = max(32, int(imgsz))
         self.max_regions = max(1, int(max_regions))
         self.captioner = captioner
+        self.captioner_dir = captioner_dir
+        self.auto_captioner = bool(auto_captioner)
+        self._auto_captioner: Florence2Captioner | None = None
+        self._auto_captioner_checked = False
         self._model: Any = None
         self._lock = threading.Lock()
 
@@ -462,7 +491,16 @@ class OmniParserV3Detector:
         runtime = self._runtime_status()
         available = bool(weights["verified"] and runtime["installed"])
         if self.captioner is None:
-            captioner = captioner_status()
+            captioner = captioner_status(
+                self.captioner_dir,
+                verify_sha256=self.verify_weights,
+                model_path=self.model_path,
+            )
+            captioner["auto_integration"] = bool(
+                self.auto_captioner and self.verify_weights and self._inference is None
+            )
+        elif callable(getattr(self.captioner, "describe", None)):
+            captioner = self.captioner.describe()
         else:
             captioner = {
                 "name": getattr(self.captioner, "name", getattr(self.captioner, "__name__", "custom-captioner")),
@@ -509,8 +547,28 @@ class OmniParserV3Detector:
         with torch.no_grad():
             return model(tensor)
 
+    def _resolve_captioner(self) -> Callable[[Any], str] | None:
+        if self.captioner is not None:
+            return self.captioner
+        # Auto-attach only on the real detector path (verified weights, real
+        # TorchScript inference); injected/mocked test paths stay deterministic.
+        if not (self.auto_captioner and self.verify_weights and self._inference is None):
+            return None
+        if not self._auto_captioner_checked:
+            with self._lock:
+                if not self._auto_captioner_checked:
+                    candidate = Florence2Captioner(
+                        model_dir=self.captioner_dir
+                        if self.captioner_dir is not None
+                        else resolve_captioner_dir(self.model_path)
+                    )
+                    self._auto_captioner = candidate if candidate.available() else None
+                    self._auto_captioner_checked = True
+        return self._auto_captioner
+
     def _caption(self, rgb: Any, xyxy: tuple[float, float, float, float]) -> tuple[str, bool]:
-        if self.captioner is None:
+        captioner = self._resolve_captioner()
+        if captioner is None:
             return "icon", False
         x0, y0, x1, y1 = xyxy
         crop = rgb.crop((
@@ -520,13 +578,13 @@ class OmniParserV3Detector:
             max(1, int(round(y1))),
         ))
         try:
-            raw = self.captioner(crop)
+            raw = captioner(crop)
         except Exception:  # noqa: BLE001
             return "icon", False
         text = _clean_caption(raw)
         if not text:
             return "icon", False
-        if SENSITIVE_TEXT_RE.search(text):
+        if text == MASK or is_sensitive_caption(text):
             return MASK, True
         return text, False
 
@@ -612,6 +670,7 @@ __all__ = [
     "letterbox_canvas",
     "model_weights_status",
     "nms_indices",
+    "resolve_captioner_dir",
     "resolve_model_path",
     "torch_runtime_status",
 ]

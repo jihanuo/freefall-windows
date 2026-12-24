@@ -28,6 +28,7 @@ import sys
 import tempfile
 import time
 import uuid
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterable
 from urllib.parse import urlparse
@@ -462,8 +463,33 @@ def validate_loopback_url(url: str) -> str:
     return value
 
 
+@dataclass
+class _TabState:
+    """Per-tab identity, observation revision and URL/document tracking.
+
+    Every managed page/tab in the shared temporary profile has its own stable
+    ``tab_id``, its own virtual ``WindowKey`` (native_window_id ``managed-page-N``),
+    its own document/tab revisions and its own snapshot/fingerprint.  Element
+    tokens are bound to this state, so a token issued for one tab/document is
+    never valid for another tab."""
+
+    page: Any
+    key: WindowKey
+    tab_id: str
+    tab_revision: int = 0
+    document_id: str | None = None
+    document_revision: int = 0
+    last_url: str = ""
+    last_doc_url: str = ""
+    snapshot_id: str | None = None
+    fingerprint: str | None = None
+    revision: int = 0
+    doc_check_pending: bool = False
+    closed: bool = False
+
+
 class BrowserAdapter:
-    """One managed, isolated browser page exposed as a virtual window."""
+    """One managed, isolated browser profile exposing each tab as a virtual window."""
 
     def __init__(
         self,
@@ -474,10 +500,16 @@ class BrowserAdapter:
         generation: str | None = None,
         viewport: tuple[int, int] = (1280, 800),
         url_policy: BrowserUrlPolicy | None = None,
+        enforce_policy_on_subresources: bool = False,
     ):
         self.executable_path = executable_path or browser_executable()
         self.url_policy = url_policy or BrowserUrlPolicy()
         self.headless = bool(headless)
+        # Opt-in: abort every browser request (including scripts/styles/images)
+        # whose URL is outside the trusted BrowserUrlPolicy. Real authorized
+        # pages often embed third-party fonts/analytics on unreachable hosts
+        # that would otherwise hang parser/subresource loading indefinitely.
+        self.enforce_policy_on_subresources = bool(enforce_policy_on_subresources)
         self.profile_root = Path(profile_root) if profile_root else None
         self.generation = generation or f"browser-playwright-{uuid.uuid4().hex[:10]}"
         self.viewport = (int(viewport[0]), int(viewport[1]))
@@ -492,29 +524,181 @@ class BrowserAdapter:
         )
         self._playwright: Any = None
         self._context: Any = None
-        self._page: Any = None
         self._profile_dir: Path | None = None
-        self._key: WindowKey | None = None
-        self._revision = 0
-        self._snapshot_id: str | None = None
-        self._fingerprint: str | None = None
-        self._tokens: dict[str, dict] = {}
-        self._last_url = ""
         self._closed = False
-        # Document/tab/frame identity binding: observations expose these, and
-        # element tokens are bound to them so navigation/redirect/reload/tab
-        # changes invalidate stale tokens and force a fresh observation.
-        self._tab_id: str | None = None
-        self._tab_revision = 0
-        self._document_id: str | None = None
-        self._document_revision = 0
-        self._last_doc_url = ""
-        self._doc_check_pending = False
+        self._dropping = False
+        # Multi-tab state: all tabs live in the same isolated persistent
+        # context/profile and are governed by the same BrowserUrlPolicy.  The
+        # active tab's fields are also exposed through the legacy attributes
+        # below so single-tab callers/tests keep working unchanged.
+        self._tabs: dict[str, _TabState] = {}
+        self._tab_order: list[str] = []
+        self._active_tab_id: str | None = None
+        self._next_tab_index = 1
+        self._tokens: dict[str, dict] = {}
         self._seen_pages: set[int] = set()
         self._background_tasks: set[Any] = set()
         self.popup_events: list[dict] = []
+        self.tab_events: list[dict] = []
         self.download_events: list[dict] = []
         self.upload_events: list[dict] = []
+
+    # ------------------------------------------------- legacy active-tab view
+    # These attributes were public-ish in V2/V3 single-tab tests and scripts;
+    # they now read/write the active tab state so single-tab code is unchanged.
+    def _active_tab(self) -> _TabState | None:
+        if self._active_tab_id is None:
+            return None
+        return self._tabs.get(self._active_tab_id)
+
+    def _legacy_tab(self) -> _TabState | None:
+        return self._active_tab()
+
+    @property
+    def _page(self) -> Any:
+        tab = self._legacy_tab()
+        return tab.page if tab is not None else None
+
+    @_page.setter
+    def _page(self, value: Any) -> None:
+        tab = self._legacy_tab()
+        if tab is not None:
+            tab.page = value
+            return
+        if value is None:
+            return
+        tab = self._register_tab(value, make_active=True)
+
+    @property
+    def _key(self) -> WindowKey | None:
+        tab = self._legacy_tab()
+        return tab.key if tab is not None else None
+
+    @_key.setter
+    def _key(self, value: WindowKey | None) -> None:
+        tab = self._legacy_tab()
+        if tab is not None:
+            tab.key = value
+
+    @property
+    def _tab_id(self) -> str | None:
+        tab = self._legacy_tab()
+        return tab.tab_id if tab is not None else None
+
+    @_tab_id.setter
+    def _tab_id(self, value: str | None) -> None:
+        tab = self._legacy_tab()
+        if tab is None or value is None:
+            return
+        new = str(value)
+        old = tab.tab_id
+        if not new or new == old:
+            return
+        self._tabs.pop(old, None)
+        tab.tab_id = new
+        self._tabs[new] = tab
+        self._tab_order = [new if item == old else item for item in self._tab_order]
+        if self._active_tab_id == old:
+            self._active_tab_id = new
+
+    @property
+    def _tab_revision(self) -> int:
+        tab = self._legacy_tab()
+        return tab.tab_revision if tab is not None else 0
+
+    @_tab_revision.setter
+    def _tab_revision(self, value: int) -> None:
+        tab = self._legacy_tab()
+        if tab is not None:
+            tab.tab_revision = int(value)
+
+    @property
+    def _document_id(self) -> str | None:
+        tab = self._legacy_tab()
+        return tab.document_id if tab is not None else None
+
+    @_document_id.setter
+    def _document_id(self, value: str | None) -> None:
+        tab = self._legacy_tab()
+        if tab is not None:
+            tab.document_id = value
+
+    @property
+    def _document_revision(self) -> int:
+        tab = self._legacy_tab()
+        return tab.document_revision if tab is not None else 0
+
+    @_document_revision.setter
+    def _document_revision(self, value: int) -> None:
+        tab = self._legacy_tab()
+        if tab is not None:
+            tab.document_revision = int(value)
+
+    @property
+    def _last_url(self) -> str:
+        tab = self._legacy_tab()
+        return tab.last_url if tab is not None else ""
+
+    @_last_url.setter
+    def _last_url(self, value: str) -> None:
+        tab = self._legacy_tab()
+        if tab is not None:
+            tab.last_url = str(value or "")
+
+    @property
+    def _last_doc_url(self) -> str:
+        tab = self._legacy_tab()
+        return tab.last_doc_url if tab is not None else ""
+
+    @_last_doc_url.setter
+    def _last_doc_url(self, value: str) -> None:
+        tab = self._legacy_tab()
+        if tab is not None:
+            tab.last_doc_url = str(value or "")
+
+    @property
+    def _revision(self) -> int:
+        tab = self._legacy_tab()
+        return tab.revision if tab is not None else 0
+
+    @_revision.setter
+    def _revision(self, value: int) -> None:
+        tab = self._legacy_tab()
+        if tab is not None:
+            tab.revision = int(value)
+
+    @property
+    def _snapshot_id(self) -> str | None:
+        tab = self._legacy_tab()
+        return tab.snapshot_id if tab is not None else None
+
+    @_snapshot_id.setter
+    def _snapshot_id(self, value: str | None) -> None:
+        tab = self._legacy_tab()
+        if tab is not None:
+            tab.snapshot_id = value
+
+    @property
+    def _fingerprint(self) -> str | None:
+        tab = self._legacy_tab()
+        return tab.fingerprint if tab is not None else None
+
+    @_fingerprint.setter
+    def _fingerprint(self, value: str | None) -> None:
+        tab = self._legacy_tab()
+        if tab is not None:
+            tab.fingerprint = value
+
+    @property
+    def _doc_check_pending(self) -> bool:
+        tab = self._legacy_tab()
+        return tab.doc_check_pending if tab is not None else False
+
+    @_doc_check_pending.setter
+    def _doc_check_pending(self, value: bool) -> None:
+        tab = self._legacy_tab()
+        if tab is not None:
+            tab.doc_check_pending = bool(value)
 
     # ---------------------------------------------------------------- capability
     def available(self) -> bool:
@@ -536,30 +720,29 @@ class BrowserAdapter:
         """Close the managed browser context and its temporary profile.
 
         Leaves the adapter reusable (``open()`` launches a fresh context); a
-        policy violation drops the whole session so an unauthorized page can
-        never be observed or acted on afterwards."""
-        for closer in (self._context, self._playwright):
-            if closer is None:
-                continue
-            try:
-                if closer is self._context:
-                    await closer.close()
-                else:
-                    await closer.stop()
-            except Exception:  # noqa: BLE001 - closing is best effort
-                pass
+        policy violation drops the whole session (all tabs) so an unauthorized
+        page can never be observed or acted on afterwards."""
+        self._dropping = True
+        try:
+            for closer in (self._context, self._playwright):
+                if closer is None:
+                    continue
+                try:
+                    if closer is self._context:
+                        await closer.close()
+                    else:
+                        await closer.stop()
+                except Exception:  # noqa: BLE001 - closing is best effort
+                    pass
+        finally:
+            self._dropping = False
         self._context = None
         self._playwright = None
-        self._page = None
-        self._key = None
+        self._tabs = {}
+        self._tab_order = []
+        self._active_tab_id = None
+        self._next_tab_index = 1
         self._tokens = {}
-        self._last_url = ""
-        self._tab_id = None
-        self._tab_revision = 0
-        self._document_id = None
-        self._document_revision = 0
-        self._last_doc_url = ""
-        self._doc_check_pending = False
         self._seen_pages = set()
         if self._profile_dir is not None:
             shutil.rmtree(self._profile_dir, ignore_errors=True)
@@ -571,6 +754,120 @@ class BrowserAdapter:
 
     def validate_url(self, url: str) -> str:
         return self.url_policy.check_url(url)
+
+    # --------------------------------------------------------------- tab helpers
+    def _iter_tabs(self) -> list[_TabState]:
+        tabs = []
+        for tab_id in self._tab_order:
+            tab = self._tabs.get(tab_id)
+            if tab is not None:
+                tabs.append(tab)
+        return tabs
+
+    @staticmethod
+    def _page_closed(page: Any) -> bool:
+        if page is None:
+            return True
+        try:
+            return bool(page.is_closed())
+        except Exception:  # noqa: BLE001
+            return False
+
+    def _register_tab(self, page: Any, *, make_active: bool, index: int | None = None) -> _TabState:
+        if index is None:
+            index = self._next_tab_index
+            self._next_tab_index += 1
+        else:
+            self._next_tab_index = max(self._next_tab_index, int(index) + 1)
+        tab_id = f"tab-{uuid.uuid4().hex[:10]}"
+        while tab_id in self._tabs:
+            tab_id = f"tab-{uuid.uuid4().hex[:10]}"
+        key = WindowKey(
+            platform="browser",
+            desktop_session="1",
+            pid=0,
+            process_start="managed-browser",
+            native_window_id=f"managed-page-{index}",
+            lifecycle=1,
+        )
+        tab = _TabState(page=page, key=key, tab_id=tab_id)
+        self._tabs[tab_id] = tab
+        self._tab_order.append(tab_id)
+        if make_active or self._active_tab_id is None:
+            self._active_tab_id = tab_id
+        self._seen_pages.add(id(page))
+        try:
+            page.on("popup", self._on_new_page_event)
+            page.on("download", self._on_download)
+            page.on("filechooser", lambda chooser, tid=tab_id: self._on_file_chooser(chooser, tid))
+            page.on("framenavigated", lambda frame, tid=tab_id: self._on_frame_navigated(frame, tid))
+            page.on("close", lambda _p=None, tid=tab_id: self._on_page_closed(tid))
+        except Exception:  # noqa: BLE001 - listeners are best effort; URL checks still run
+            pass
+        return tab
+
+    def _resolve_tab(self, window: Any) -> _TabState | None:
+        if window is None:
+            return None
+        try:
+            wanted = window.key()
+        except Exception:  # noqa: BLE001
+            return None
+        for tab in self._iter_tabs():
+            try:
+                if tab.key is not None and tab.key.key() == wanted:
+                    return tab
+            except Exception:  # noqa: BLE001
+                continue
+        return None
+
+    def _tab_from_ref(self, ref: Any) -> _TabState | None:
+        if isinstance(ref, str):
+            return self._tabs.get(ref)
+        tab = self._resolve_tab(ref)
+        if tab is not None:
+            return tab
+        tab_id = getattr(ref, "tab_id", None)
+        if isinstance(tab_id, str):
+            return self._tabs.get(tab_id)
+        return None
+
+    def _clear_tab_tokens(self, tab_id: str | None) -> None:
+        if not tab_id:
+            return
+        self._tokens = {
+            token: binding for token, binding in self._tokens.items()
+            if binding.get("tab_id") != tab_id
+        }
+
+    def _bump_all_tabs(self, *, exclude: str | None = None) -> None:
+        """A tab was added/refused/closed: every existing tab's revision
+        advances and its element tokens become stale."""
+        for tab in self._iter_tabs():
+            if exclude is not None and tab.tab_id == exclude:
+                continue
+            tab.tab_revision += 1
+            self._clear_tab_tokens(tab.tab_id)
+
+    def _finalize_tab_closed(self, tab: _TabState) -> None:
+        if tab.closed:
+            return
+        tab.closed = True
+        tab.tab_revision += 1
+        self._clear_tab_tokens(tab.tab_id)
+        self._tabs.pop(tab.tab_id, None)
+        self._tab_order = [item for item in self._tab_order if item != tab.tab_id]
+        try:
+            url = str(getattr(tab.page, "url", "") or "")
+        except Exception:  # noqa: BLE001
+            url = ""
+        self.tab_events.append({"event": "closed", "tab_id": tab.tab_id, "url": url[:200]})
+        if self._active_tab_id == tab.tab_id:
+            self._active_tab_id = None
+            for other in self._iter_tabs():
+                if not other.closed and other.page is not None and not self._page_closed(other.page):
+                    self._active_tab_id = other.tab_id
+                    break
 
     async def open(self, url: str) -> dict:
         target = self.validate_url(url)
@@ -601,41 +898,41 @@ class BrowserAdapter:
                     args=["--no-first-run", "--disable-features=Translate"],
                 )
                 pages = getattr(self._context, "pages", None) or []
-                self._page = pages[0] if pages else await self._context.new_page()
+                page = pages[0] if pages else await self._context.new_page()
                 try:
                     self._context.on("page", self._on_new_page_event)
-                    self._page.on("popup", self._on_new_page_event)
-                    self._page.on("download", self._on_download)
-                    self._page.on("filechooser", self._on_file_chooser)
-                    self._page.on("framenavigated", self._on_frame_navigated)
-                    self._page.on("close", self._on_page_closed)
-                except Exception:  # noqa: BLE001 - listeners are best effort; URL checks still run
+                except Exception:  # noqa: BLE001
                     pass
-                self._key = WindowKey(
-                    platform="browser",
-                    desktop_session="1",
-                    pid=0,
-                    process_start="managed-browser",
-                    native_window_id="managed-page-1",
-                    lifecycle=1,
-                )
-                self._revision = 0
-                self._snapshot_id = None
-                self._fingerprint = None
-                self._tokens = {}
-                self._tab_id = f"tab-{uuid.uuid4().hex[:10]}"
-                self._tab_revision = 0
-                self._document_id = None
-                self._document_revision = 0
-                self._last_doc_url = ""
-                self._doc_check_pending = False
-                self._seen_pages = {id(self._page)}
-            await self._page.goto(target, wait_until="load", timeout=15000)
+                if self.enforce_policy_on_subresources:
+                    try:
+                        await self._context.route("**/*", self._route_request)
+                    except Exception:  # noqa: BLE001 - routing is best effort
+                        pass
+                tab = self._register_tab(page, make_active=True, index=1)
+            else:
+                tab = self._active_tab()
+                if tab is None or tab.closed or tab.page is None or self._page_closed(tab.page):
+                    open_tabs = [
+                        item for item in self._iter_tabs()
+                        if item.page is not None and not item.closed and not self._page_closed(item.page)
+                    ]
+                    if open_tabs:
+                        tab = open_tabs[0]
+                        self._active_tab_id = tab.tab_id
+                    else:
+                        page = await self._context.new_page()
+                        tab = self._register_tab(page, make_active=True)
+                else:
+                    self._active_tab_id = tab.tab_id
+            # Wait for the document itself, not every third-party subresource:
+            # real authorized pages often have slow ads/analytics that would
+            # otherwise make the whole open() time out.
+            await tab.page.goto(target, wait_until="domcontentloaded", timeout=15000)
             try:
-                await self._page.wait_for_timeout(100)
+                await tab.page.wait_for_timeout(100)
             except Exception:
                 pass
-            final_url = self._page.url
+            final_url = tab.page.url
             try:
                 self.url_policy.check_navigation(target, final_url)
             except Refused:
@@ -644,21 +941,130 @@ class BrowserAdapter:
                 )
                 await self._drop_session()
                 raise
-            self._last_url = final_url
+            tab.last_url = final_url
             try:
-                state = await self._read_frame_state()
+                state = await self._read_frame_state(tab.page)
                 self._apply_document_state(
-                    str(state.get("doc_id") or ""), str(state.get("url") or final_url)
+                    tab, str(state.get("doc_id") or ""), str(state.get("url") or final_url)
                 )
             except Exception:  # noqa: BLE001 - identity is confirmed at observe()
                 pass
-            return {"ok": True, "url": final_url, "title": await self._page.title()}
+            return {
+                "ok": True,
+                "url": final_url,
+                "title": await tab.page.title(),
+                "tab_id": tab.tab_id,
+                "native_window_id": tab.key.native_window_id,
+            }
         except (InvalidArguments, Refused, DriverUnavailable):
             raise
         except Exception as exc:  # noqa: BLE001 - browser launch/navigation failure
             if self._context is not None:
                 await self._drop_session()
             raise DriverUnavailable(f"managed browser could not open the page: {type(exc).__name__}: {exc}"[:240]) from exc
+
+    async def open_new_tab(self, url: str) -> dict:
+        """Open another managed tab in the same isolated temp profile.
+
+        The new tab is subject to the same BrowserUrlPolicy (an unauthorized
+        URL is refused before any page is created); existing tabs advance
+        their tab_revision so old tokens become stale. The active tab stays
+        unchanged unless there was none; use ``focus_tab`` to switch."""
+        target = self.validate_url(url)
+        if self._closed:
+            raise Refused("the managed browser adapter is closed")
+        if not self.available():
+            raise DriverUnavailable(self.unavailable_reason())
+        if self._context is None:
+            opened = await self.open(target)
+            tab = self._active_tab()
+            if tab is not None:
+                opened["tab_revision"] = tab.tab_revision
+            return opened
+        page = None
+        tab = None
+        try:
+            page = await self._context.new_page()
+            tab = self._register_tab(page, make_active=False)
+            self._bump_all_tabs(exclude=tab.tab_id)
+            await page.goto(target, wait_until="load", timeout=15000)
+            try:
+                await page.wait_for_timeout(100)
+            except Exception:
+                pass
+            final_url = page.url
+            try:
+                self.url_policy.check_navigation(target, final_url)
+            except Refused:
+                self.url_policy.denied_events.append(
+                    {"reason": "new tab redirect left the authorized browser scope", "url": str(final_url)[:200]}
+                )
+                try:
+                    await page.close()
+                except Exception:  # noqa: BLE001
+                    pass
+                self._finalize_tab_closed(tab)
+                raise
+            tab.last_url = final_url
+            try:
+                state = await self._read_frame_state(page)
+                self._apply_document_state(tab, str(state.get("doc_id") or ""), str(state.get("url") or final_url))
+            except Exception:  # noqa: BLE001
+                pass
+            self.tab_events.append({"event": "opened", "tab_id": tab.tab_id, "url": final_url[:200]})
+            return {
+                "ok": True,
+                "url": final_url,
+                "title": await page.title(),
+                "tab_id": tab.tab_id,
+                "tab_revision": tab.tab_revision,
+                "native_window_id": tab.key.native_window_id,
+            }
+        except (InvalidArguments, Refused, DriverUnavailable):
+            raise
+        except Exception as exc:  # noqa: BLE001
+            if page is not None:
+                try:
+                    await page.close()
+                except Exception:  # noqa: BLE001
+                    pass
+            if tab is not None:
+                self._finalize_tab_closed(tab)
+            raise DriverUnavailable(f"managed browser could not open a new tab: {type(exc).__name__}: {exc}"[:240]) from exc
+
+    async def focus_tab(self, ref: WindowKey | str) -> dict:
+        """Make an open tab the active tab (safe: no observation is triggered)."""
+        tab = self._tab_from_ref(ref)
+        if tab is None or tab.closed or tab.page is None or self._page_closed(tab.page):
+            return {"ok": False, "status": "refused", "reason": "the browser tab is not open"}
+        self._active_tab_id = tab.tab_id
+        try:
+            url = str(tab.page.url or "")
+        except Exception:  # noqa: BLE001
+            url = ""
+        self.tab_events.append({"event": "focused", "tab_id": tab.tab_id, "url": url[:200]})
+        return {"ok": True, "status": "focused", "tab_id": tab.tab_id, "url": url[:200]}
+
+    async def close_tab(self, ref: WindowKey | str) -> dict:
+        """Close one managed tab without disturbing the other tabs."""
+        tab = self._tab_from_ref(ref)
+        if tab is None or tab.closed:
+            return {"ok": False, "status": "refused", "reason": "the browser tab is not open"}
+        tab_id = tab.tab_id
+        try:
+            if tab.page is not None and not self._page_closed(tab.page):
+                await tab.page.close()
+        except Exception:  # noqa: BLE001
+            pass
+        self._finalize_tab_closed(tab)
+        remaining = [item for item in self._iter_tabs() if not item.closed]
+        return {
+            "ok": True,
+            "status": "closed",
+            "tab_id": tab_id,
+            "remaining_tabs": len(remaining),
+            "active_tab_id": self._active_tab_id,
+        }
 
     # ------------------------------------------------------- document/tab state
     def _schedule(self, coro: Any) -> None:
@@ -681,75 +1087,86 @@ class BrowserAdapter:
         self._background_tasks.add(task)
         task.add_done_callback(self._background_tasks.discard)
 
-    async def _read_frame_state(self) -> dict:
-        if self._page is None:
+    async def _read_frame_state(self, page: Any = None) -> dict:
+        target = page if page is not None else self._page
+        if target is None:
             raise DriverUnavailable("the managed browser page is not open")
-        data = await self._page.evaluate(_STATE_JS)
+        data = await target.evaluate(_STATE_JS)
         if not isinstance(data, dict):
             raise StaleState("browser document state is unavailable; observe again")
         return data
 
-    def _apply_document_state(self, main_doc_id: str, main_url: str) -> bool:
-        """Track main document identity/URL; a change bumps the document
-        revision and invalidates all element tokens."""
+    def _apply_document_state(self, tab: _TabState | None, main_doc_id: str, main_url: str) -> bool:
+        """Track one tab's main document identity/URL; a change bumps that
+        tab's document revision and invalidates its element tokens."""
+        if tab is None:
+            return False
         doc_id = str(main_doc_id or "")
         url = str(main_url or "")
-        if doc_id == (self._document_id or "") and url == (self._last_doc_url or ""):
+        if doc_id == (tab.document_id or "") and url == (tab.last_doc_url or ""):
             if doc_id or url:
-                self._doc_check_pending = False
+                tab.doc_check_pending = False
                 return False
-        if not doc_id and not url and not self._document_id and not self._last_doc_url:
+        if not doc_id and not url and not tab.document_id and not tab.last_doc_url:
             return False
-        self._document_id = doc_id or None
-        self._last_doc_url = url
-        self._document_revision += 1
-        self._tokens = {}
-        self._doc_check_pending = False
+        tab.document_id = doc_id or None
+        tab.last_doc_url = url
+        tab.document_revision += 1
+        self._clear_tab_tokens(tab.tab_id)
+        tab.doc_check_pending = False
         return True
 
-    def _on_frame_navigated(self, frame: Any) -> None:
-        # Any frame navigation/reload invalidates element tokens; the concrete
-        # document revision advances when the new document is verified.
-        self._tokens = {}
+    def _on_frame_navigated(self, frame: Any, tab_id: str | None = None) -> None:
+        # Any frame navigation/reload invalidates that tab's element tokens;
+        # the concrete document revision advances when verified.
+        tab = self._tabs.get(tab_id) if tab_id else self._active_tab()
+        if tab is None:
+            return
+        self._clear_tab_tokens(tab.tab_id)
         try:
-            if frame is getattr(self._page, "main_frame", None):
-                self._doc_check_pending = True
+            if frame is getattr(tab.page, "main_frame", None):
+                tab.doc_check_pending = True
         except Exception:  # noqa: BLE001
             pass
 
-    def _on_page_closed(self, page: Any) -> None:
-        self._tokens = {}
-        try:
-            if page is self._page:
-                self._tab_revision += 1
-        except Exception:  # noqa: BLE001
-            pass
+    def _on_page_closed(self, tab_id: str | None = None, page: Any = None) -> None:
+        if self._dropping:
+            return
+        tab = self._tabs.get(tab_id) if tab_id else None
+        if tab is None and page is not None:
+            for candidate in self._iter_tabs():
+                if candidate.page is page:
+                    tab = candidate
+                    break
+        if tab is not None:
+            self._finalize_tab_closed(tab)
 
     def _on_new_page_event(self, page: Any) -> None:
         self._schedule(self._handle_new_page(page))
 
     async def _handle_new_page(self, page: Any) -> None:
-        """Popups/new tabs are never adopted: close them, classifying scope.
+        """Classify a popup/new tab, then adopt or close it.
 
-        A new tab bumps the tab revision so tokens from the managed tab are
-        stale. Unauthorized popups are refused/closed and recorded; same-scope
-        popups are also closed safely so the single managed page stays the
-        only observable target."""
-        if page is None or page is self._page:
+        All tabs share the same temporary profile and the same trusted
+        BrowserUrlPolicy. Authorized same-scope tabs are adopted as stable
+        per-tab windows (new tab_id/WindowKey) instead of being closed;
+        unauthorized or unknown-URL popups are refused and closed. Either way
+        existing tabs advance their tab_revision and tokens become stale."""
+        if page is None:
+            return
+        if any(tab.page is page for tab in self._iter_tabs()):
             return
         key = id(page)
         if key in self._seen_pages:
             return
         self._seen_pages.add(key)
-        self._tab_revision += 1
-        self._tokens = {}
         url = ""
         try:
             url = str(page.url or "")
         except Exception:  # noqa: BLE001
             url = ""
         if not url or url == "about:blank":
-            deadline = time.monotonic() + 0.9
+            deadline = time.monotonic() + 1.2
             while time.monotonic() < deadline:
                 try:
                     await page.wait_for_timeout(50)
@@ -762,20 +1179,59 @@ class BrowserAdapter:
                 if current and current != "about:blank":
                     url = current
                     break
+        # The page may have been registered explicitly by open_new_tab while
+        # we waited for its URL; never adopt/bump it twice.
+        if any(tab.page is page for tab in self._iter_tabs()):
+            return
+        self._bump_all_tabs()
         allowed = bool(url) and self._is_allowed(url)
         if allowed:
-            self.popup_events.append({"outcome": "closed", "scope": "authorized", "url": url[:200]})
+            tab = self._register_tab(page, make_active=False)
+            tab.last_url = url
+            try:
+                state = await self._read_frame_state(page)
+                self._apply_document_state(tab, str(state.get("doc_id") or ""), str(state.get("url") or url))
+            except Exception:  # noqa: BLE001 - identity is confirmed at observe()
+                pass
+            self.popup_events.append(
+                {"outcome": "adopted", "scope": "authorized", "url": url[:200], "tab_id": tab.tab_id}
+            )
+            self.tab_events.append({"event": "adopted", "tab_id": tab.tab_id, "url": url[:200]})
         else:
             reason = "unauthorized popup closed" if url else "popup with unknown URL closed"
             self.url_policy.denied_events.append({"reason": reason, "url": url[:200]})
             self.popup_events.append({"outcome": "closed", "scope": "unauthorized", "url": url[:200]})
-        try:
-            await page.close()
-        except Exception:  # noqa: BLE001
-            pass
+            self.tab_events.append({"event": "refused", "url": url[:200]})
+            try:
+                await page.close()
+            except Exception:  # noqa: BLE001
+                pass
 
     def _on_download(self, download: Any) -> None:
         self._schedule(self._handle_download(download))
+
+    async def _route_request(self, route: Any) -> None:
+        """Opt-in request guard: only policy-authorized URLs may load."""
+        try:
+            url = str(route.request.url or "")
+        except Exception:  # noqa: BLE001
+            url = ""
+        if url.startswith(("about:", "data:", "blob:")):
+            try:
+                await route.continue_()
+            except Exception:  # noqa: BLE001
+                pass
+            return
+        if url and self._is_allowed(url):
+            try:
+                await route.continue_()
+                return
+            except Exception:  # noqa: BLE001
+                return
+        try:
+            await route.abort()
+        except Exception:  # noqa: BLE001
+            pass
 
     async def _handle_download(self, download: Any) -> None:
         url = ""
@@ -807,14 +1263,16 @@ class BrowserAdapter:
             {"outcome": "allowed", "url": url[:200], "saved_in_temp_profile": saved_in_temp}
         )
 
-    def _on_file_chooser(self, chooser: Any) -> None:
-        self._schedule(self._handle_file_chooser(chooser))
+    def _on_file_chooser(self, chooser: Any, tab_id: str | None = None) -> None:
+        self._schedule(self._handle_file_chooser(chooser, tab_id))
 
-    async def _handle_file_chooser(self, chooser: Any) -> None:
+    async def _handle_file_chooser(self, chooser: Any, tab_id: str | None = None) -> None:
         """Refuse every upload chooser without reading any user file."""
         url = ""
         try:
-            url = str(self._page.url or "") if self._page is not None else ""
+            tab = self._tabs.get(tab_id) if tab_id else self._active_tab()
+            page = tab.page if tab is not None else self._page
+            url = str(page.url or "") if page is not None else ""
         except Exception:  # noqa: BLE001
             pass
         self.upload_events.append({"outcome": "refused", "reason": "file chooser refused by policy"})
@@ -828,7 +1286,7 @@ class BrowserAdapter:
         except Exception:  # noqa: BLE001
             pass
 
-    async def _drain_background(self, timeout: float = 1.5) -> None:
+    async def _drain_background(self, timeout: float = 2.0) -> None:
         tasks = [t for t in list(self._background_tasks) if not t.done()]
         if not tasks:
             return
@@ -846,48 +1304,51 @@ class BrowserAdapter:
 
     # ---------------------------------------------------------------- driver port
     async def list_windows(self, scope: Any = None) -> list[WindowInfo]:
-        if self._page is None or self._key is None:
-            return []
-        try:
-            if self._page.is_closed():
-                return []
-            title = await self._page.title()
-            url = self._page.url
-        except Exception:  # noqa: BLE001
-            return []
-        frame_count: int | None = None
-        blocked_count = 0
-        try:
-            state = await self._read_frame_state()
-            state_url = str(state.get("url") or url)
-            if state_url:
-                self._apply_document_state(str(state.get("doc_id") or ""), state_url)
-            frames = state.get("frames")
-            frame_count = len(frames) if isinstance(frames, list) else 0
-            blocked = state.get("blocked_frames")
-            blocked_count = len(blocked) if isinstance(blocked, list) else 0
-        except Exception:  # noqa: BLE001 - best effort metadata
-            pass
-        return [
-            WindowInfo(
-                key=self._key,
-                title=f"{title} - Managed Browser" if title else "Managed Browser",
-                app_name="Managed Browser",
-                bounds=(0, 0, self.viewport[0], self.viewport[1]),
-                is_on_screen=True,
-                minimized=False,
-                z_index=50,
-                extra={
-                    "url": url,
-                    "tab_id": self._tab_id,
-                    "tab_revision": self._tab_revision,
-                    "document_id": self._document_id,
-                    "document_revision": self._document_revision,
-                    "frame_count": frame_count,
-                    "blocked_frame_count": blocked_count,
-                },
+        windows: list[WindowInfo] = []
+        for tab in self._iter_tabs():
+            page = tab.page
+            if tab.closed or page is None or self._page_closed(page):
+                continue
+            try:
+                title = await page.title()
+                url = page.url
+            except Exception:  # noqa: BLE001
+                continue
+            frame_count: int | None = None
+            blocked_count = 0
+            try:
+                state = await self._read_frame_state(page)
+                state_url = str(state.get("url") or url)
+                if state_url:
+                    self._apply_document_state(tab, str(state.get("doc_id") or ""), state_url)
+                frames = state.get("frames")
+                frame_count = len(frames) if isinstance(frames, list) else 0
+                blocked = state.get("blocked_frames")
+                blocked_count = len(blocked) if isinstance(blocked, list) else 0
+            except Exception:  # noqa: BLE001 - best effort metadata
+                pass
+            windows.append(
+                WindowInfo(
+                    key=tab.key,
+                    title=f"{title} - Managed Browser" if title else "Managed Browser",
+                    app_name="Managed Browser",
+                    bounds=(0, 0, self.viewport[0], self.viewport[1]),
+                    is_on_screen=True,
+                    minimized=False,
+                    z_index=50,
+                    extra={
+                        "url": url,
+                        "tab_id": tab.tab_id,
+                        "tab_revision": tab.tab_revision,
+                        "document_id": tab.document_id,
+                        "document_revision": tab.document_revision,
+                        "frame_count": frame_count,
+                        "blocked_frame_count": blocked_count,
+                        "active": tab.tab_id == self._active_tab_id,
+                    },
+                )
             )
-        ]
+        return windows
 
     def _handle(self, window: WindowKey, snapshot_id: str | None, tree_revision: int | None) -> SnapshotHandle:
         return SnapshotHandle(
@@ -908,7 +1369,8 @@ class BrowserAdapter:
         session: str | None = None,
     ) -> WindowObservation:
         now_ns = monotonic_ns()
-        if self._page is None or self._key is None or window.key() != self._key.key():
+        tab = self._resolve_tab(window)
+        if tab is None or tab.page is None or tab.closed or self._page_closed(tab.page):
             return WindowObservation(
                 handle=self._handle(window, None, None),
                 sampled_monotonic_ns=now_ns,
@@ -918,18 +1380,18 @@ class BrowserAdapter:
                 reason="the managed browser page is not open",
             )
         try:
-            if self._page.is_closed():
+            if self._page_closed(tab.page):
                 raise RuntimeError("the managed browser page was closed")
-            if self._page.url and not self._is_allowed(self._page.url):
-                self.url_policy.denied_events.append({"reason": "observation refused: page outside authorized scope", "url": str(self._page.url)[:200]})
+            if tab.page.url and not self._is_allowed(tab.page.url):
+                self.url_policy.denied_events.append({"reason": "observation refused: page outside authorized scope", "url": str(tab.page.url)[:200]})
                 await self._drop_session()
                 return WindowObservation(
                     handle=self._handle(window, None, None), sampled_monotonic_ns=now_ns,
                     completeness=UNAVAILABLE, elements=[], source="browser",
                     reason="the current page is outside the authorized browser scope",
                 )
-            self._last_url = str(self._page.url or self._last_url)
-            data = await self._page.evaluate(_COLLECT_JS, SELECTOR)
+            tab.last_url = str(tab.page.url or tab.last_url)
+            data = await tab.page.evaluate(_COLLECT_JS, SELECTOR)
         except Exception as exc:  # noqa: BLE001 - a failed read is unavailable, not empty
             return WindowObservation(
                 handle=self._handle(window, None, None),
@@ -949,7 +1411,7 @@ class BrowserAdapter:
         url = str(data.get("url") or "") if isinstance(data, dict) else ""
         title = str(data.get("title") or "") if isinstance(data, dict) else ""
         main_doc_id = str(data.get("doc_id") or "") if isinstance(data, dict) else ""
-        self._apply_document_state(main_doc_id, url)
+        self._apply_document_state(tab, main_doc_id, url)
         frames_meta: list[dict] = []
         raw_frames = data.get("frames") if isinstance(data, dict) else []
         if isinstance(raw_frames, list):
@@ -1010,10 +1472,10 @@ class BrowserAdapter:
             })
         fingerprint = repr(
             (
-                self._tab_id,
-                self._tab_revision,
-                self._document_id,
-                self._document_revision,
+                tab.tab_id,
+                tab.tab_revision,
+                tab.document_id,
+                tab.document_revision,
                 url,
                 title,
                 frames_meta,
@@ -1027,15 +1489,17 @@ class BrowserAdapter:
                 ],
             )
         )
-        if self._fingerprint != fingerprint or self._snapshot_id is None:
-            self._revision += 1
-            self._fingerprint = fingerprint
-            self._snapshot_id = f"browser-{self._revision}-{uuid.uuid4().hex[:8]}"
+        if tab.fingerprint != fingerprint or tab.snapshot_id is None:
+            tab.revision += 1
+            tab.fingerprint = fingerprint
+            tab.snapshot_id = f"browser-{tab.revision}-{uuid.uuid4().hex[:8]}"
         else:
             # Same DOM: return the same snapshot/tree revision so the
             # environment can take its unchanged fast path.
             pass
-        self._tokens = {}
+        # Rotate only this tab's tokens; tokens belonging to other tabs stay
+        # bound to their own tab/document and are never valid here.
+        self._clear_tab_tokens(tab.tab_id)
         elements: list[dict] = []
         for item in normalized:
             row = item["row"]
@@ -1046,15 +1510,15 @@ class BrowserAdapter:
             frame_path = item["frame_path"]
             frame_tag = "-".join(str(p) for p in frame_path) or "main"
             token = (
-                f"b{self._revision}:t{self._tab_revision}:d{self._document_revision}"
-                f":f{frame_tag}:{idx}:{(aid or role)[:24]}"
+                f"b{tab.revision}:t{tab.tab_revision}:d{tab.document_revision}"
+                f":{tab.tab_id}:f{frame_tag}:{idx}:{(aid or role)[:24]}"
             )
             self._tokens[token] = {
-                "page": self._page,
-                "tab_id": self._tab_id,
-                "tab_revision": self._tab_revision,
-                "document_id": self._document_id,
-                "document_revision": self._document_revision,
+                "page": tab.page,
+                "tab_id": tab.tab_id,
+                "tab_revision": tab.tab_revision,
+                "document_id": tab.document_id,
+                "document_revision": tab.document_revision,
                 "frame_path": list(frame_path),
                 "frame_doc_id": item["doc_id"],
                 "index": idx,
@@ -1092,7 +1556,7 @@ class BrowserAdapter:
             f"{len(blocked_frames)} cross-origin/inaccessible frame(s) refused" if blocked_frames else None
         )
         return WindowObservation(
-            handle=self._handle(window, self._snapshot_id, self._revision),
+            handle=self._handle(window, tab.snapshot_id, tab.revision),
             sampled_monotonic_ns=max(now_ns, 0),
             completeness=PARTIAL if blocked_frames else COMPLETE,
             elements=elements,
@@ -1105,43 +1569,42 @@ class BrowserAdapter:
             bounds=(0, 0, self.viewport[0], self.viewport[1]),
             extra={
                 "url": url,
-                "snapshot_revision": self._revision,
-                "tab_id": self._tab_id,
-                "tab_revision": self._tab_revision,
-                "document_id": self._document_id,
-                "document_revision": self._document_revision,
+                "snapshot_revision": tab.revision,
+                "tab_id": tab.tab_id,
+                "tab_revision": tab.tab_revision,
+                "document_id": tab.document_id,
+                "document_revision": tab.document_revision,
                 "frames": frames_meta,
                 "blocked_frames": blocked_frames,
             },
         )
 
-    async def _validate_token(self, token: str | None) -> dict:
-        """Verify an element token against the live document/tab/frame state.
+    async def _validate_token(self, token: str | None, tab: _TabState) -> dict:
+        """Verify an element token against the target tab's live state.
 
         A token from another tab/document/frame revision is stale and forces a
         fresh observation; an out-of-scope page drops the temporary session.
         """
-        if self._page is None:
+        if tab is None or tab.page is None or tab.closed or self._page_closed(tab.page):
             raise DriverUnavailable("the managed browser page is not open")
         if not token or token not in self._tokens:
             raise StaleState("browser element is stale; observe again")
         binding = self._tokens[token]
-        if binding.get("page") is not self._page:
-            self._tokens = {}
+        if binding.get("page") is not tab.page or binding.get("tab_id") != tab.tab_id:
             raise StaleState("the browser tab changed; observe again")
-        if binding.get("tab_id") != self._tab_id or binding.get("tab_revision") != self._tab_revision:
-            self._tokens = {}
+        if binding.get("tab_revision") != tab.tab_revision:
+            self._clear_tab_tokens(tab.tab_id)
             raise StaleState("the browser tab changed; observe again")
-        if binding.get("document_revision") != self._document_revision:
-            self._tokens = {}
+        if binding.get("document_revision") != tab.document_revision:
+            self._clear_tab_tokens(tab.tab_id)
             raise StaleState("the browser document changed; observe again")
         try:
-            state = await self._read_frame_state()
+            state = await self._read_frame_state(tab.page)
         except StaleState:
-            self._tokens = {}
+            self._clear_tab_tokens(tab.tab_id)
             raise
         except Exception as exc:  # noqa: BLE001
-            self._tokens = {}
+            self._clear_tab_tokens(tab.tab_id)
             raise StaleState(
                 f"the browser document could not be verified: {type(exc).__name__}"
             ) from exc
@@ -1155,15 +1618,15 @@ class BrowserAdapter:
         frames = state.get("frames") if isinstance(state.get("frames"), list) else []
         main = frames[0] if frames and isinstance(frames[0], dict) else {}
         main_doc = str(main.get("doc_id") or state.get("doc_id") or "")
-        self._apply_document_state(main_doc, url)
+        self._apply_document_state(tab, main_doc, url)
         if (
-            binding.get("document_revision") != self._document_revision
-            or binding.get("document_id") != self._document_id
+            binding.get("document_revision") != tab.document_revision
+            or binding.get("document_id") != tab.document_id
         ):
-            self._tokens = {}
+            self._clear_tab_tokens(tab.tab_id)
             raise StaleState("the browser document changed; observe again")
         if url != binding.get("url"):
-            self._tokens = {}
+            self._clear_tab_tokens(tab.tab_id)
             raise StaleState("the browser URL changed; observe again")
         frame_path = binding.get("frame_path") or []
         if frame_path:
@@ -1173,21 +1636,22 @@ class BrowserAdapter:
                     match = fr
                     break
             if match is None or str(match.get("doc_id") or "") != str(binding.get("frame_doc_id") or ""):
-                self._tokens = {}
+                self._clear_tab_tokens(tab.tab_id)
                 raise StaleState("the browser frame changed; observe again")
         elif str(main_doc) != str(binding.get("document_id") or ""):
-            self._tokens = {}
+            self._clear_tab_tokens(tab.tab_id)
             raise StaleState("the browser document changed; observe again")
         return binding
 
-    async def _locator(self, binding: dict):
-        if self._page is None:
+    async def _locator(self, binding: dict, tab: _TabState):
+        if tab is None or tab.page is None or tab.closed or self._page_closed(tab.page):
             raise DriverUnavailable("the managed browser page is not open")
+        page = tab.page
         idx = int(binding.get("index", 0))
         frame_path = binding.get("frame_path") or []
         if not frame_path:
-            return self._page.locator(SELECTOR).nth(idx)
-        frame = getattr(self._page, "main_frame", None)
+            return page.locator(SELECTOR).nth(idx)
+        frame = getattr(page, "main_frame", None)
         if frame is None:
             raise StaleState("the browser frame is unavailable; observe again")
         for part in frame_path:
@@ -1216,18 +1680,20 @@ class BrowserAdapter:
         preconditions: dict | None = None,
         session: str | None = None,
     ) -> dict:
-        if self._page is None or self._key is None or window is None or window.key() != self._key.key():
+        tab = self._resolve_tab(window)
+        if tab is None or tab.page is None or tab.closed or self._page_closed(tab.page):
             return {"ok": False, "backend": "browser", "status": "refused", "reason": "the managed browser page is not the target"}
+        page = tab.page
         args = args if isinstance(args, dict) else {}
         token = target.get("element_token") if isinstance(target, dict) else None
         if preconditions and isinstance(preconditions.get("tree_revision"), int):
-            if int(preconditions["tree_revision"]) != self._revision:
+            if int(preconditions["tree_revision"]) != tab.revision:
                 raise StaleState("the browser DOM changed; observe again")
         try:
             needs_token = action in ("invoke", "click", "toggle", "set_value", "select") or bool(token)
-            binding = await self._validate_token(token) if needs_token else None
+            binding = await self._validate_token(token, tab) if needs_token else None
             if binding is None:
-                cur_url = str(getattr(self._page, "url", "") or "")
+                cur_url = str(getattr(page, "url", "") or "")
                 if cur_url and not self._is_allowed(cur_url):
                     self.url_policy.denied_events.append(
                         {"reason": "action refused: page outside authorized scope", "url": cur_url[:200]}
@@ -1238,38 +1704,38 @@ class BrowserAdapter:
                 if action in ("invoke", "click", "toggle", "set_value", "type_text", "select"):
                     raise Refused("file uploads are not allowed in the managed browser adapter")
             if action in ("invoke", "click", "toggle"):
-                loc = await self._locator(binding)
+                loc = await self._locator(binding, tab)
                 await loc.click(timeout=4000)
-                await self._settle_navigation()
+                await self._settle_navigation(tab)
             elif action == "set_value":
                 if "value" not in args:
                     raise InvalidArguments("set_value needs args.value")
-                loc = await self._locator(binding)
+                loc = await self._locator(binding, tab)
                 await loc.fill(str(args.get("value", "")), timeout=4000)
             elif action == "type_text":
                 if "text" not in args:
                     raise InvalidArguments("type_text needs args.text")
                 if binding is not None:
-                    loc = await self._locator(binding)
+                    loc = await self._locator(binding, tab)
                     await loc.fill(str(args.get("text", "")), timeout=4000)
                 else:
-                    await self._page.keyboard.type(str(args.get("text", "")))
+                    await page.keyboard.type(str(args.get("text", "")))
             elif action == "select":
-                loc = await self._locator(binding)
+                loc = await self._locator(binding, tab)
                 await loc.select_option(str(args.get("value", args.get("option", ""))), timeout=4000)
             elif action == "press_key":
                 key = str(args.get("key") or "")
                 mods = [str(m) for m in (args.get("modifiers") or [])][:4]
                 if not key:
                     raise InvalidArguments("press_key needs args.key")
-                await self._page.keyboard.press("+".join(mods + [key]))
-                await self._settle_navigation()
+                await page.keyboard.press("+".join(mods + [key]))
+                await self._settle_navigation(tab)
             elif action == "hotkey":
                 keys = [str(k) for k in (args.get("keys") or [])][:8]
                 if not keys:
                     raise InvalidArguments("hotkey needs args.keys")
-                await self._page.keyboard.press("+".join(keys))
-                await self._settle_navigation()
+                await page.keyboard.press("+".join(keys))
+                await self._settle_navigation(tab)
             else:
                 raise InvalidArguments(f"action {action!r} is not supported by the managed browser adapter")
             return {"ok": True, "backend": "browser", "status": "sent", "effect": "unknown"}
@@ -1281,25 +1747,26 @@ class BrowserAdapter:
                 return {"ok": False, "backend": "browser", "status": "unknown", "reason": f"browser action timed out: {exc}"[:200]}
             return {"ok": False, "backend": "browser", "status": "failed", "reason": f"{name}: {exc}"[:200]}
 
-    async def _settle_navigation(self) -> None:
+    async def _settle_navigation(self, tab: _TabState | None = None) -> None:
+        tab = tab if tab is not None else self._active_tab()
+        if tab is None or tab.page is None or tab.closed or self._page_closed(tab.page):
+            return
+        page = tab.page
         try:
-            await self._page.wait_for_load_state("load", timeout=2500)
+            await page.wait_for_load_state("load", timeout=2500)
         except Exception:  # noqa: BLE001 - no navigation happened, or slow page
             pass
         try:
-            await self._page.wait_for_timeout(80)
+            await page.wait_for_timeout(80)
         except Exception:
             pass
         # Let popup/download/file-chooser guards finish so their outcomes are
         # recorded before the action returns (bounded wait, never hangs).
-        await self._drain_background(timeout=1.5)
+        await self._drain_background(timeout=2.0)
         # Navigation, redirects and form submits are rechecked after the
         # action, never only at open(): a same-scope click can leave the
         # authorized domains. On violation the whole temporary session is
         # dropped so the unauthorized page can never be observed or acted on.
-        page = self._page
-        if page is None:
-            return
         try:
             url = str(getattr(page, "url", "") or "")
         except Exception:  # noqa: BLE001
@@ -1307,7 +1774,7 @@ class BrowserAdapter:
         if not url:
             return
         try:
-            self.url_policy.check_navigation(self._last_url, url)
+            self.url_policy.check_navigation(tab.last_url, url)
         except Refused as exc:
             self.url_policy.denied_events.append(
                 {"reason": "navigation left the authorized browser scope", "url": url[:200]}
@@ -1318,14 +1785,14 @@ class BrowserAdapter:
         # same-URL reloads bump the document revision and clear stale tokens.
         state: dict | None = None
         try:
-            state = await self._read_frame_state()
+            state = await self._read_frame_state(page)
         except Exception:  # noqa: BLE001 - fall back to URL-only tracking
             state = None
         if state is not None:
             state_url = str(state.get("url") or url)
             if state_url and state_url != url:
                 try:
-                    self.url_policy.check_navigation(self._last_url, state_url)
+                    self.url_policy.check_navigation(tab.last_url, state_url)
                 except Refused as exc:
                     self.url_policy.denied_events.append(
                         {"reason": "navigation left the authorized browser scope", "url": state_url[:200]}
@@ -1337,8 +1804,8 @@ class BrowserAdapter:
             main = frames[0] if frames and isinstance(frames[0], dict) else {}
             main_doc = str(main.get("doc_id") or state.get("doc_id") or "")
             if main_doc or url:
-                self._apply_document_state(main_doc, url)
-        self._last_url = url
+                self._apply_document_state(tab, main_doc, url)
+        tab.last_url = url
 
     async def verify(
         self,

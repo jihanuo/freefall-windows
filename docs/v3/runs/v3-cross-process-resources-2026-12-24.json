@@ -1,0 +1,59 @@
+{
+  "date": "2026-12-24",
+  "kind": "v3-cross-process-resource-mutex",
+  "mutex_name_scheme": "Local\\AivelaRes_<sha256(canonical_key)>",
+  "platform": "win32",
+  "commands": [
+    {
+      "cmd": "PYTHONPATH=D:/aivela/src D:/freefall/.venv/Scripts/python.exe -m pytest tests/test_v3_resources.py tests/test_v3_scheduler_wiring.py tests/test_v3_cross_process_resources.py tests/test_computer_use_v2.py --collect-only -q",
+      "result": "exit=0; collected 41 tests"
+    },
+    {
+      "cmd": "PYTHONPATH=D:/aivela/src D:/freefall/.venv/Scripts/python.exe -m pytest tests/test_v3_resources.py tests/test_v3_scheduler_wiring.py tests/test_v3_cross_process_resources.py tests/test_computer_use_v2.py -q",
+      "result": "exit=0; 41 passed"
+    },
+    {
+      "cmd": "PYTHONPATH=D:/aivela/src D:/freefall/.venv/Scripts/python.exe -m pytest tests/test_v3_resources.py tests/test_v3_scheduler_wiring.py tests/test_v3_cross_process_resources.py tests/test_computer_use_v2.py -q -s",
+      "result": "exit=0; 41 passed; emitted two CROSS_PROCESS_EVIDENCE lines"
+    },
+    {
+      "cmd": "PYTHONPATH=D:/aivela/src D:/freefall/.venv/Scripts/python.exe -m pytest tests/test_v3_cross_process_resources.py -q",
+      "result": "exit=0; 6 passed"
+    }
+  ],
+  "results": {
+    "test_counts": {
+      "tests/test_v3_resources.py": 6,
+      "tests/test_v3_scheduler_wiring.py": 5,
+      "tests/test_v3_cross_process_resources.py": 6,
+      "tests/test_computer_use_v2.py": 24,
+      "total": 41,
+      "passed": 41,
+      "failed": 0
+    },
+    "real_two_process_scheduler": {
+      "child_pid": 27896,
+      "parent_pid": 22048,
+      "child_held_key": "window:realtwo_<random>",
+      "configured_conflict_timeout_s": 0.35,
+      "conflict_result": "ResourceTimeout raised; no leases or OS mutexes leaked",
+      "disjoint_key_result": "acquired while conflicting key still held by child",
+      "post_release_result": "parent acquired conflicting key after child released"
+    },
+    "real_two_process_gateway": {
+      "child_pid": 14964,
+      "parent_pid": 22048,
+      "child_held_key": "window:win_001",
+      "configured_gateway_timeout_s": 0.30,
+      "conflict_result": "status=refused, error_kind=resource_busy, no driver invoke",
+      "post_release_result": "status=verified"
+    }
+  },
+  "timings_s": {
+    "scheduler_conflict_timeout_s": 0.36,
+    "scheduler_disjoint_acquire_s": 0.0,
+    "scheduler_post_release_acquire_s": 0.0,
+    "gateway_busy_refusal_s": 0.312,
+    "gateway_after_release_s": 0.0
+  }
+}

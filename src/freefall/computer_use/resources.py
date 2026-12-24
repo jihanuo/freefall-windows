@@ -29,6 +29,10 @@ import time
 from dataclasses import dataclass
 from typing import Iterable
 
+from .locking import NamedResourceMutex
+
+_PROCESS_POLL_S = 0.01
+
 READ = "read"
 WRITE = "write"
 PHYSICAL_INPUT = "physical:input"
@@ -148,12 +152,16 @@ def derive_action_resources(
 class ResourceLease:
     """A held all-or-none set of resources; release is idempotent."""
 
-    def __init__(self, scheduler: "ResourceScheduler", task_id: str, requests: list[ResourceRequest], lease_id: int):
+    def __init__(self, scheduler: "ResourceScheduler", task_id: str, requests: list[ResourceRequest],
+                 lease_id: int, process_keys: list[str] | None = None):
         self.scheduler = scheduler
         self.task_id = task_id
         self.requests = tuple(requests)
         self.lease_id = lease_id
         self.released = False
+        # Keys for which this lease holds a reference on a cross-process OS
+        # mutex (``None`` when cross-process coordination is disabled).
+        self._process_keys = list(process_keys or ())
 
     async def __aenter__(self) -> "ResourceLease":
         return self
@@ -169,14 +177,31 @@ class ResourceLease:
 
 
 class ResourceScheduler:
-    """Read/write lease table with fixed-order acquisition and cancellation."""
+    """Read/write lease table with fixed-order acquisition and cancellation.
 
-    def __init__(self):
+    ``cross_process=True`` additionally serialises *write* leases per resource
+    key across OS processes using a non-blocking poll over Windows named
+    mutexes (``Local\\AivelaRes_<sha256(canonical_key)>``). Keys are acquired
+    in the same sorted order as the in-process table, so two processes
+    requesting multiple keys cannot deadlock; a contended key makes the
+    caller poll until its ``timeout_s`` deadline and then raise
+    ``ResourceTimeout`` (mapped by Gateway to a ``resource_busy`` refusal).
+    Disjoint keys proceed concurrently. Only writes participate; reads remain
+    in-process-only. The default (``cross_process=False``) preserves the
+    original in-process behavior.
+    """
+
+    def __init__(self, *, cross_process: bool = False):
         self._holders: dict[str, list[tuple[int, str, str]]] = {}
         self._leases: dict[int, ResourceLease] = {}
         self._waiters: dict[int, asyncio.Event] = {}
         self._ids = itertools.count(1)
         self._waiter_ids = itertools.count(1)
+        self.cross_process = bool(cross_process)
+        # canonical write key -> [NamedResourceMutex, reference count]. The
+        # refcount supports re-entrant leases held by the same task; the OS
+        # mutex is acquired once and released when the last lease drops it.
+        self._process_mutexes: dict[str, list] = {}
         self.acquires = 0
         self.conflicts = 0
         self.cancelled_waits = 0
@@ -196,8 +221,13 @@ class ResourceScheduler:
         return False
 
     async def acquire(self, task_id: str, requests: Iterable[ResourceRequest | tuple[str, str] | str],
-                      *, timeout_s: float | None = None) -> ResourceLease:
-        """Acquire all requested resources or wait; cancellation leaves no reservation."""
+                      *, timeout_s: float | None = None, process_wide: bool | None = None) -> ResourceLease:
+        """Acquire all requested resources or wait; cancellation leaves no reservation.
+
+        ``process_wide`` overrides the scheduler's ``cross_process`` setting
+        for this call (``None`` uses the scheduler default). Cross-process
+        mutexes apply only to ``WRITE`` resources.
+        """
         task = str(task_id or "").strip()
         if not task:
             raise ValueError("acquire needs a task_id")
@@ -217,11 +247,27 @@ class ResourceScheduler:
                 merged[key] = WRITE if r.mode == WRITE or merged.get(key) == WRITE else READ
         ordered = [ResourceRequest(k, merged[k]) for k in sorted(merged)]
         deadline = None if timeout_s is None else time.monotonic() + max(0.0, float(timeout_s))
+        use_cross = self.cross_process if process_wide is None else bool(process_wide)
+        write_keys = [r.key for r in ordered if r.mode == WRITE] if use_cross else []
         lid = next(self._ids)
         while True:
             if self._try_reserve(task, ordered, lid):
                 lease = ResourceLease(self, task, ordered, lid)
                 self._leases[lid] = lease
+                if write_keys:
+                    try:
+                        await self._acquire_process_mutexes(lease, write_keys, deadline, task)
+                    except asyncio.CancelledError:
+                        self.cancelled_waits += 1
+                        lease.release()
+                        raise
+                    except ResourceTimeout:
+                        self.conflicts += 1
+                        lease.release()
+                        raise
+                    except BaseException:
+                        lease.release()
+                        raise
                 self.acquires += 1
                 return lease
             self.conflicts += 1
@@ -245,6 +291,43 @@ class ResourceScheduler:
             finally:
                 self._waiters.pop(wid, None)
 
+    async def _acquire_process_mutexes(self, lease: ResourceLease, write_keys: list[str],
+                                       deadline: float | None, task_id: str) -> None:
+        """Acquire per-key OS mutexes in sorted key order without blocking.
+
+        Called with the in-process reservation already held; on timeout or
+        cancellation the caller releases the lease, which drops every mutex
+        reference recorded so far.
+        """
+        for key in write_keys:
+            entry = self._process_mutexes.get(key)
+            if entry is not None:
+                # Re-entrant write lease held by the same task (the in-process
+                # table already rejected any other task): share the OS mutex.
+                entry[1] += 1
+                lease._process_keys.append(key)
+                continue
+            mutex = NamedResourceMutex(key)
+            while True:
+                if mutex.try_acquire():
+                    self._process_mutexes[key] = [mutex, 1]
+                    lease._process_keys.append(key)
+                    break
+                if deadline is not None and time.monotonic() >= deadline:
+                    raise ResourceTimeout(
+                        f"timed out waiting for cross-process resource {key!r} for task {task_id}"
+                    )
+                await asyncio.sleep(_PROCESS_POLL_S)
+
+    def _release_process_key(self, key: str) -> None:
+        entry = self._process_mutexes.get(key)
+        if entry is None:
+            return
+        entry[1] -= 1
+        if entry[1] <= 0:
+            self._process_mutexes.pop(key, None)
+            entry[0].release()
+
     def _try_reserve(self, task_id: str, ordered: list[ResourceRequest], lease_id: int) -> bool:
         for req in ordered:
             if self._conflict(req.key, req.mode, task_id):
@@ -267,6 +350,11 @@ class ResourceScheduler:
                     break
             if not holders:
                 self._holders.pop(req.key, None)
+        # Drop OS mutexes before waking local waiters so a woken task sees the
+        # cross-process key free on its first poll.
+        for key in reversed(lease._process_keys):
+            self._release_process_key(key)
+        lease._process_keys.clear()
         self._leases.pop(lease.lease_id, None)
         for event in list(self._waiters.values()):
             event.set()
@@ -280,6 +368,10 @@ class ResourceScheduler:
 
     def held_by(self, task_id: str) -> list[str]:
         return sorted(k for k, vals in self._holders.items() if any(t == task_id for _l, t, _m in vals))
+
+    def process_holders(self) -> dict[str, int]:
+        """Cross-process write keys currently held by this scheduler (diagnostics)."""
+        return {key: int(entry[1]) for key, entry in self._process_mutexes.items()}
 
 
 def derived_keys(requests: Iterable[ResourceRequest]) -> list[tuple[str, str]]:

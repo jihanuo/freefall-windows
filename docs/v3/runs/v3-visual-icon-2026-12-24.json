@@ -1,0 +1,1677 @@
+{
+  "date": "2026-12-24",
+  "kind": "visual-fallback-custom-drawn-icon-only-closed-loop",
+  "script": "scripts/acceptance/v3_visual_icon_smoke.py",
+  "ocr": {
+    "engine": "rapidocr-onnxruntime",
+    "available": true,
+    "version": "1.4.4",
+    "license": "Apache-2.0",
+    "models": [
+      "ch_PP-OCRv4_det_infer.onnx",
+      "ch_PP-OCRv4_rec_infer.onnx",
+      "ch_ppocr_mobile_v2.0_cls_infer.onnx"
+    ],
+    "models_license_note": "PP-OCRv4 ONNX models bundled in rapidocr-onnxruntime; derived from PaddleOCR (Apache-2.0); verify before redistribution",
+    "cloud_upload": false,
+    "sensitive_redaction": true,
+    "min_confidence": 0.5,
+    "onnxruntime": true
+  },
+  "omniparser_v3": {
+    "available": true,
+    "name": "OmniParser icon_detect_v3 (MIT) + Florence-2 captioner",
+    "reason": null,
+    "policy": "only the MIT icon_detect_v3 detector is allowed; the older AGPL icon_detect must never be used",
+    "license": "MIT",
+    "mode": "full",
+    "weights": {
+      "path": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_detect_v3\\model.pt",
+      "present": true,
+      "size": 281182680,
+      "expected_size": 281182680,
+      "size_ok": true,
+      "sha256": "11c6cbb77f22569fab22d86c76407a83ec81ab89dbfe28279854822d6e3fb00c",
+      "expected_sha256": "11c6cbb77f22569fab22d86c76407a83ec81ab89dbfe28279854822d6e3fb00c",
+      "sha256_ok": true,
+      "verified": true,
+      "verification": "size+sha256",
+      "license": "MIT",
+      "license_sha256": "646f8936b8ddcd14e13e578ff6857e368780b0d1a4f6066bee89211923a373e2",
+      "source": "microsoft/OmniParser-v2.0/icon_detect_v3/model.pt",
+      "revision": "0a399aea63dca4d5b4223c5b4b2973e3d8ecaba4"
+    },
+    "runtime": {
+      "runtime": "torch",
+      "installed": true,
+      "version": "2.9.1+cpu",
+      "device": "cpu"
+    },
+    "captioner": {
+      "name": "icon_caption (Florence-2 base, MIT)",
+      "available": true,
+      "reason": null,
+      "license": "MIT",
+      "weights_bytes": 1083916964,
+      "weights_sha256": "01b934b0fe2d07b181e2d07752f16ae27c9d0ea88ddffe13a9a003aa9680f233",
+      "source": "microsoft/OmniParser-v2.0/icon_caption/model.safetensors",
+      "model_dir": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_caption",
+      "weights": {
+        "path": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_caption\\model.safetensors",
+        "present": true,
+        "size": 1083916964,
+        "expected_size": 1083916964,
+        "size_ok": true,
+        "sha256": "01b934b0fe2d07b181e2d07752f16ae27c9d0ea88ddffe13a9a003aa9680f233",
+        "expected_sha256": "01b934b0fe2d07b181e2d07752f16ae27c9d0ea88ddffe13a9a003aa9680f233",
+        "sha256_ok": true,
+        "verified": true,
+        "source": "microsoft/OmniParser-v2.0/icon_caption/model.safetensors",
+        "role": "weights"
+      },
+      "files": {
+        "model_dir": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_caption",
+        "files": {
+          "model.safetensors": {
+            "path": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_caption\\model.safetensors",
+            "present": true,
+            "size": 1083916964,
+            "expected_size": 1083916964,
+            "size_ok": true,
+            "sha256": "01b934b0fe2d07b181e2d07752f16ae27c9d0ea88ddffe13a9a003aa9680f233",
+            "expected_sha256": "01b934b0fe2d07b181e2d07752f16ae27c9d0ea88ddffe13a9a003aa9680f233",
+            "sha256_ok": true,
+            "verified": true,
+            "source": "microsoft/OmniParser-v2.0/icon_caption/model.safetensors",
+            "role": "weights"
+          },
+          "config.json": {
+            "path": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_caption\\config.json",
+            "present": true,
+            "size": 5748,
+            "expected_size": 5748,
+            "size_ok": true,
+            "sha256": "1c3c63bb16910b8fa7f3b74fb7ae4c8ffefbe7b008847e2e0b21be6aa807593b",
+            "expected_sha256": "1c3c63bb16910b8fa7f3b74fb7ae4c8ffefbe7b008847e2e0b21be6aa807593b",
+            "sha256_ok": true,
+            "verified": true,
+            "source": "microsoft/OmniParser-v2.0/icon_caption/config.json",
+            "role": "config"
+          },
+          "generation_config.json": {
+            "path": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_caption\\generation_config.json",
+            "present": true,
+            "size": 292,
+            "expected_size": 292,
+            "size_ok": true,
+            "sha256": "a2ef03e814a7ecbf6fcfe7479afd3e7385c6800202fcede1dc1bc01849375464",
+            "expected_sha256": "a2ef03e814a7ecbf6fcfe7479afd3e7385c6800202fcede1dc1bc01849375464",
+            "sha256_ok": true,
+            "verified": true,
+            "source": "microsoft/OmniParser-v2.0/icon_caption/generation_config.json",
+            "role": "generation_config"
+          },
+          "LICENSE": {
+            "path": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_caption\\LICENSE",
+            "present": true,
+            "size": 1140,
+            "expected_size": 1140,
+            "size_ok": true,
+            "sha256": "d9a1b1e30d633d5732ea18e3cba9538d293ebc53e1a9e4e96ab739e0c5c4f1cb",
+            "expected_sha256": "d9a1b1e30d633d5732ea18e3cba9538d293ebc53e1a9e4e96ab739e0c5c4f1cb",
+            "sha256_ok": true,
+            "verified": true,
+            "source": "microsoft/OmniParser-v2.0/icon_caption/LICENSE",
+            "role": "license",
+            "is_mit_license": true
+          },
+          "florence2_base_ft_LICENSE": {
+            "path": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_caption\\florence2_base_ft_LICENSE",
+            "present": true,
+            "size": 1141,
+            "expected_size": 1141,
+            "size_ok": true,
+            "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383",
+            "expected_sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383",
+            "sha256_ok": true,
+            "verified": true,
+            "source": "microsoft/Florence-2-base-ft/LICENSE",
+            "role": "support",
+            "is_mit_license": true
+          },
+          "configuration_florence2.py": {
+            "path": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_caption\\configuration_florence2.py",
+            "present": true,
+            "size": 15125,
+            "expected_size": 15125,
+            "size_ok": true,
+            "sha256": "653bafddc9651eaff1583a16db4a2bb27d33ec7d541dfab7201aaa4ecaa1cfbf",
+            "expected_sha256": "653bafddc9651eaff1583a16db4a2bb27d33ec7d541dfab7201aaa4ecaa1cfbf",
+            "sha256_ok": true,
+            "verified": true,
+            "source": "microsoft/Florence-2-base-ft/configuration_florence2.py",
+            "role": "support"
+          },
+          "modeling_florence2.py": {
+            "path": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_caption\\modeling_florence2.py",
+            "present": true,
+            "size": 127415,
+            "expected_size": 127415,
+            "size_ok": true,
+            "sha256": "5bb7aa72c6ba62e96e1bbae6bc1aaf7b4e8e28cdfc62e670de3d5b67eeab1fdf",
+            "expected_sha256": "5bb7aa72c6ba62e96e1bbae6bc1aaf7b4e8e28cdfc62e670de3d5b67eeab1fdf",
+            "sha256_ok": true,
+            "verified": true,
+            "source": "microsoft/Florence-2-base-ft/modeling_florence2.py",
+            "role": "support"
+          },
+          "processing_florence2.py": {
+            "path": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_caption\\processing_florence2.py",
+            "present": true,
+            "size": 46372,
+            "expected_size": 46372,
+            "size_ok": true,
+            "sha256": "4bd7158536cbf1c7891fc8efd94437d79fd09f07f539c7398fab8a885d7d8bca",
+            "expected_sha256": "4bd7158536cbf1c7891fc8efd94437d79fd09f07f539c7398fab8a885d7d8bca",
+            "sha256_ok": true,
+            "verified": true,
+            "source": "microsoft/Florence-2-base-ft/processing_florence2.py",
+            "role": "support"
+          },
+          "preprocessor_config.json": {
+            "path": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_caption\\preprocessor_config.json",
+            "present": true,
+            "size": 806,
+            "expected_size": 806,
+            "size_ok": true,
+            "sha256": "2f5921bbc53c7cc04251e1027b45b1cec726276be6db23d1bb40641bfbe2cf29",
+            "expected_sha256": "2f5921bbc53c7cc04251e1027b45b1cec726276be6db23d1bb40641bfbe2cf29",
+            "sha256_ok": true,
+            "verified": true,
+            "source": "microsoft/Florence-2-base-ft/preprocessor_config.json",
+            "role": "support"
+          },
+          "tokenizer.json": {
+            "path": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_caption\\tokenizer.json",
+            "present": true,
+            "size": 1355863,
+            "expected_size": 1355863,
+            "size_ok": true,
+            "sha256": "847bbeab6174d66a88898f729d52fa8d355fafe1bea101cf960dd404581df70e",
+            "expected_sha256": "847bbeab6174d66a88898f729d52fa8d355fafe1bea101cf960dd404581df70e",
+            "sha256_ok": true,
+            "verified": true,
+            "source": "microsoft/Florence-2-base-ft/tokenizer.json",
+            "role": "support"
+          },
+          "tokenizer_config.json": {
+            "path": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_caption\\tokenizer_config.json",
+            "present": true,
+            "size": 34,
+            "expected_size": 34,
+            "size_ok": true,
+            "sha256": "79ffcf43af8ebda99d165f61d243180da2e2639952e41e71e11611c18770489c",
+            "expected_sha256": "79ffcf43af8ebda99d165f61d243180da2e2639952e41e71e11611c18770489c",
+            "sha256_ok": true,
+            "verified": true,
+            "source": "microsoft/Florence-2-base-ft/tokenizer_config.json",
+            "role": "support"
+          },
+          "vocab.json": {
+            "path": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_caption\\vocab.json",
+            "present": true,
+            "size": 1099884,
+            "expected_size": 1099884,
+            "size_ok": true,
+            "sha256": "394fdc63c71aabe0a9b97117f5d62fb5fcc4d59b2b3ea929a3929e6a53217b3c",
+            "expected_sha256": "394fdc63c71aabe0a9b97117f5d62fb5fcc4d59b2b3ea929a3929e6a53217b3c",
+            "sha256_ok": true,
+            "verified": true,
+            "source": "microsoft/Florence-2-base-ft/vocab.json",
+            "role": "support"
+          }
+        },
+        "weights": {
+          "path": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_caption\\model.safetensors",
+          "present": true,
+          "size": 1083916964,
+          "expected_size": 1083916964,
+          "size_ok": true,
+          "sha256": "01b934b0fe2d07b181e2d07752f16ae27c9d0ea88ddffe13a9a003aa9680f233",
+          "expected_sha256": "01b934b0fe2d07b181e2d07752f16ae27c9d0ea88ddffe13a9a003aa9680f233",
+          "sha256_ok": true,
+          "verified": true,
+          "source": "microsoft/OmniParser-v2.0/icon_caption/model.safetensors",
+          "role": "weights"
+        },
+        "license": {
+          "path": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_caption\\LICENSE",
+          "present": true,
+          "size": 1140,
+          "expected_size": 1140,
+          "size_ok": true,
+          "sha256": "d9a1b1e30d633d5732ea18e3cba9538d293ebc53e1a9e4e96ab739e0c5c4f1cb",
+          "expected_sha256": "d9a1b1e30d633d5732ea18e3cba9538d293ebc53e1a9e4e96ab739e0c5c4f1cb",
+          "sha256_ok": true,
+          "verified": true,
+          "source": "microsoft/OmniParser-v2.0/icon_caption/LICENSE",
+          "role": "license",
+          "is_mit_license": true
+        },
+        "support": {
+          "florence2_base_ft_LICENSE": {
+            "path": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_caption\\florence2_base_ft_LICENSE",
+            "present": true,
+            "size": 1141,
+            "expected_size": 1141,
+            "size_ok": true,
+            "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383",
+            "expected_sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383",
+            "sha256_ok": true,
+            "verified": true,
+            "source": "microsoft/Florence-2-base-ft/LICENSE",
+            "role": "support",
+            "is_mit_license": true
+          },
+          "configuration_florence2.py": {
+            "path": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_caption\\configuration_florence2.py",
+            "present": true,
+            "size": 15125,
+            "expected_size": 15125,
+            "size_ok": true,
+            "sha256": "653bafddc9651eaff1583a16db4a2bb27d33ec7d541dfab7201aaa4ecaa1cfbf",
+            "expected_sha256": "653bafddc9651eaff1583a16db4a2bb27d33ec7d541dfab7201aaa4ecaa1cfbf",
+            "sha256_ok": true,
+            "verified": true,
+            "source": "microsoft/Florence-2-base-ft/configuration_florence2.py",
+            "role": "support"
+          },
+          "modeling_florence2.py": {
+            "path": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_caption\\modeling_florence2.py",
+            "present": true,
+            "size": 127415,
+            "expected_size": 127415,
+            "size_ok": true,
+            "sha256": "5bb7aa72c6ba62e96e1bbae6bc1aaf7b4e8e28cdfc62e670de3d5b67eeab1fdf",
+            "expected_sha256": "5bb7aa72c6ba62e96e1bbae6bc1aaf7b4e8e28cdfc62e670de3d5b67eeab1fdf",
+            "sha256_ok": true,
+            "verified": true,
+            "source": "microsoft/Florence-2-base-ft/modeling_florence2.py",
+            "role": "support"
+          },
+          "processing_florence2.py": {
+            "path": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_caption\\processing_florence2.py",
+            "present": true,
+            "size": 46372,
+            "expected_size": 46372,
+            "size_ok": true,
+            "sha256": "4bd7158536cbf1c7891fc8efd94437d79fd09f07f539c7398fab8a885d7d8bca",
+            "expected_sha256": "4bd7158536cbf1c7891fc8efd94437d79fd09f07f539c7398fab8a885d7d8bca",
+            "sha256_ok": true,
+            "verified": true,
+            "source": "microsoft/Florence-2-base-ft/processing_florence2.py",
+            "role": "support"
+          },
+          "preprocessor_config.json": {
+            "path": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_caption\\preprocessor_config.json",
+            "present": true,
+            "size": 806,
+            "expected_size": 806,
+            "size_ok": true,
+            "sha256": "2f5921bbc53c7cc04251e1027b45b1cec726276be6db23d1bb40641bfbe2cf29",
+            "expected_sha256": "2f5921bbc53c7cc04251e1027b45b1cec726276be6db23d1bb40641bfbe2cf29",
+            "sha256_ok": true,
+            "verified": true,
+            "source": "microsoft/Florence-2-base-ft/preprocessor_config.json",
+            "role": "support"
+          },
+          "tokenizer.json": {
+            "path": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_caption\\tokenizer.json",
+            "present": true,
+            "size": 1355863,
+            "expected_size": 1355863,
+            "size_ok": true,
+            "sha256": "847bbeab6174d66a88898f729d52fa8d355fafe1bea101cf960dd404581df70e",
+            "expected_sha256": "847bbeab6174d66a88898f729d52fa8d355fafe1bea101cf960dd404581df70e",
+            "sha256_ok": true,
+            "verified": true,
+            "source": "microsoft/Florence-2-base-ft/tokenizer.json",
+            "role": "support"
+          },
+          "tokenizer_config.json": {
+            "path": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_caption\\tokenizer_config.json",
+            "present": true,
+            "size": 34,
+            "expected_size": 34,
+            "size_ok": true,
+            "sha256": "79ffcf43af8ebda99d165f61d243180da2e2639952e41e71e11611c18770489c",
+            "expected_sha256": "79ffcf43af8ebda99d165f61d243180da2e2639952e41e71e11611c18770489c",
+            "sha256_ok": true,
+            "verified": true,
+            "source": "microsoft/Florence-2-base-ft/tokenizer_config.json",
+            "role": "support"
+          },
+          "vocab.json": {
+            "path": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_caption\\vocab.json",
+            "present": true,
+            "size": 1099884,
+            "expected_size": 1099884,
+            "size_ok": true,
+            "sha256": "394fdc63c71aabe0a9b97117f5d62fb5fcc4d59b2b3ea929a3929e6a53217b3c",
+            "expected_sha256": "394fdc63c71aabe0a9b97117f5d62fb5fcc4d59b2b3ea929a3929e6a53217b3c",
+            "sha256_ok": true,
+            "verified": true,
+            "source": "microsoft/Florence-2-base-ft/vocab.json",
+            "role": "support"
+          }
+        },
+        "missing": [],
+        "failed": [],
+        "verified": true,
+        "verification": "size+sha256",
+        "total_expected_bytes": 1086570784
+      },
+      "runtime": {
+        "runtime": "torch-cpu",
+        "installed": true,
+        "missing": [],
+        "packages": {
+          "torch": {
+            "installed": true,
+            "version": "2.9.1+cpu"
+          },
+          "transformers": {
+            "installed": true,
+            "version": "4.46.1"
+          },
+          "tokenizers": {
+            "installed": true,
+            "version": "0.20.3"
+          },
+          "timm": {
+            "installed": true,
+            "version": "1.0.32"
+          },
+          "einops": {
+            "installed": true,
+            "version": "0.8.2"
+          },
+          "safetensors": {
+            "installed": true,
+            "version": "0.8.0"
+          }
+        },
+        "device": "cpu"
+      },
+      "provenance": {
+        "repo": "microsoft/OmniParser-v2.0",
+        "folder": "icon_caption",
+        "revision": "0a399aea63dca4d5b4223c5b4b2973e3d8ecaba4",
+        "model_file_revision": "9c0eed6503ac1a9d63c34d20db287eab1bcaf411",
+        "license_sha256": "d9a1b1e30d633d5732ea18e3cba9538d293ebc53e1a9e4e96ab739e0c5c4f1cb",
+        "license": "MIT",
+        "support_repo": "microsoft/Florence-2-base-ft",
+        "support_revision": "f6c1a25888ffc1d945ee8a1a77ac833c7303d46e",
+        "support_license_sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383",
+        "support_license_note": "Florence-2-base-ft repo LICENSE is MIT; its Python source headers carry Apache-2.0",
+        "model_urls": [
+          "https://www.modelscope.cn/api/v1/models/microsoft/OmniParser-v2.0/repo?Revision=master&FilePath=icon_caption/model.safetensors",
+          "https://hf-mirror.com/microsoft/OmniParser-v2.0/resolve/main/icon_caption/model.safetensors",
+          "https://huggingface.co/microsoft/OmniParser-v2.0/resolve/main/icon_caption/model.safetensors"
+        ],
+        "license_urls": [
+          "https://www.modelscope.cn/api/v1/models/microsoft/OmniParser-v2.0/repo?Revision=master&FilePath=icon_caption%2FLICENSE",
+          "https://hf-mirror.com/microsoft/OmniParser-v2.0/resolve/main/icon_caption/LICENSE",
+          "https://huggingface.co/microsoft/OmniParser-v2.0/resolve/main/icon_caption/LICENSE"
+        ],
+        "support_urls": {
+          "florence2_base_ft_LICENSE": [
+            "https://hf-mirror.com/microsoft/Florence-2-base-ft/resolve/main/florence2_base_ft_LICENSE",
+            "https://huggingface.co/microsoft/Florence-2-base-ft/resolve/main/florence2_base_ft_LICENSE"
+          ],
+          "configuration_florence2.py": [
+            "https://hf-mirror.com/microsoft/Florence-2-base-ft/resolve/main/configuration_florence2.py",
+            "https://huggingface.co/microsoft/Florence-2-base-ft/resolve/main/configuration_florence2.py"
+          ],
+          "modeling_florence2.py": [
+            "https://hf-mirror.com/microsoft/Florence-2-base-ft/resolve/main/modeling_florence2.py",
+            "https://huggingface.co/microsoft/Florence-2-base-ft/resolve/main/modeling_florence2.py"
+          ],
+          "processing_florence2.py": [
+            "https://hf-mirror.com/microsoft/Florence-2-base-ft/resolve/main/processing_florence2.py",
+            "https://huggingface.co/microsoft/Florence-2-base-ft/resolve/main/processing_florence2.py"
+          ],
+          "preprocessor_config.json": [
+            "https://hf-mirror.com/microsoft/Florence-2-base-ft/resolve/main/preprocessor_config.json",
+            "https://huggingface.co/microsoft/Florence-2-base-ft/resolve/main/preprocessor_config.json"
+          ],
+          "tokenizer.json": [
+            "https://hf-mirror.com/microsoft/Florence-2-base-ft/resolve/main/tokenizer.json",
+            "https://huggingface.co/microsoft/Florence-2-base-ft/resolve/main/tokenizer.json"
+          ],
+          "tokenizer_config.json": [
+            "https://hf-mirror.com/microsoft/Florence-2-base-ft/resolve/main/tokenizer_config.json",
+            "https://huggingface.co/microsoft/Florence-2-base-ft/resolve/main/tokenizer_config.json"
+          ],
+          "vocab.json": [
+            "https://hf-mirror.com/microsoft/Florence-2-base-ft/resolve/main/vocab.json",
+            "https://huggingface.co/microsoft/Florence-2-base-ft/resolve/main/vocab.json"
+          ]
+        },
+        "files_api": "https://www.modelscope.cn/api/v1/models/microsoft/OmniParser-v2.0/repo/files?Revision=master&Root=icon_caption",
+        "old_agpl_icon_detect_used": false
+      },
+      "device": "cpu",
+      "prompt": "<CAPTION>",
+      "max_caption_chars": 80,
+      "sensitive_redaction": true,
+      "cloud_upload": false,
+      "network_required_at_runtime": false,
+      "policy": "only MIT icon_caption weights with pinned hashes; Florence-2 code MIT/Apache-2.0; local CPU only, no cloud upload; old AGPL icon_detect never used"
+    },
+    "provenance": {
+      "repo": "microsoft/OmniParser-v2.0",
+      "folder": "icon_detect_v3",
+      "revision": "0a399aea63dca4d5b4223c5b4b2973e3d8ecaba4",
+      "model_urls": [
+        "https://www.modelscope.cn/api/v1/models/microsoft/OmniParser-v2.0/repo?Revision=master&FilePath=icon_detect_v3/model.pt",
+        "https://hf-mirror.com/microsoft/OmniParser-v2.0/resolve/main/icon_detect_v3/model.pt",
+        "https://huggingface.co/microsoft/OmniParser-v2.0/resolve/main/icon_detect_v3/model.pt"
+      ],
+      "license_urls": [
+        "https://www.modelscope.cn/api/v1/models/microsoft/OmniParser-v2.0/repo?Revision=master&FilePath=icon_detect_v3%2FLICENSE",
+        "https://hf-mirror.com/microsoft/OmniParser-v2.0/resolve/main/icon_detect_v3/LICENSE"
+      ],
+      "license_sha256": "646f8936b8ddcd14e13e578ff6857e368780b0d1a4f6066bee89211923a373e2",
+      "detector_license": "MIT",
+      "old_agpl_icon_detect_used": false,
+      "captioner_license": "MIT"
+    }
+  },
+  "note": "Synthetic borderless Tk Canvas window only (zero UIA controls); icon-only custom-drawn target has no text; only this window's region is captured; real MIT OmniParser icon_detect_v3 TorchScript CPU + local RapidOCR; raw screenshots are never saved; no cloud upload.",
+  "limits": [
+    "Florence-2 icon_caption is not installed, so icon labels are the generic 'icon' and matching uses the known synthetic icon center/box",
+    "The synthetic icon shape is authored for this smoke; real-world icon recall/precision is not measured here",
+    "CPU-only TorchScript inference on synthetic canvas content; timings are for this machine",
+    "Temporary retry (max once) changes only the synthetic drawing/contrast/size, never the model weights"
+  ],
+  "attempts": [
+    {
+      "attempt": 1,
+      "icon_spec": "attempt1-blue-tile-white-play",
+      "icon_description": "120x120 vivid blue square tile with a white play triangle glyph",
+      "icon_box_local": [
+        120,
+        110,
+        240,
+        230
+      ],
+      "icon_center_local": [
+        180,
+        170
+      ],
+      "drawing": {
+        "tile": {
+          "box": [
+            120,
+            110,
+            240,
+            230
+          ],
+          "fill": "#0f62fe",
+          "outline": "#04278c",
+          "width": 5
+        },
+        "glyph": {
+          "shape": "polygon",
+          "points": [
+            [
+              155,
+              135
+            ],
+            [
+              155,
+              205
+            ],
+            [
+              220,
+              170
+            ]
+          ],
+          "fill": "#ffffff"
+        }
+      },
+      "detector": {
+        "name": "omniparser-icon_detect_v3",
+        "available": true,
+        "reason": null,
+        "license": "MIT",
+        "policy": "only the MIT icon_detect_v3 detector is allowed; the older AGPL icon_detect must never be used",
+        "imgsz": 1280,
+        "conf_threshold": 0.05,
+        "iou_threshold": 0.45,
+        "max_regions": 40,
+        "inference": "torchscript",
+        "runtime": {
+          "runtime": "torch",
+          "installed": true,
+          "version": "2.9.1+cpu",
+          "device": "cpu"
+        },
+        "weights": {
+          "path": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_detect_v3\\model.pt",
+          "present": true,
+          "size": 281182680,
+          "size_ok": true,
+          "verified": true,
+          "verification": "size+sha256",
+          "license": "MIT",
+          "source": "microsoft/OmniParser-v2.0/icon_detect_v3/model.pt",
+          "revision": "0a399aea63dca4d5b4223c5b4b2973e3d8ecaba4"
+        },
+        "captioner": {
+          "name": "icon_caption (Florence-2 base, MIT)",
+          "available": true,
+          "reason": null,
+          "license": "MIT",
+          "weights_bytes": 1083916964,
+          "weights_sha256": "01b934b0fe2d07b181e2d07752f16ae27c9d0ea88ddffe13a9a003aa9680f233",
+          "source": "microsoft/OmniParser-v2.0/icon_caption/model.safetensors",
+          "model_dir": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_caption",
+          "weights": {
+            "path": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_caption\\model.safetensors",
+            "present": true,
+            "size": 1083916964,
+            "expected_size": 1083916964,
+            "size_ok": true,
+            "sha256": "01b934b0fe2d07b181e2d07752f16ae27c9d0ea88ddffe13a9a003aa9680f233",
+            "expected_sha256": "01b934b0fe2d07b181e2d07752f16ae27c9d0ea88ddffe13a9a003aa9680f233",
+            "sha256_ok": true,
+            "verified": true,
+            "source": "microsoft/OmniParser-v2.0/icon_caption/model.safetensors",
+            "role": "weights"
+          },
+          "files": {
+            "model_dir": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_caption",
+            "files": {
+              "model.safetensors": {
+                "path": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_caption\\model.safetensors",
+                "present": true,
+                "size": 1083916964,
+                "expected_size": 1083916964,
+                "size_ok": true,
+                "sha256": "01b934b0fe2d07b181e2d07752f16ae27c9d0ea88ddffe13a9a003aa9680f233",
+                "expected_sha256": "01b934b0fe2d07b181e2d07752f16ae27c9d0ea88ddffe13a9a003aa9680f233",
+                "sha256_ok": true,
+                "verified": true,
+                "source": "microsoft/OmniParser-v2.0/icon_caption/model.safetensors",
+                "role": "weights"
+              },
+              "config.json": {
+                "path": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_caption\\config.json",
+                "present": true,
+                "size": 5748,
+                "expected_size": 5748,
+                "size_ok": true,
+                "sha256": "1c3c63bb16910b8fa7f3b74fb7ae4c8ffefbe7b008847e2e0b21be6aa807593b",
+                "expected_sha256": "1c3c63bb16910b8fa7f3b74fb7ae4c8ffefbe7b008847e2e0b21be6aa807593b",
+                "sha256_ok": true,
+                "verified": true,
+                "source": "microsoft/OmniParser-v2.0/icon_caption/config.json",
+                "role": "config"
+              },
+              "generation_config.json": {
+                "path": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_caption\\generation_config.json",
+                "present": true,
+                "size": 292,
+                "expected_size": 292,
+                "size_ok": true,
+                "sha256": "a2ef03e814a7ecbf6fcfe7479afd3e7385c6800202fcede1dc1bc01849375464",
+                "expected_sha256": "a2ef03e814a7ecbf6fcfe7479afd3e7385c6800202fcede1dc1bc01849375464",
+                "sha256_ok": true,
+                "verified": true,
+                "source": "microsoft/OmniParser-v2.0/icon_caption/generation_config.json",
+                "role": "generation_config"
+              },
+              "LICENSE": {
+                "path": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_caption\\LICENSE",
+                "present": true,
+                "size": 1140,
+                "expected_size": 1140,
+                "size_ok": true,
+                "sha256": "d9a1b1e30d633d5732ea18e3cba9538d293ebc53e1a9e4e96ab739e0c5c4f1cb",
+                "expected_sha256": "d9a1b1e30d633d5732ea18e3cba9538d293ebc53e1a9e4e96ab739e0c5c4f1cb",
+                "sha256_ok": true,
+                "verified": true,
+                "source": "microsoft/OmniParser-v2.0/icon_caption/LICENSE",
+                "role": "license",
+                "is_mit_license": true
+              },
+              "florence2_base_ft_LICENSE": {
+                "path": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_caption\\florence2_base_ft_LICENSE",
+                "present": true,
+                "size": 1141,
+                "expected_size": 1141,
+                "size_ok": true,
+                "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383",
+                "expected_sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383",
+                "sha256_ok": true,
+                "verified": true,
+                "source": "microsoft/Florence-2-base-ft/LICENSE",
+                "role": "support",
+                "is_mit_license": true
+              },
+              "configuration_florence2.py": {
+                "path": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_caption\\configuration_florence2.py",
+                "present": true,
+                "size": 15125,
+                "expected_size": 15125,
+                "size_ok": true,
+                "sha256": "653bafddc9651eaff1583a16db4a2bb27d33ec7d541dfab7201aaa4ecaa1cfbf",
+                "expected_sha256": "653bafddc9651eaff1583a16db4a2bb27d33ec7d541dfab7201aaa4ecaa1cfbf",
+                "sha256_ok": true,
+                "verified": true,
+                "source": "microsoft/Florence-2-base-ft/configuration_florence2.py",
+                "role": "support"
+              },
+              "modeling_florence2.py": {
+                "path": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_caption\\modeling_florence2.py",
+                "present": true,
+                "size": 127415,
+                "expected_size": 127415,
+                "size_ok": true,
+                "sha256": "5bb7aa72c6ba62e96e1bbae6bc1aaf7b4e8e28cdfc62e670de3d5b67eeab1fdf",
+                "expected_sha256": "5bb7aa72c6ba62e96e1bbae6bc1aaf7b4e8e28cdfc62e670de3d5b67eeab1fdf",
+                "sha256_ok": true,
+                "verified": true,
+                "source": "microsoft/Florence-2-base-ft/modeling_florence2.py",
+                "role": "support"
+              },
+              "processing_florence2.py": {
+                "path": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_caption\\processing_florence2.py",
+                "present": true,
+                "size": 46372,
+                "expected_size": 46372,
+                "size_ok": true,
+                "sha256": "4bd7158536cbf1c7891fc8efd94437d79fd09f07f539c7398fab8a885d7d8bca",
+                "expected_sha256": "4bd7158536cbf1c7891fc8efd94437d79fd09f07f539c7398fab8a885d7d8bca",
+                "sha256_ok": true,
+                "verified": true,
+                "source": "microsoft/Florence-2-base-ft/processing_florence2.py",
+                "role": "support"
+              },
+              "preprocessor_config.json": {
+                "path": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_caption\\preprocessor_config.json",
+                "present": true,
+                "size": 806,
+                "expected_size": 806,
+                "size_ok": true,
+                "sha256": "2f5921bbc53c7cc04251e1027b45b1cec726276be6db23d1bb40641bfbe2cf29",
+                "expected_sha256": "2f5921bbc53c7cc04251e1027b45b1cec726276be6db23d1bb40641bfbe2cf29",
+                "sha256_ok": true,
+                "verified": true,
+                "source": "microsoft/Florence-2-base-ft/preprocessor_config.json",
+                "role": "support"
+              },
+              "tokenizer.json": {
+                "path": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_caption\\tokenizer.json",
+                "present": true,
+                "size": 1355863,
+                "expected_size": 1355863,
+                "size_ok": true,
+                "sha256": "847bbeab6174d66a88898f729d52fa8d355fafe1bea101cf960dd404581df70e",
+                "expected_sha256": "847bbeab6174d66a88898f729d52fa8d355fafe1bea101cf960dd404581df70e",
+                "sha256_ok": true,
+                "verified": true,
+                "source": "microsoft/Florence-2-base-ft/tokenizer.json",
+                "role": "support"
+              },
+              "tokenizer_config.json": {
+                "path": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_caption\\tokenizer_config.json",
+                "present": true,
+                "size": 34,
+                "expected_size": 34,
+                "size_ok": true,
+                "sha256": "79ffcf43af8ebda99d165f61d243180da2e2639952e41e71e11611c18770489c",
+                "expected_sha256": "79ffcf43af8ebda99d165f61d243180da2e2639952e41e71e11611c18770489c",
+                "sha256_ok": true,
+                "verified": true,
+                "source": "microsoft/Florence-2-base-ft/tokenizer_config.json",
+                "role": "support"
+              },
+              "vocab.json": {
+                "path": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_caption\\vocab.json",
+                "present": true,
+                "size": 1099884,
+                "expected_size": 1099884,
+                "size_ok": true,
+                "sha256": "394fdc63c71aabe0a9b97117f5d62fb5fcc4d59b2b3ea929a3929e6a53217b3c",
+                "expected_sha256": "394fdc63c71aabe0a9b97117f5d62fb5fcc4d59b2b3ea929a3929e6a53217b3c",
+                "sha256_ok": true,
+                "verified": true,
+                "source": "microsoft/Florence-2-base-ft/vocab.json",
+                "role": "support"
+              }
+            },
+            "weights": {
+              "path": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_caption\\model.safetensors",
+              "present": true,
+              "size": 1083916964,
+              "expected_size": 1083916964,
+              "size_ok": true,
+              "sha256": "01b934b0fe2d07b181e2d07752f16ae27c9d0ea88ddffe13a9a003aa9680f233",
+              "expected_sha256": "01b934b0fe2d07b181e2d07752f16ae27c9d0ea88ddffe13a9a003aa9680f233",
+              "sha256_ok": true,
+              "verified": true,
+              "source": "microsoft/OmniParser-v2.0/icon_caption/model.safetensors",
+              "role": "weights"
+            },
+            "license": {
+              "path": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_caption\\LICENSE",
+              "present": true,
+              "size": 1140,
+              "expected_size": 1140,
+              "size_ok": true,
+              "sha256": "d9a1b1e30d633d5732ea18e3cba9538d293ebc53e1a9e4e96ab739e0c5c4f1cb",
+              "expected_sha256": "d9a1b1e30d633d5732ea18e3cba9538d293ebc53e1a9e4e96ab739e0c5c4f1cb",
+              "sha256_ok": true,
+              "verified": true,
+              "source": "microsoft/OmniParser-v2.0/icon_caption/LICENSE",
+              "role": "license",
+              "is_mit_license": true
+            },
+            "support": {
+              "florence2_base_ft_LICENSE": {
+                "path": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_caption\\florence2_base_ft_LICENSE",
+                "present": true,
+                "size": 1141,
+                "expected_size": 1141,
+                "size_ok": true,
+                "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383",
+                "expected_sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383",
+                "sha256_ok": true,
+                "verified": true,
+                "source": "microsoft/Florence-2-base-ft/LICENSE",
+                "role": "support",
+                "is_mit_license": true
+              },
+              "configuration_florence2.py": {
+                "path": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_caption\\configuration_florence2.py",
+                "present": true,
+                "size": 15125,
+                "expected_size": 15125,
+                "size_ok": true,
+                "sha256": "653bafddc9651eaff1583a16db4a2bb27d33ec7d541dfab7201aaa4ecaa1cfbf",
+                "expected_sha256": "653bafddc9651eaff1583a16db4a2bb27d33ec7d541dfab7201aaa4ecaa1cfbf",
+                "sha256_ok": true,
+                "verified": true,
+                "source": "microsoft/Florence-2-base-ft/configuration_florence2.py",
+                "role": "support"
+              },
+              "modeling_florence2.py": {
+                "path": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_caption\\modeling_florence2.py",
+                "present": true,
+                "size": 127415,
+                "expected_size": 127415,
+                "size_ok": true,
+                "sha256": "5bb7aa72c6ba62e96e1bbae6bc1aaf7b4e8e28cdfc62e670de3d5b67eeab1fdf",
+                "expected_sha256": "5bb7aa72c6ba62e96e1bbae6bc1aaf7b4e8e28cdfc62e670de3d5b67eeab1fdf",
+                "sha256_ok": true,
+                "verified": true,
+                "source": "microsoft/Florence-2-base-ft/modeling_florence2.py",
+                "role": "support"
+              },
+              "processing_florence2.py": {
+                "path": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_caption\\processing_florence2.py",
+                "present": true,
+                "size": 46372,
+                "expected_size": 46372,
+                "size_ok": true,
+                "sha256": "4bd7158536cbf1c7891fc8efd94437d79fd09f07f539c7398fab8a885d7d8bca",
+                "expected_sha256": "4bd7158536cbf1c7891fc8efd94437d79fd09f07f539c7398fab8a885d7d8bca",
+                "sha256_ok": true,
+                "verified": true,
+                "source": "microsoft/Florence-2-base-ft/processing_florence2.py",
+                "role": "support"
+              },
+              "preprocessor_config.json": {
+                "path": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_caption\\preprocessor_config.json",
+                "present": true,
+                "size": 806,
+                "expected_size": 806,
+                "size_ok": true,
+                "sha256": "2f5921bbc53c7cc04251e1027b45b1cec726276be6db23d1bb40641bfbe2cf29",
+                "expected_sha256": "2f5921bbc53c7cc04251e1027b45b1cec726276be6db23d1bb40641bfbe2cf29",
+                "sha256_ok": true,
+                "verified": true,
+                "source": "microsoft/Florence-2-base-ft/preprocessor_config.json",
+                "role": "support"
+              },
+              "tokenizer.json": {
+                "path": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_caption\\tokenizer.json",
+                "present": true,
+                "size": 1355863,
+                "expected_size": 1355863,
+                "size_ok": true,
+                "sha256": "847bbeab6174d66a88898f729d52fa8d355fafe1bea101cf960dd404581df70e",
+                "expected_sha256": "847bbeab6174d66a88898f729d52fa8d355fafe1bea101cf960dd404581df70e",
+                "sha256_ok": true,
+                "verified": true,
+                "source": "microsoft/Florence-2-base-ft/tokenizer.json",
+                "role": "support"
+              },
+              "tokenizer_config.json": {
+                "path": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_caption\\tokenizer_config.json",
+                "present": true,
+                "size": 34,
+                "expected_size": 34,
+                "size_ok": true,
+                "sha256": "79ffcf43af8ebda99d165f61d243180da2e2639952e41e71e11611c18770489c",
+                "expected_sha256": "79ffcf43af8ebda99d165f61d243180da2e2639952e41e71e11611c18770489c",
+                "sha256_ok": true,
+                "verified": true,
+                "source": "microsoft/Florence-2-base-ft/tokenizer_config.json",
+                "role": "support"
+              },
+              "vocab.json": {
+                "path": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_caption\\vocab.json",
+                "present": true,
+                "size": 1099884,
+                "expected_size": 1099884,
+                "size_ok": true,
+                "sha256": "394fdc63c71aabe0a9b97117f5d62fb5fcc4d59b2b3ea929a3929e6a53217b3c",
+                "expected_sha256": "394fdc63c71aabe0a9b97117f5d62fb5fcc4d59b2b3ea929a3929e6a53217b3c",
+                "sha256_ok": true,
+                "verified": true,
+                "source": "microsoft/Florence-2-base-ft/vocab.json",
+                "role": "support"
+              }
+            },
+            "missing": [],
+            "failed": [],
+            "verified": true,
+            "verification": "size+sha256",
+            "total_expected_bytes": 1086570784
+          },
+          "runtime": {
+            "runtime": "torch-cpu",
+            "installed": true,
+            "missing": [],
+            "packages": {
+              "torch": {
+                "installed": true,
+                "version": "2.9.1+cpu"
+              },
+              "transformers": {
+                "installed": true,
+                "version": "4.46.1"
+              },
+              "tokenizers": {
+                "installed": true,
+                "version": "0.20.3"
+              },
+              "timm": {
+                "installed": true,
+                "version": "1.0.32"
+              },
+              "einops": {
+                "installed": true,
+                "version": "0.8.2"
+              },
+              "safetensors": {
+                "installed": true,
+                "version": "0.8.0"
+              }
+            },
+            "device": "cpu"
+          },
+          "provenance": {
+            "repo": "microsoft/OmniParser-v2.0",
+            "folder": "icon_caption",
+            "revision": "0a399aea63dca4d5b4223c5b4b2973e3d8ecaba4",
+            "model_file_revision": "9c0eed6503ac1a9d63c34d20db287eab1bcaf411",
+            "license_sha256": "d9a1b1e30d633d5732ea18e3cba9538d293ebc53e1a9e4e96ab739e0c5c4f1cb",
+            "license": "MIT",
+            "support_repo": "microsoft/Florence-2-base-ft",
+            "support_revision": "f6c1a25888ffc1d945ee8a1a77ac833c7303d46e",
+            "support_license_sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383",
+            "support_license_note": "Florence-2-base-ft repo LICENSE is MIT; its Python source headers carry Apache-2.0",
+            "model_urls": [
+              "https://www.modelscope.cn/api/v1/models/microsoft/OmniParser-v2.0/repo?Revision=master&FilePath=icon_caption/model.safetensors",
+              "https://hf-mirror.com/microsoft/OmniParser-v2.0/resolve/main/icon_caption/model.safetensors",
+              "https://huggingface.co/microsoft/OmniParser-v2.0/resolve/main/icon_caption/model.safetensors"
+            ],
+            "license_urls": [
+              "https://www.modelscope.cn/api/v1/models/microsoft/OmniParser-v2.0/repo?Revision=master&FilePath=icon_caption%2FLICENSE",
+              "https://hf-mirror.com/microsoft/OmniParser-v2.0/resolve/main/icon_caption/LICENSE",
+              "https://huggingface.co/microsoft/OmniParser-v2.0/resolve/main/icon_caption/LICENSE"
+            ],
+            "support_urls": {
+              "florence2_base_ft_LICENSE": [
+                "https://hf-mirror.com/microsoft/Florence-2-base-ft/resolve/main/florence2_base_ft_LICENSE",
+                "https://huggingface.co/microsoft/Florence-2-base-ft/resolve/main/florence2_base_ft_LICENSE"
+              ],
+              "configuration_florence2.py": [
+                "https://hf-mirror.com/microsoft/Florence-2-base-ft/resolve/main/configuration_florence2.py",
+                "https://huggingface.co/microsoft/Florence-2-base-ft/resolve/main/configuration_florence2.py"
+              ],
+              "modeling_florence2.py": [
+                "https://hf-mirror.com/microsoft/Florence-2-base-ft/resolve/main/modeling_florence2.py",
+                "https://huggingface.co/microsoft/Florence-2-base-ft/resolve/main/modeling_florence2.py"
+              ],
+              "processing_florence2.py": [
+                "https://hf-mirror.com/microsoft/Florence-2-base-ft/resolve/main/processing_florence2.py",
+                "https://huggingface.co/microsoft/Florence-2-base-ft/resolve/main/processing_florence2.py"
+              ],
+              "preprocessor_config.json": [
+                "https://hf-mirror.com/microsoft/Florence-2-base-ft/resolve/main/preprocessor_config.json",
+                "https://huggingface.co/microsoft/Florence-2-base-ft/resolve/main/preprocessor_config.json"
+              ],
+              "tokenizer.json": [
+                "https://hf-mirror.com/microsoft/Florence-2-base-ft/resolve/main/tokenizer.json",
+                "https://huggingface.co/microsoft/Florence-2-base-ft/resolve/main/tokenizer.json"
+              ],
+              "tokenizer_config.json": [
+                "https://hf-mirror.com/microsoft/Florence-2-base-ft/resolve/main/tokenizer_config.json",
+                "https://huggingface.co/microsoft/Florence-2-base-ft/resolve/main/tokenizer_config.json"
+              ],
+              "vocab.json": [
+                "https://hf-mirror.com/microsoft/Florence-2-base-ft/resolve/main/vocab.json",
+                "https://huggingface.co/microsoft/Florence-2-base-ft/resolve/main/vocab.json"
+              ]
+            },
+            "files_api": "https://www.modelscope.cn/api/v1/models/microsoft/OmniParser-v2.0/repo/files?Revision=master&Root=icon_caption",
+            "old_agpl_icon_detect_used": false
+          },
+          "device": "cpu",
+          "prompt": "<CAPTION>",
+          "max_caption_chars": 80,
+          "sensitive_redaction": true,
+          "cloud_upload": false,
+          "network_required_at_runtime": false,
+          "policy": "only MIT icon_caption weights with pinned hashes; Florence-2 code MIT/Apache-2.0; local CPU only, no cloud upload; old AGPL icon_detect never used",
+          "auto_integration": true
+        }
+      },
+      "locate": {
+        "query": null,
+        "window_id": "win_001",
+        "expected_icon_center_global": [
+          440,
+          370
+        ],
+        "icon_hit_box_global": [
+          380,
+          310,
+          500,
+          430
+        ],
+        "marks": [
+          {
+            "mark_id": "m1",
+            "region_id": "icon_3",
+            "label": "unanswerable",
+            "kind": "icon",
+            "source": "omniparser-icon_detect_v3",
+            "bbox": {
+              "x": 377,
+              "y": 200,
+              "w": 313,
+              "h": 98
+            },
+            "confidence": 0.051,
+            "coordinate_space": "global_physical_px",
+            "sensitive": false,
+            "capture_revision": 1
+          },
+          {
+            "mark_id": "m2",
+            "region_id": "icon_1",
+            "label": "A low angle or profile indicator.",
+            "kind": "icon",
+            "source": "omniparser-icon_detect_v3",
+            "bbox": {
+              "x": 381,
+              "y": 310,
+              "w": 120,
+              "h": 121
+            },
+            "confidence": 0.349,
+            "coordinate_space": "global_physical_px",
+            "sensitive": false,
+            "capture_revision": 1
+          },
+          {
+            "mark_id": "m3",
+            "region_id": "ocr_1",
+            "label": "Status: Waiting",
+            "kind": "text",
+            "source": "ocr-text",
+            "bbox": {
+              "x": 475,
+              "y": 507,
+              "w": 268,
+              "h": 44
+            },
+            "confidence": 0.974,
+            "coordinate_space": "global_physical_px",
+            "sensitive": false,
+            "capture_revision": 1
+          }
+        ],
+        "mark_count": 3,
+        "icon_mark_count": 2,
+        "icon_candidates": [
+          {
+            "mark_id": "m2",
+            "kind": "icon",
+            "source": "omniparser-icon_detect_v3",
+            "bbox": {
+              "x": 381,
+              "y": 310,
+              "w": 120,
+              "h": 121
+            },
+            "confidence": 0.349,
+            "center": [
+              441.0,
+              370.5
+            ],
+            "distance_px": 1.1,
+            "inside_icon_shape": true
+          },
+          {
+            "mark_id": "m1",
+            "kind": "icon",
+            "source": "omniparser-icon_detect_v3",
+            "bbox": {
+              "x": 377,
+              "y": 200,
+              "w": 313,
+              "h": 98
+            },
+            "confidence": 0.051,
+            "center": [
+              533.5,
+              249.0
+            ],
+            "distance_px": 152.9,
+            "inside_icon_shape": false
+          }
+        ],
+        "selected_mark": {
+          "mark_id": "m2",
+          "region_id": "icon_1",
+          "label": "A low angle or profile indicator.",
+          "bbox": {
+            "x": 381,
+            "y": 310,
+            "w": 120,
+            "h": 121
+          },
+          "confidence": 0.349,
+          "coordinate_space": "global_physical_px",
+          "kind": "icon",
+          "source": "omniparser-icon_detect_v3",
+          "sensitive": false,
+          "center": [
+            441.0,
+            370.5
+          ],
+          "distance_px": 1.1,
+          "inside_icon_shape": true
+        },
+        "capture": {
+          "bounds": [
+            260,
+            200,
+            700,
+            380
+          ],
+          "width": 700,
+          "height": 380,
+          "coordinate_space": "global_physical_px",
+          "dpi_scale": 1.25,
+          "captured_at_ms": 113794015.0,
+          "sha256": "a478e3e9e52ced97b0875baf8d26a65fa7eac3d937c2cd2f7ddcf3dcf0fc3962"
+        },
+        "capture_revision": 1,
+        "ocr_engine": "rapidocr-onnxruntime",
+        "structured_count": 0,
+        "visual_only_count": 3,
+        "omniparser_v3": {
+          "name": "omniparser-icon_detect_v3",
+          "available": true,
+          "reason": null,
+          "license": "MIT",
+          "policy": "only the MIT icon_detect_v3 detector is allowed; the older AGPL icon_detect must never be used",
+          "imgsz": 1280,
+          "strides": [
+            8,
+            16,
+            32
+          ],
+          "conf_threshold": 0.05,
+          "iou_threshold": 0.45,
+          "max_regions": 40,
+          "inference": "torchscript",
+          "weights": {
+            "path": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_detect_v3\\model.pt",
+            "present": true,
+            "size": 281182680,
+            "expected_size": 281182680,
+            "size_ok": true,
+            "sha256": "11c6cbb77f22569fab22d86c76407a83ec81ab89dbfe28279854822d6e3fb00c",
+            "expected_sha256": "11c6cbb77f22569fab22d86c76407a83ec81ab89dbfe28279854822d6e3fb00c",
+            "sha256_ok": true,
+            "verified": true,
+            "verification": "size+sha256",
+            "license": "MIT",
+            "license_sha256": "646f8936b8ddcd14e13e578ff6857e368780b0d1a4f6066bee89211923a373e2",
+            "source": "microsoft/OmniParser-v2.0/icon_detect_v3/model.pt",
+            "revision": "0a399aea63dca4d5b4223c5b4b2973e3d8ecaba4"
+          },
+          "runtime": {
+            "runtime": "torch",
+            "installed": true,
+            "version": "2.9.1+cpu",
+            "device": "cpu"
+          },
+          "captioner": {
+            "name": "icon_caption (Florence-2 base, MIT)",
+            "available": true,
+            "reason": null,
+            "license": "MIT",
+            "weights_bytes": 1083916964,
+            "weights_sha256": "01b934b0fe2d07b181e2d07752f16ae27c9d0ea88ddffe13a9a003aa9680f233",
+            "source": "microsoft/OmniParser-v2.0/icon_caption/model.safetensors",
+            "model_dir": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_caption",
+            "weights": {
+              "path": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_caption\\model.safetensors",
+              "present": true,
+              "size": 1083916964,
+              "expected_size": 1083916964,
+              "size_ok": true,
+              "sha256": "01b934b0fe2d07b181e2d07752f16ae27c9d0ea88ddffe13a9a003aa9680f233",
+              "expected_sha256": "01b934b0fe2d07b181e2d07752f16ae27c9d0ea88ddffe13a9a003aa9680f233",
+              "sha256_ok": true,
+              "verified": true,
+              "source": "microsoft/OmniParser-v2.0/icon_caption/model.safetensors",
+              "role": "weights"
+            },
+            "files": {
+              "model_dir": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_caption",
+              "files": {
+                "model.safetensors": {
+                  "path": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_caption\\model.safetensors",
+                  "present": true,
+                  "size": 1083916964,
+                  "expected_size": 1083916964,
+                  "size_ok": true,
+                  "sha256": "01b934b0fe2d07b181e2d07752f16ae27c9d0ea88ddffe13a9a003aa9680f233",
+                  "expected_sha256": "01b934b0fe2d07b181e2d07752f16ae27c9d0ea88ddffe13a9a003aa9680f233",
+                  "sha256_ok": true,
+                  "verified": true,
+                  "source": "microsoft/OmniParser-v2.0/icon_caption/model.safetensors",
+                  "role": "weights"
+                },
+                "config.json": {
+                  "path": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_caption\\config.json",
+                  "present": true,
+                  "size": 5748,
+                  "expected_size": 5748,
+                  "size_ok": true,
+                  "sha256": "1c3c63bb16910b8fa7f3b74fb7ae4c8ffefbe7b008847e2e0b21be6aa807593b",
+                  "expected_sha256": "1c3c63bb16910b8fa7f3b74fb7ae4c8ffefbe7b008847e2e0b21be6aa807593b",
+                  "sha256_ok": true,
+                  "verified": true,
+                  "source": "microsoft/OmniParser-v2.0/icon_caption/config.json",
+                  "role": "config"
+                },
+                "generation_config.json": {
+                  "path": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_caption\\generation_config.json",
+                  "present": true,
+                  "size": 292,
+                  "expected_size": 292,
+                  "size_ok": true,
+                  "sha256": "a2ef03e814a7ecbf6fcfe7479afd3e7385c6800202fcede1dc1bc01849375464",
+                  "expected_sha256": "a2ef03e814a7ecbf6fcfe7479afd3e7385c6800202fcede1dc1bc01849375464",
+                  "sha256_ok": true,
+                  "verified": true,
+                  "source": "microsoft/OmniParser-v2.0/icon_caption/generation_config.json",
+                  "role": "generation_config"
+                },
+                "LICENSE": {
+                  "path": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_caption\\LICENSE",
+                  "present": true,
+                  "size": 1140,
+                  "expected_size": 1140,
+                  "size_ok": true,
+                  "sha256": "d9a1b1e30d633d5732ea18e3cba9538d293ebc53e1a9e4e96ab739e0c5c4f1cb",
+                  "expected_sha256": "d9a1b1e30d633d5732ea18e3cba9538d293ebc53e1a9e4e96ab739e0c5c4f1cb",
+                  "sha256_ok": true,
+                  "verified": true,
+                  "source": "microsoft/OmniParser-v2.0/icon_caption/LICENSE",
+                  "role": "license",
+                  "is_mit_license": true
+                },
+                "florence2_base_ft_LICENSE": {
+                  "path": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_caption\\florence2_base_ft_LICENSE",
+                  "present": true,
+                  "size": 1141,
+                  "expected_size": 1141,
+                  "size_ok": true,
+                  "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383",
+                  "expected_sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383",
+                  "sha256_ok": true,
+                  "verified": true,
+                  "source": "microsoft/Florence-2-base-ft/LICENSE",
+                  "role": "support",
+                  "is_mit_license": true
+                },
+                "configuration_florence2.py": {
+                  "path": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_caption\\configuration_florence2.py",
+                  "present": true,
+                  "size": 15125,
+                  "expected_size": 15125,
+                  "size_ok": true,
+                  "sha256": "653bafddc9651eaff1583a16db4a2bb27d33ec7d541dfab7201aaa4ecaa1cfbf",
+                  "expected_sha256": "653bafddc9651eaff1583a16db4a2bb27d33ec7d541dfab7201aaa4ecaa1cfbf",
+                  "sha256_ok": true,
+                  "verified": true,
+                  "source": "microsoft/Florence-2-base-ft/configuration_florence2.py",
+                  "role": "support"
+                },
+                "modeling_florence2.py": {
+                  "path": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_caption\\modeling_florence2.py",
+                  "present": true,
+                  "size": 127415,
+                  "expected_size": 127415,
+                  "size_ok": true,
+                  "sha256": "5bb7aa72c6ba62e96e1bbae6bc1aaf7b4e8e28cdfc62e670de3d5b67eeab1fdf",
+                  "expected_sha256": "5bb7aa72c6ba62e96e1bbae6bc1aaf7b4e8e28cdfc62e670de3d5b67eeab1fdf",
+                  "sha256_ok": true,
+                  "verified": true,
+                  "source": "microsoft/Florence-2-base-ft/modeling_florence2.py",
+                  "role": "support"
+                },
+                "processing_florence2.py": {
+                  "path": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_caption\\processing_florence2.py",
+                  "present": true,
+                  "size": 46372,
+                  "expected_size": 46372,
+                  "size_ok": true,
+                  "sha256": "4bd7158536cbf1c7891fc8efd94437d79fd09f07f539c7398fab8a885d7d8bca",
+                  "expected_sha256": "4bd7158536cbf1c7891fc8efd94437d79fd09f07f539c7398fab8a885d7d8bca",
+                  "sha256_ok": true,
+                  "verified": true,
+                  "source": "microsoft/Florence-2-base-ft/processing_florence2.py",
+                  "role": "support"
+                },
+                "preprocessor_config.json": {
+                  "path": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_caption\\preprocessor_config.json",
+                  "present": true,
+                  "size": 806,
+                  "expected_size": 806,
+                  "size_ok": true,
+                  "sha256": "2f5921bbc53c7cc04251e1027b45b1cec726276be6db23d1bb40641bfbe2cf29",
+                  "expected_sha256": "2f5921bbc53c7cc04251e1027b45b1cec726276be6db23d1bb40641bfbe2cf29",
+                  "sha256_ok": true,
+                  "verified": true,
+                  "source": "microsoft/Florence-2-base-ft/preprocessor_config.json",
+                  "role": "support"
+                },
+                "tokenizer.json": {
+                  "path": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_caption\\tokenizer.json",
+                  "present": true,
+                  "size": 1355863,
+                  "expected_size": 1355863,
+                  "size_ok": true,
+                  "sha256": "847bbeab6174d66a88898f729d52fa8d355fafe1bea101cf960dd404581df70e",
+                  "expected_sha256": "847bbeab6174d66a88898f729d52fa8d355fafe1bea101cf960dd404581df70e",
+                  "sha256_ok": true,
+                  "verified": true,
+                  "source": "microsoft/Florence-2-base-ft/tokenizer.json",
+                  "role": "support"
+                },
+                "tokenizer_config.json": {
+                  "path": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_caption\\tokenizer_config.json",
+                  "present": true,
+                  "size": 34,
+                  "expected_size": 34,
+                  "size_ok": true,
+                  "sha256": "79ffcf43af8ebda99d165f61d243180da2e2639952e41e71e11611c18770489c",
+                  "expected_sha256": "79ffcf43af8ebda99d165f61d243180da2e2639952e41e71e11611c18770489c",
+                  "sha256_ok": true,
+                  "verified": true,
+                  "source": "microsoft/Florence-2-base-ft/tokenizer_config.json",
+                  "role": "support"
+                },
+                "vocab.json": {
+                  "path": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_caption\\vocab.json",
+                  "present": true,
+                  "size": 1099884,
+                  "expected_size": 1099884,
+                  "size_ok": true,
+                  "sha256": "394fdc63c71aabe0a9b97117f5d62fb5fcc4d59b2b3ea929a3929e6a53217b3c",
+                  "expected_sha256": "394fdc63c71aabe0a9b97117f5d62fb5fcc4d59b2b3ea929a3929e6a53217b3c",
+                  "sha256_ok": true,
+                  "verified": true,
+                  "source": "microsoft/Florence-2-base-ft/vocab.json",
+                  "role": "support"
+                }
+              },
+              "weights": {
+                "path": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_caption\\model.safetensors",
+                "present": true,
+                "size": 1083916964,
+                "expected_size": 1083916964,
+                "size_ok": true,
+                "sha256": "01b934b0fe2d07b181e2d07752f16ae27c9d0ea88ddffe13a9a003aa9680f233",
+                "expected_sha256": "01b934b0fe2d07b181e2d07752f16ae27c9d0ea88ddffe13a9a003aa9680f233",
+                "sha256_ok": true,
+                "verified": true,
+                "source": "microsoft/OmniParser-v2.0/icon_caption/model.safetensors",
+                "role": "weights"
+              },
+              "license": {
+                "path": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_caption\\LICENSE",
+                "present": true,
+                "size": 1140,
+                "expected_size": 1140,
+                "size_ok": true,
+                "sha256": "d9a1b1e30d633d5732ea18e3cba9538d293ebc53e1a9e4e96ab739e0c5c4f1cb",
+                "expected_sha256": "d9a1b1e30d633d5732ea18e3cba9538d293ebc53e1a9e4e96ab739e0c5c4f1cb",
+                "sha256_ok": true,
+                "verified": true,
+                "source": "microsoft/OmniParser-v2.0/icon_caption/LICENSE",
+                "role": "license",
+                "is_mit_license": true
+              },
+              "support": {
+                "florence2_base_ft_LICENSE": {
+                  "path": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_caption\\florence2_base_ft_LICENSE",
+                  "present": true,
+                  "size": 1141,
+                  "expected_size": 1141,
+                  "size_ok": true,
+                  "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383",
+                  "expected_sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383",
+                  "sha256_ok": true,
+                  "verified": true,
+                  "source": "microsoft/Florence-2-base-ft/LICENSE",
+                  "role": "support",
+                  "is_mit_license": true
+                },
+                "configuration_florence2.py": {
+                  "path": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_caption\\configuration_florence2.py",
+                  "present": true,
+                  "size": 15125,
+                  "expected_size": 15125,
+                  "size_ok": true,
+                  "sha256": "653bafddc9651eaff1583a16db4a2bb27d33ec7d541dfab7201aaa4ecaa1cfbf",
+                  "expected_sha256": "653bafddc9651eaff1583a16db4a2bb27d33ec7d541dfab7201aaa4ecaa1cfbf",
+                  "sha256_ok": true,
+                  "verified": true,
+                  "source": "microsoft/Florence-2-base-ft/configuration_florence2.py",
+                  "role": "support"
+                },
+                "modeling_florence2.py": {
+                  "path": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_caption\\modeling_florence2.py",
+                  "present": true,
+                  "size": 127415,
+                  "expected_size": 127415,
+                  "size_ok": true,
+                  "sha256": "5bb7aa72c6ba62e96e1bbae6bc1aaf7b4e8e28cdfc62e670de3d5b67eeab1fdf",
+                  "expected_sha256": "5bb7aa72c6ba62e96e1bbae6bc1aaf7b4e8e28cdfc62e670de3d5b67eeab1fdf",
+                  "sha256_ok": true,
+                  "verified": true,
+                  "source": "microsoft/Florence-2-base-ft/modeling_florence2.py",
+                  "role": "support"
+                },
+                "processing_florence2.py": {
+                  "path": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_caption\\processing_florence2.py",
+                  "present": true,
+                  "size": 46372,
+                  "expected_size": 46372,
+                  "size_ok": true,
+                  "sha256": "4bd7158536cbf1c7891fc8efd94437d79fd09f07f539c7398fab8a885d7d8bca",
+                  "expected_sha256": "4bd7158536cbf1c7891fc8efd94437d79fd09f07f539c7398fab8a885d7d8bca",
+                  "sha256_ok": true,
+                  "verified": true,
+                  "source": "microsoft/Florence-2-base-ft/processing_florence2.py",
+                  "role": "support"
+                },
+                "preprocessor_config.json": {
+                  "path": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_caption\\preprocessor_config.json",
+                  "present": true,
+                  "size": 806,
+                  "expected_size": 806,
+                  "size_ok": true,
+                  "sha256": "2f5921bbc53c7cc04251e1027b45b1cec726276be6db23d1bb40641bfbe2cf29",
+                  "expected_sha256": "2f5921bbc53c7cc04251e1027b45b1cec726276be6db23d1bb40641bfbe2cf29",
+                  "sha256_ok": true,
+                  "verified": true,
+                  "source": "microsoft/Florence-2-base-ft/preprocessor_config.json",
+                  "role": "support"
+                },
+                "tokenizer.json": {
+                  "path": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_caption\\tokenizer.json",
+                  "present": true,
+                  "size": 1355863,
+                  "expected_size": 1355863,
+                  "size_ok": true,
+                  "sha256": "847bbeab6174d66a88898f729d52fa8d355fafe1bea101cf960dd404581df70e",
+                  "expected_sha256": "847bbeab6174d66a88898f729d52fa8d355fafe1bea101cf960dd404581df70e",
+                  "sha256_ok": true,
+                  "verified": true,
+                  "source": "microsoft/Florence-2-base-ft/tokenizer.json",
+                  "role": "support"
+                },
+                "tokenizer_config.json": {
+                  "path": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_caption\\tokenizer_config.json",
+                  "present": true,
+                  "size": 34,
+                  "expected_size": 34,
+                  "size_ok": true,
+                  "sha256": "79ffcf43af8ebda99d165f61d243180da2e2639952e41e71e11611c18770489c",
+                  "expected_sha256": "79ffcf43af8ebda99d165f61d243180da2e2639952e41e71e11611c18770489c",
+                  "sha256_ok": true,
+                  "verified": true,
+                  "source": "microsoft/Florence-2-base-ft/tokenizer_config.json",
+                  "role": "support"
+                },
+                "vocab.json": {
+                  "path": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_caption\\vocab.json",
+                  "present": true,
+                  "size": 1099884,
+                  "expected_size": 1099884,
+                  "size_ok": true,
+                  "sha256": "394fdc63c71aabe0a9b97117f5d62fb5fcc4d59b2b3ea929a3929e6a53217b3c",
+                  "expected_sha256": "394fdc63c71aabe0a9b97117f5d62fb5fcc4d59b2b3ea929a3929e6a53217b3c",
+                  "sha256_ok": true,
+                  "verified": true,
+                  "source": "microsoft/Florence-2-base-ft/vocab.json",
+                  "role": "support"
+                }
+              },
+              "missing": [],
+              "failed": [],
+              "verified": true,
+              "verification": "size+sha256",
+              "total_expected_bytes": 1086570784
+            },
+            "runtime": {
+              "runtime": "torch-cpu",
+              "installed": true,
+              "missing": [],
+              "packages": {
+                "torch": {
+                  "installed": true,
+                  "version": "2.9.1+cpu"
+                },
+                "transformers": {
+                  "installed": true,
+                  "version": "4.46.1"
+                },
+                "tokenizers": {
+                  "installed": true,
+                  "version": "0.20.3"
+                },
+                "timm": {
+                  "installed": true,
+                  "version": "1.0.32"
+                },
+                "einops": {
+                  "installed": true,
+                  "version": "0.8.2"
+                },
+                "safetensors": {
+                  "installed": true,
+                  "version": "0.8.0"
+                }
+              },
+              "device": "cpu"
+            },
+            "provenance": {
+              "repo": "microsoft/OmniParser-v2.0",
+              "folder": "icon_caption",
+              "revision": "0a399aea63dca4d5b4223c5b4b2973e3d8ecaba4",
+              "model_file_revision": "9c0eed6503ac1a9d63c34d20db287eab1bcaf411",
+              "license_sha256": "d9a1b1e30d633d5732ea18e3cba9538d293ebc53e1a9e4e96ab739e0c5c4f1cb",
+              "license": "MIT",
+              "support_repo": "microsoft/Florence-2-base-ft",
+              "support_revision": "f6c1a25888ffc1d945ee8a1a77ac833c7303d46e",
+              "support_license_sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383",
+              "support_license_note": "Florence-2-base-ft repo LICENSE is MIT; its Python source headers carry Apache-2.0",
+              "model_urls": [
+                "https://www.modelscope.cn/api/v1/models/microsoft/OmniParser-v2.0/repo?Revision=master&FilePath=icon_caption/model.safetensors",
+                "https://hf-mirror.com/microsoft/OmniParser-v2.0/resolve/main/icon_caption/model.safetensors",
+                "https://huggingface.co/microsoft/OmniParser-v2.0/resolve/main/icon_caption/model.safetensors"
+              ],
+              "license_urls": [
+                "https://www.modelscope.cn/api/v1/models/microsoft/OmniParser-v2.0/repo?Revision=master&FilePath=icon_caption%2FLICENSE",
+                "https://hf-mirror.com/microsoft/OmniParser-v2.0/resolve/main/icon_caption/LICENSE",
+                "https://huggingface.co/microsoft/OmniParser-v2.0/resolve/main/icon_caption/LICENSE"
+              ],
+              "support_urls": {
+                "florence2_base_ft_LICENSE": [
+                  "https://hf-mirror.com/microsoft/Florence-2-base-ft/resolve/main/florence2_base_ft_LICENSE",
+                  "https://huggingface.co/microsoft/Florence-2-base-ft/resolve/main/florence2_base_ft_LICENSE"
+                ],
+                "configuration_florence2.py": [
+                  "https://hf-mirror.com/microsoft/Florence-2-base-ft/resolve/main/configuration_florence2.py",
+                  "https://huggingface.co/microsoft/Florence-2-base-ft/resolve/main/configuration_florence2.py"
+                ],
+                "modeling_florence2.py": [
+                  "https://hf-mirror.com/microsoft/Florence-2-base-ft/resolve/main/modeling_florence2.py",
+                  "https://huggingface.co/microsoft/Florence-2-base-ft/resolve/main/modeling_florence2.py"
+                ],
+                "processing_florence2.py": [
+                  "https://hf-mirror.com/microsoft/Florence-2-base-ft/resolve/main/processing_florence2.py",
+                  "https://huggingface.co/microsoft/Florence-2-base-ft/resolve/main/processing_florence2.py"
+                ],
+                "preprocessor_config.json": [
+                  "https://hf-mirror.com/microsoft/Florence-2-base-ft/resolve/main/preprocessor_config.json",
+                  "https://huggingface.co/microsoft/Florence-2-base-ft/resolve/main/preprocessor_config.json"
+                ],
+                "tokenizer.json": [
+                  "https://hf-mirror.com/microsoft/Florence-2-base-ft/resolve/main/tokenizer.json",
+                  "https://huggingface.co/microsoft/Florence-2-base-ft/resolve/main/tokenizer.json"
+                ],
+                "tokenizer_config.json": [
+                  "https://hf-mirror.com/microsoft/Florence-2-base-ft/resolve/main/tokenizer_config.json",
+                  "https://huggingface.co/microsoft/Florence-2-base-ft/resolve/main/tokenizer_config.json"
+                ],
+                "vocab.json": [
+                  "https://hf-mirror.com/microsoft/Florence-2-base-ft/resolve/main/vocab.json",
+                  "https://huggingface.co/microsoft/Florence-2-base-ft/resolve/main/vocab.json"
+                ]
+              },
+              "files_api": "https://www.modelscope.cn/api/v1/models/microsoft/OmniParser-v2.0/repo/files?Revision=master&Root=icon_caption",
+              "old_agpl_icon_detect_used": false
+            },
+            "device": "cpu",
+            "prompt": "<CAPTION>",
+            "max_caption_chars": 80,
+            "sensitive_redaction": true,
+            "cloud_upload": false,
+            "network_required_at_runtime": false,
+            "policy": "only MIT icon_caption weights with pinned hashes; Florence-2 code MIT/Apache-2.0; local CPU only, no cloud upload; old AGPL icon_detect never used",
+            "auto_integration": true
+          }
+        },
+        "locate_elapsed_ms": 14236.6
+      },
+      "act": {
+        "status": "failed",
+        "effect": "sent_not_verified",
+        "next": "observe",
+        "verification": {
+          "status": "unsatisfied",
+          "source": "visual_ocr",
+          "expected": "Icon Done",
+          "matched_text": null,
+          "line_count": 1,
+          "capture_sha256": "a478e3e9e52ced97"
+        },
+        "click": {
+          "point": [
+            441,
+            370
+          ],
+          "backend": "win32-mouse"
+        },
+        "visual": {
+          "mark_id": "m2",
+          "mark_source": "omniparser-icon_detect_v3",
+          "mark_kind": "icon",
+          "confidence": 0.349,
+          "capture_revision": 1,
+          "coordinate_space": "global_physical_px",
+          "bbox": {
+            "x": 381,
+            "y": 310,
+            "w": 120,
+            "h": 121
+          },
+          "window_bounds": [
+            260,
+            200,
+            700,
+            380
+          ],
+          "sensitive": false,
+          "label_length": 33
+        },
+        "capture_revision": 1,
+        "act_elapsed_ms": 637.3
+      },
+      "canvas_after_click": {
+        "clicked": false,
+        "click_xy": [],
+        "status_text": null,
+        "clicks_received": [],
+        "missed_clicks": 0
+      },
+      "cleanup": {
+        "worker_alive": false,
+        "tk_mainloop_returned": true
+      },
+      "status": "blocked",
+      "error": "AssertionError: {'status': 'failed', 'reason': None, 'verification': {'status': 'unsatisfied', 'source': 'visual_ocr', 'expected': 'Icon Done', 'matched_text': None, 'line_count': 1, 'capture_sha256': 'a478e3e9e52ced97'}, 'click': {'point': [441, 370], 'backend': 'win32-mouse'}, 'visual': {'mark_id': 'm2', 'mark_source': 'omniparser-icon_detect_v3', 'mark_kind': 'icon', 'confidence': 0.349, 'capture_revision': 1, 'coordinate_space': 'global_physical_px', 'bbox': {'x': 381, 'y': 310, 'w': 120, 'h': 121}, 'window_bounds': [260, 200, 700, 380], 'sensitive': False, 'label_length': 33}}",
+      "retryable": false
+    }
+  ],
+  "status": "blocked",
+  "retry_used": false,
+  "error": "AssertionError: {'status': 'failed', 'reason': None, 'verification': {'status': 'unsatisfied', 'source': 'visual_ocr', 'expected': 'Icon Done', 'matched_text': None, 'line_count': 1, 'capture_sha256': 'a478e3e9e52ced97'}, 'click': {'point': [441, 370], 'backend': 'win32-mouse'}, 'visual': {'mark_id': 'm2', 'mark_source': 'omniparser-icon_detect_v3', 'mark_kind': 'icon', 'confidence': 0.349, 'capture_revision': 1, 'coordinate_space': 'global_physical_px', 'bbox': {'x': 381, 'y': 310, 'w': 120, 'h': 121}, 'window_bounds': [260, 200, 700, 380], 'sensitive': False, 'label_length': 33}}",
+  "cleanup": {
+    "worker_alive": false,
+    "non_daemon_worker_threads_alive": [],
+    "visible_top_level_windows_for_pid_after_close": [],
+    "tk_created_and_mainlooped_on_main_thread": true,
+    "async_worker_was_daemon_thread": true,
+    "child_processes_spawned": 0
+  }
+}

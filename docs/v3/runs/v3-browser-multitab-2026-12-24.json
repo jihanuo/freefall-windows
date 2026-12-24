@@ -1,0 +1,207 @@
+{
+  "date": "2026-12-24",
+  "kind": "browser-multitab-external-login-e2e",
+  "browser_executable": "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+  "browser_available": true,
+  "note": "Temporary isolated Playwright profile only; no user browser profile/data; no screenshots; no real user credentials; no signup/payment/upload; only the public practice/demo credentials published on the practice login page are used and are never written to evidence.",
+  "precision_notes": {
+    "policy_scope": "BrowserUrlPolicy authorizes only the exact hostname practicetestautomation.com for the external flow (no wildcard, include_subdomains=False, allow_loopback=False). URL policy controls top-level navigation, redirects, popups/new tabs and downloads.",
+    "subresource_guard": "The external adapter enables enforce_policy_on_subresources: requests to unlisted third-party hosts (e.g. fonts.googleapis.com, stats.wp.com, Cloudflare insights) are aborted so unreachable third-party subresources cannot hang the page load; only policy-authorized requests are allowed.",
+    "popup_guard": "Playwright popup/context 'page' events are classified after the event fires; an unauthorized popup may issue a request before the handler aborts/closes it, and is never adopted/observed/acted on. Local fixture uses blocked.localhost to stay on loopback.",
+    "multi_tab_identity": "Each adopted tab has a stable tab_id, stable WindowKey (managed-page-N), own tab_revision, document_id/document_revision and snapshot/tree revision. Element tokens include tab_id and are bound to tab/document; tokens from one tab are rejected as stale on another tab. Adding/refusing/closing a tab bumps existing tabs' tab_revision and invalidates their tokens.",
+    "single_tab_compat": "With one tab, list_windows/observation/open return the same single managed window (native_window_id managed-page-1) and existing V2/V3 behavior is preserved; the only intentional behavior change is that authorized same-scope popups are adopted rather than closed."
+  },
+  "local_multitab_fixture": {
+    "status": "pass",
+    "initial": {
+      "single_tab_backward_compatible": true,
+      "main_tab_id_present": true,
+      "main_document_id_present": true,
+      "policy": {
+        "authorized_domains": [],
+        "allow_loopback": true,
+        "include_subdomains": false,
+        "allow_downloads": false,
+        "allow_file_urls": false
+      },
+      "open_url_host": "127.0.0.1"
+    },
+    "same_scope_popup_adopted": {
+      "action_ok": true,
+      "popup_event": {
+        "outcome": "adopted",
+        "scope": "authorized",
+        "url": "http://127.0.0.1:62311/popup.html",
+        "tab_id": "tab-a87bdca21e"
+      },
+      "windows_after": 2,
+      "main_tab_id": "tab-08bf6f2a28",
+      "popup_tab_id": "tab-a87bdca21e",
+      "tab_ids_distinct": true,
+      "window_keys_distinct": true,
+      "main_window_key": "managed-page-1",
+      "popup_window_key": "managed-page-2",
+      "main_tab_revision_before": 0,
+      "main_tab_revision_after": 1,
+      "opener_stays_active": true,
+      "old_opener_token_stale": true
+    },
+    "token_isolation": {
+      "popup_document_id_present": true,
+      "documents_distinct": true,
+      "main_token_on_popup_stale": true,
+      "popup_token_on_main_stale": true,
+      "popup_own_token_works": true,
+      "stable_tab_id_across_observations": true
+    },
+    "focus_and_close": {
+      "focus_popup_ok": true,
+      "focus_main_ok": true,
+      "close_popup_ok": true,
+      "remaining_tabs": 1,
+      "closed_tab_unavailable": true,
+      "main_still_open": true
+    },
+    "unauthorized_popup": {
+      "popup_event": {
+        "outcome": "closed",
+        "scope": "unauthorized",
+        "url": "http://blocked.localhost:62311/popup.html"
+      },
+      "tab_revision_before": 1,
+      "tab_revision_after": 2,
+      "no_new_tab": true,
+      "old_token_stale": true,
+      "main_alive": true,
+      "denied_event_present": true
+    },
+    "same_scope_new_tab": {
+      "tab_id_distinct": true,
+      "window_key_distinct": true,
+      "tab_revision": 0,
+      "document_id_present": true,
+      "closed_cleanly": true
+    },
+    "temp_profile_isolated": true,
+    "temp_profile_cleanup": {
+      "profile_was_temp": true,
+      "profile_removed_on_close": true
+    }
+  },
+  "external": {
+    "site": "https://practicetestautomation.com/practice-test-login/",
+    "authorized_domain_exact": "practicetestautomation.com",
+    "subdomains_authorized": false,
+    "loopback_authorized": false,
+    "credentials": "public practice/demo credentials published on the practice page (not written to evidence)",
+    "status": "pass",
+    "http_precheck": {
+      "http": 200,
+      "final_host": "practicetestautomation.com",
+      "reachable": true
+    },
+    "policy": {
+      "authorized_domains": [
+        "practicetestautomation.com"
+      ],
+      "allow_loopback": false,
+      "include_subdomains": false,
+      "allow_downloads": false,
+      "allow_file_urls": false
+    },
+    "subresource_policy_guard": true,
+    "open_and_observation": {
+      "url_host": "practicetestautomation.com",
+      "url_scheme": "https",
+      "title": "Test Login | Practice Test Automation",
+      "controls": 13,
+      "username_role": "Edit",
+      "password_role": "Edit",
+      "password_secure": true,
+      "password_value_redacted": true,
+      "submit_role": "Button",
+      "tab_id_present": true,
+      "document_id_present": true,
+      "document_revision": 1,
+      "temp_profile_isolated": true
+    },
+    "login": {
+      "username_set": true,
+      "password_set": true,
+      "password_field_redacted_after_fill": true,
+      "submit_sent": true,
+      "logged_in_url_host": "practicetestautomation.com",
+      "logged_in_path": "/logged-in-successfully/",
+      "title": "Logged In Successfully | Practice Test Automation",
+      "url_ok": true,
+      "title_ok": true,
+      "dom_text_has_logged_in_and_congratulations": true,
+      "logout_control_present": true,
+      "tab_id": "tab-7fed95ed59",
+      "document_id": "doc-my1q8kuy-017ufwe8t0",
+      "document_revision": 2
+    },
+    "same_domain_new_tab": {
+      "adopted": true,
+      "windows": 2,
+      "main_tab_id": "tab-7fed95ed59",
+      "new_tab_id": "tab-77975c17e1",
+      "tab_ids_distinct": true,
+      "window_keys_distinct": true,
+      "new_tab_revision": 0,
+      "new_document_id_present": true,
+      "documents_distinct": true,
+      "main_token_on_new_tab_stale": true,
+      "new_token_on_main_tab_stale": true,
+      "focus_new_ok": true,
+      "focus_main_ok": true,
+      "opener_active_after_focus_back": true
+    },
+    "unauthorized_new_tab": {
+      "open_new_tab_refused_before_creation": true,
+      "refusal_reason": "managed browser is limited to loopback test pages unless real domains are explicitly authorized",
+      "denied_event_added": true,
+      "denied_events_added": [
+        {
+          "reason": "managed browser is limited to loopback test pages unless real domains are explicitly authorized",
+          "url": "http://127.0.0.1:62311/popup.html"
+        },
+        {
+          "reason": "managed browser is limited to loopback test pages unless real domains are explicitly authorized",
+          "url": "http://127.0.0.1:62311/popup.html"
+        },
+        {
+          "reason": "managed browser only opens http(s) URLs",
+          "url": "chrome-error://chromewebdata/"
+        },
+        {
+          "reason": "unauthorized popup closed",
+          "url": "chrome-error://chromewebdata/"
+        }
+      ],
+      "still_two_tabs": true,
+      "popup_attempted": true,
+      "popup_closed_unauthorized": true,
+      "popup_events_unauthorized": [
+        {
+          "outcome": "closed",
+          "scope": "unauthorized",
+          "url": "chrome-error://chromewebdata/"
+        }
+      ],
+      "popup_note": "window.open to the unauthorized loopback URL was blocked/errored by Chromium (chrome-error scheme) and the popup handler closed+denied it; loopback is not authorized in the exact-host external policy."
+    },
+    "temp_profile_isolated": true,
+    "temp_profile_cleanup": {
+      "profile_was_temp": true,
+      "profile_removed_on_close": true
+    }
+  },
+  "status": "pass",
+  "local_fixture_server_hits": {
+    "/favicon.ico": 2,
+    "/main.html": 1,
+    "/next.html": 1,
+    "/popup.html": 2
+  }
+}

@@ -286,6 +286,7 @@ class ComputerUseGateway:
         scheduler: ResourceScheduler | None = None,
         parallel_scheduling: bool = False,
         scheduler_timeout_s: float = 8.0,
+        cross_process_resources: bool = False,
     ):
         self.driver = driver
         self.env = environment or DesktopRegistry(driver_generation=getattr(driver, "generation", None))
@@ -343,7 +344,15 @@ class ComputerUseGateway:
         # derived resource lease too. ``parallel_scheduling`` is opt-in: it
         # limits the machine lease to physical-input actions so independent
         # non-physical tasks can overlap on distinct resources.
-        self.scheduler = scheduler if scheduler is not None else ResourceScheduler()
+        # ``cross_process_resources`` opts into per-resource OS named mutexes
+        # for write leases (see ResourceScheduler). Off by default so existing
+        # serialized behavior is unchanged; when a scheduler is injected its
+        # own ``cross_process`` setting applies unless this flag is enabled.
+        self.cross_process_resources = bool(cross_process_resources)
+        self.scheduler = (
+            scheduler if scheduler is not None
+            else ResourceScheduler(cross_process=self.cross_process_resources)
+        )
         self.parallel_scheduling = bool(parallel_scheduling)
         self.scheduler_timeout_s = max(0.0, float(scheduler_timeout_s))
 
@@ -430,6 +439,10 @@ class ComputerUseGateway:
         out["resource_scheduler"] = {
             "enabled": self.scheduler is not None,
             "parallel_scheduling": bool(self.parallel_scheduling),
+            "cross_process": bool(
+                self.cross_process_resources
+                or getattr(self.scheduler, "cross_process", False)
+            ),
             "timeout_s": self.scheduler_timeout_s,
         }
         return out
@@ -510,11 +523,18 @@ class ComputerUseGateway:
         global machine write lease is also held (previous behavior); with
         ``parallel_scheduling`` it is required only for physical-input actions
         so independent non-physical resources may proceed concurrently.
+
+        When ``cross_process_resources`` is enabled (or the injected scheduler
+        has ``cross_process=True``), write keys also take a non-blocking OS
+        named mutex per canonical key; a contended key times out into
+        ``ResourceTimeout``/``resource_busy`` while disjoint keys proceed.
         """
         lease = None
         if self.scheduler is not None:
+            process_wide = True if self.cross_process_resources else None
             lease = await self.scheduler.acquire(
-                task_id, requests, timeout_s=self.scheduler_timeout_s
+                task_id, requests, timeout_s=self.scheduler_timeout_s,
+                process_wide=process_wide,
             )
         try:
             needs_machine = (not self.parallel_scheduling) or bool(physical)

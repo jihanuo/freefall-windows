@@ -409,8 +409,8 @@ async def run_adapter_flow(evidence: dict, home_url: str) -> None:
             "page_still_open": adapter._page is not None,
         }
 
-        # 6. Unauthorized popup closed/refused; same-scope popup closed safely;
-        # both bump the tab revision and invalidate tokens.
+        # 6. Unauthorized popup closed/refused; same-scope popup adopted as a
+        # managed tab; both bump the tab revision and invalidate tokens.
         obs5 = await adapter.observe_window(key)
         bad_popup = _control(obs5, name="Open unauthorized popup")
         tab_rev_before = adapter._tab_revision
@@ -441,7 +441,8 @@ async def run_adapter_flow(evidence: dict, home_url: str) -> None:
         r_gp = await adapter.invoke(key, {"element_token": good_popup["element_token"]}, "invoke", {})
         assert len(adapter.popup_events) > popup_events_before
         good_event = adapter.popup_events[-1]
-        assert good_event.get("scope") == "authorized" and good_event.get("outcome") == "closed"
+        assert good_event.get("scope") == "authorized" and good_event.get("outcome") == "adopted"
+        assert good_event.get("tab_id")
         assert adapter._tab_revision > tab_rev_before
         assert adapter._page is not None and urlparse(adapter._page.url).path == "/"
         good_stale = await _expect_stale(adapter, key, good_popup["element_token"])
@@ -451,7 +452,7 @@ async def run_adapter_flow(evidence: dict, home_url: str) -> None:
             "popup_event": good_event,
             "tab_revision_before": tab_rev_before,
             "tab_revision_after": adapter._tab_revision,
-            "popup_closed": True,
+            "popup_adopted": True,
             "main_page_alive": adapter._page is not None,
             "old_token_stale": good_stale,
         }
@@ -669,8 +670,8 @@ def main() -> int:
                 "popup event, not blocked before any request, and is never observed/acted on."
             ),
             "same_scope_popup": (
-                "A same-origin popup is also closed (single managed page is the only target), "
-                "bumps tab_revision, and leaves the main page alive."
+                "A same-origin popup is adopted as a managed tab in the same temporary profile, "
+                "bumps tab_revision so old tokens are stale, and leaves the opener tab alive."
             ),
         },
     }

@@ -203,9 +203,16 @@ class _FakePage:
         self.frame_url = "https://example.com/frame"
         self.elements: list[dict] = []
         self.closed = False
+        self.listeners: dict[str, list] = {}
+
+    def on(self, event, handler):
+        self.listeners.setdefault(event, []).append(handler)
 
     def is_closed(self):
         return self.closed
+
+    async def close(self):
+        self.closed = True
 
     def locator(self, selector):
         return _FakeLocator(self)
@@ -360,5 +367,119 @@ def test_observation_exposes_document_tab_and_frame_identity_and_invalidates_tok
         adapter._tab_revision += 1
         with pytest.raises(StaleState):
             await adapter.invoke(_KEY, {"element_token": main_el3["element_token"]}, "click", {})
+
+    asyncio.run(go())
+
+
+def test_multitab_adoption_policy_identity_tokens_focus_and_close_unit():
+    policy = BrowserUrlPolicy(authorized_domains=["example.com"])
+
+    async def go():
+        adapter = BrowserAdapter(url_policy=policy, executable_path="x")
+        main_page = _FakePage("https://example.com/start", doc_id="doc-main")
+        adapter._page = main_page
+        adapter._key = _KEY
+        adapter._tab_id = "tab-main"
+        adapter._last_url = main_page.url
+        obs = await adapter.observe_window(_KEY)
+        assert obs.extra["tab_id"] == "tab-main"
+        assert obs.extra["document_revision"] == 1
+        main_token = _bind_token(adapter, main_page, url=main_page.url, doc_id="doc-main", doc_revision=1)
+        main_tab_rev = adapter._tab_revision
+
+        # Authorized same-scope popup/new tab is adopted as its own tab.
+        popup_page = _FakePage("https://example.com/popup.html", doc_id="doc-popup")
+        await adapter._handle_new_page(popup_page)
+        event = adapter.popup_events[-1]
+        assert event["scope"] == "authorized" and event["outcome"] == "adopted"
+        assert event["tab_id"] and event["tab_id"] != "tab-main"
+        assert popup_page.closed is False
+        assert adapter._tab_revision > main_tab_rev
+        assert adapter._page is main_page  # opener stays active
+        with pytest.raises(StaleState):
+            await adapter.invoke(_KEY, {"element_token": main_token}, "invoke", {})
+
+        windows = await adapter.list_windows()
+        assert len(windows) == 2
+        main_win = next(w for w in windows if w.extra["tab_id"] == "tab-main")
+        popup_win = next(w for w in windows if w.extra["tab_id"] == event["tab_id"])
+        assert main_win.key.key() != popup_win.key.key()
+        assert main_win.key.native_window_id == "managed-page-1"
+        assert popup_win.key.native_window_id == "managed-page-2"
+        assert main_win.extra["active"] is True and popup_win.extra["active"] is False
+
+        popup_obs = await adapter.observe_window(popup_win.key)
+        assert popup_obs.extra["tab_id"] == event["tab_id"]
+        assert popup_obs.extra["document_id"] == "doc-popup"
+        assert popup_obs.extra["document_revision"] == 1
+        main_obs = await adapter.observe_window(_KEY)
+        assert main_obs.extra["tab_id"] == "tab-main"
+        assert main_obs.extra["document_id"] == "doc-main"
+
+        popup_tab = adapter._tabs[event["tab_id"]]
+        main_token2 = _bind_token(adapter, main_page, url=main_page.url, doc_id="doc-main",
+                                  doc_revision=adapter._document_revision)
+        popup_token = "tok-popup-unit"
+        adapter._tokens[popup_token] = {
+            "page": popup_page,
+            "tab_id": popup_tab.tab_id,
+            "tab_revision": popup_tab.tab_revision,
+            "document_id": popup_tab.document_id,
+            "document_revision": popup_tab.document_revision,
+            "frame_path": [],
+            "frame_doc_id": popup_tab.document_id,
+            "index": 0,
+            "role": "Button",
+            "name": "Go",
+            "automation_id": "",
+            "input_type": "",
+            "upload": False,
+            "url": popup_page.url,
+        }
+        # Tokens are bound to one tab/document and never valid on another tab.
+        with pytest.raises(StaleState):
+            await adapter.invoke(popup_win.key, {"element_token": main_token2}, "invoke", {})
+        with pytest.raises(StaleState):
+            await adapter.invoke(_KEY, {"element_token": popup_token}, "invoke", {})
+        out = await adapter.invoke(popup_win.key, {"element_token": popup_token}, "invoke", {})
+        assert out["ok"] is True
+
+        # Focusing/switching tabs is safe; closing a tab removes only that tab.
+        focused = await adapter.focus_tab(popup_win.key)
+        assert focused["ok"] is True and focused["tab_id"] == popup_tab.tab_id
+        assert adapter._page is popup_page and adapter._tab_id == popup_tab.tab_id
+        focused = await adapter.focus_tab(_KEY)
+        assert focused["ok"] is True and adapter._page is main_page
+        closed = await adapter.close_tab(popup_win.key)
+        assert closed["ok"] is True and closed["remaining_tabs"] == 1
+        assert closed["active_tab_id"] == "tab-main"
+        assert popup_page.closed is True
+        assert len(await adapter.list_windows()) == 1
+        dead = await adapter.observe_window(popup_win.key)
+        assert dead.completeness == "unavailable"
+        assert (await adapter.focus_tab(popup_win.key))["ok"] is False
+        refused = await adapter.invoke(popup_win.key, {"element_token": popup_token}, "invoke", {})
+        assert refused["ok"] is False and refused["status"] == "refused"
+
+        # Unauthorized new tab (outside exact authorized domain) is refused
+        # and closed; existing tabs bump revision and stay alive.
+        main_rev_before = adapter._tab_revision
+        main_obs2 = await adapter.observe_window(_KEY)
+        assert main_obs2.extra["tab_id"] == "tab-main"
+        bad_page = _FakePage("https://evil.test/popup.html", doc_id="doc-evil")
+        await adapter._handle_new_page(bad_page)
+        bad_event = adapter.popup_events[-1]
+        assert bad_event["scope"] == "unauthorized" and bad_event["outcome"] == "closed"
+        assert bad_page.closed is True
+        assert any("popup" in e["reason"].lower() for e in policy.denied_events)
+        assert adapter._tab_revision > main_rev_before
+        assert len(await adapter.list_windows()) == 1
+        assert adapter._page is main_page
+        # Subdomains are not authorized by default either.
+        sub_page = _FakePage("https://sub.example.com/popup.html", doc_id="doc-sub")
+        await adapter._handle_new_page(sub_page)
+        assert adapter.popup_events[-1]["scope"] == "unauthorized"
+        assert sub_page.closed is True
+        assert len(await adapter.list_windows()) == 1
 
     asyncio.run(go())

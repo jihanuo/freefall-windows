@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-24T16:18:28",
+  "generated_at": "2026-12-24T23:53:24",
   "environment": {
     "platform": {
       "system": "Windows",
@@ -251,7 +251,8 @@
       "evidence": {
         "docs/v2/real-e2e-browser-2026-12-23.json": true,
         "docs/v3/runs/v3-browser-authorized-2026-12-24.json": true,
-        "docs/v3/runs/v3-browser-realsite-2026-12-24.json": true
+        "docs/v3/runs/v3-browser-realsite-2026-12-24.json": true,
+        "docs/v3/runs/v3-browser-multitab-2026-12-24.json": true
       },
       "probe": {
         "app_id": "managed-browser",
@@ -304,8 +305,8 @@
         "browser-playwright"
       ],
       "limits": [
-        "local fixture login form, same-origin iframe, download/upload policy and popup guard verified; no real external authenticated account, cross-origin frames are refused (not read), uploads are always refused and same-scope popups are closed",
-        "never attaches to user profile/cookies"
+        "local fixture login/iframe/download/upload/popup + public practice-site demo login verified; multi-tab same-scope adoption verified; unauthorized popups may issue a brief request before closure; cross-origin frames refused; uploads always refused; no real personal accounts or payments",
+        "never attaches to user profile/cookies; external smoke uses public demo credentials and exact-host policy with subresource blocking opt-in"
       ]
     },
     {
@@ -685,7 +686,9 @@
       "evidence": {
         "docs/v3/runs/v3-visual-fallback-2026-12-24.json": true,
         "docs/v3/runs/v3-visual-typing-2026-12-24.json": true,
-        "docs/v3/runs/v3-omniparser-probe-2026-12-24.json": true
+        "docs/v3/runs/v3-omniparser-probe-2026-12-24.json": true,
+        "docs/v3/runs/v3-visual-icon-2026-12-24.json": true,
+        "docs/v3/runs/v3-florence-captioner-2026-12-24.json": true
       },
       "probe": {
         "app_id": "custom-drawn-test",
@@ -739,8 +742,8 @@
         "visual-ocr"
       ],
       "limits": [
-        "text-bearing controls and OCR typing verified on a synthetic Tk Canvas; OmniParser v3 icon_detect_v3 (MIT, external weights, opt-in) verified on a synthetic image only; Florence-2 captions, icon-only third-party apps and visual scroll/hotkey not verified",
-        "explicit user authorization required (default off); sensitive OCR text redacted and refused"
+        "text-bearing controls and OCR typing verified on a synthetic Tk Canvas; OmniParser v3 icon_detect_v3 (MIT, external weights, opt-in, UI switch) detected an icon-only synthetic control but the end-to-end click was blocked by suppressed desktop input in that smoke; Florence-2 icon captions (MIT, external ~1.09GB weights, CPU) verified on synthetic crops incl. redaction (toy-shape mislabels possible); no third-party custom app benchmark, icon-only click pass, or visual scroll/hotkey yet",
+        "explicit user authorization required (default off); sensitive OCR/caption text redacted and refused; weights/torch/transformers are not bundled in the portable package"
       ]
     }
   ],

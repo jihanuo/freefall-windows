@@ -121,3 +121,14 @@ Synced from Aivela:
 - `tests/test_v3_browser_policy.py`, `tests/test_browser_adapter_v2.py`, `tests/test_v3_visual_fallback.py`, `tests/test_v3_visual_omniparser.py` (new), `scripts/acceptance/{v3_browser_realsite_smoke.py,v3_visual_typing_smoke.py,v3_omniparser_probe.py,v3_app_probe.py}`, evidence `docs/v3/runs/{v3-browser-realsite,v3-visual-typing,v3-omniparser-probe}-2026-12-24.json`
 
 Freefall shared suite after round 11: **129 passed**. Aivela-only: desktop Settings UI/Rust fixes + screenshot E2E harness, MCP visual_type/TaskControl/journal keys, real DeepSeek/OpenCode E2E harness, pyproject `visual` extra + portable packaging changes. Aivela Python regression: **189 passed**; Rust app tests 133 passed; release/portable rebuilt. OmniParser weights and torch are not in Freefall venv or bundled.
+
+## Round 12 sync — multi-tab browser, cross-process resources, Florence captioner (2026-12-24)
+
+Synced from Aivela:
+- `src/freefall/computer_use/drivers/browser.py` — per-tab state, same-scope tab adoption, `open_new_tab`/`focus_tab`/`close_tab`, cross-tab token rejection, opt-in subresource routing, `domcontentloaded` open
+- `src/freefall/computer_use/locking.py`, `resources.py`, `gateway.py` — `NamedResourceMutex` + cross-process WRITE resource mutex (opt-in `cross_process_resources`), Gateway wiring/capability
+- `src/freefall/computer_use/visual/icon_detector.py`, `florence_captioner.py` — optional MIT OmniParser v3 icon detector + optional Florence-2 captioner hook (external weights/deps, not bundled; fallback behavior unchanged)
+- `src/freefall/computer_use/apps/builtin.py` + probe outputs — managed-browser/custom-drawn evidence/limits updated
+- `tests/test_v3_browser_policy.py`, `tests/test_browser_adapter_v2.py`, `tests/test_v3_cross_process_resources.py` (new), `tests/test_v3_visual_captioner.py` (new), `scripts/acceptance/v3_browser_multitab_external_smoke.py, v3_browser_realsite_smoke.py, v3_visual_icon_smoke.py, v3_florence_captioner_probe.py`; evidence `docs/v3/runs/{v3-browser-multitab,v3-cross-process-resources,v3-florence-captioner,v3-visual-icon,v3-browser-realsite}-2026-12-24.json`
+
+Freefall shared suite after round 12: **162 passed**. Aivela-only: Rust/UI desktop app (switchable styles, voice/subtitle/EventStream UI, settings/OmniParser switch), MCP/TaskControl/journal keys, task queue origin refactor and real-model E2E harness, packaging extras. Aivela Python regression **288 passed**; Rust app tests **138 passed**; release/portable rebuilt.

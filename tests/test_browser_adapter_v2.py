@@ -262,7 +262,7 @@ HTML_B2_ACTIONS = """<!doctype html>
 
 HTML_B2_NEXT = """<!doctype html>
 <html><head><meta charset="utf-8"><title>B2 Next</title></head>
-<body><div role="status">next</div></body></html>"""
+<body><div id="next-status" role="status">next</div></body></html>"""
 
 
 @pytest.fixture(scope="module")
@@ -293,7 +293,11 @@ def b2_urls():
                     body = HTML_B2_NEXT
                     code = 200
                 elif path == "/popup.html":
-                    body = "<!doctype html><title>B2 Popup</title><body>popup</body>"
+                    body = (
+                        "<!doctype html><title>B2 Popup</title><body>"
+                        "<button id=\"popup-btn\" onclick=\"document.getElementById('popup-status').textContent='clicked'\">Popup action</button>"
+                        "<div id=\"popup-status\" role=\"status\">idle</div></body>"
+                    )
                     code = 200
                 elif path == "/download.txt":
                     self.send_response(200)
@@ -406,27 +410,36 @@ def test_b2_popups_download_upload_and_stale_tokens(b2_urls):
             assert adapter._page is not None
             assert adapter._page.url.endswith("/actions.html")
 
-            # Same-scope popup is closed safely; tab revision bumps; tokens stale.
+            # Same-scope popup is adopted as a second managed tab; tab revision
+            # bumps on the opener and its tokens become stale.
             obs = await adapter.observe_window(key)
             same = next(e for e in obs.elements if e["name"] == "Same popup")
             tab_rev = adapter._tab_revision
             out = await adapter.invoke(key, {"element_token": same["element_token"]}, "invoke", {})
             assert out["ok"]
             assert adapter.popup_events[-1]["scope"] == "authorized"
-            assert adapter.popup_events[-1]["outcome"] == "closed"
+            assert adapter.popup_events[-1]["outcome"] == "adopted"
+            assert adapter.popup_events[-1]["tab_id"]
             assert adapter._tab_revision > tab_rev
             assert adapter._page is not None and adapter._page.url.endswith("/actions.html")
+            windows_after_adopt = await adapter.list_windows()
+            assert len(windows_after_adopt) == 2
             with pytest.raises(StaleState):
                 await adapter.invoke(key, {"element_token": same["element_token"]}, "invoke", {})
 
-            # Unauthorized popup is refused/closed; main page stays alive.
+            # Unauthorized popup is refused/closed; existing tabs stay alive and
+            # no new tab is adopted; tab revision bumps again.
             obs = await adapter.observe_window(key)
             bad = next(e for e in obs.elements if e["name"] == "Bad popup")
+            tab_rev_before_bad = adapter._tab_revision
             out = await adapter.invoke(key, {"element_token": bad["element_token"]}, "invoke", {})
             assert out["ok"]
             assert adapter.popup_events[-1]["scope"] == "unauthorized"
+            assert adapter.popup_events[-1]["outcome"] == "closed"
+            assert adapter._tab_revision > tab_rev_before_bad
             assert any("popup" in e["reason"].lower() for e in policy.denied_events)
             assert adapter._page is not None and adapter._page.url.endswith("/actions.html")
+            assert len(await adapter.list_windows()) == 2
 
             # Same-scope navigation updates document identity and invalidates tokens.
             obs = await adapter.observe_window(key)
@@ -446,3 +459,128 @@ def test_b2_popups_download_upload_and_stale_tokens(b2_urls):
     asyncio.run(go())
 
 
+
+
+def test_b2_multitab_adoption_identity_token_isolation_focus_close(b2_urls):
+    from urllib.parse import urlparse
+
+    from freefall.computer_use.contracts import Refused, StaleState
+
+    async def go():
+        adapter = BrowserAdapter()
+        try:
+            await adapter.open(b2_urls["actions"])
+            main_win = (await adapter.list_windows())[0]
+            main_key = main_win.key
+            main_tab_id = main_win.extra["tab_id"]
+            obs = await adapter.observe_window(main_key)
+            same = next(e for e in obs.elements if e["name"] == "Same popup")
+            main_doc_before = obs.extra["document_id"]
+            out = await adapter.invoke(main_key, {"element_token": same["element_token"]}, "invoke", {})
+            assert out["ok"]
+
+            # Same-scope popup adopted as a second tab in the same profile.
+            wins = await adapter.list_windows()
+            assert len(wins) == 2
+            main_after = next(w for w in wins if w.extra["tab_id"] == main_tab_id)
+            popup_win = next(w for w in wins if w.extra["tab_id"] != main_tab_id)
+            assert popup_win.key.key() != main_key.key()
+            assert popup_win.key.native_window_id != main_key.native_window_id
+            assert popup_win.extra["url"].endswith("/popup.html")
+            assert popup_win.extra["tab_id"] != main_tab_id
+            assert main_after.extra["active"] is True and popup_win.extra["active"] is False
+            assert main_after.extra["tab_revision"] > main_win.extra["tab_revision"]
+            assert adapter._page is not None and adapter._page.url.endswith("/actions.html")
+            assert adapter._tab_id == main_tab_id
+
+            # Observe both tabs: distinct documents, stable tab identity, and
+            # element tokens are bound to one tab/document only.
+            popup_obs = await adapter.observe_window(popup_win.key)
+            assert popup_obs.complete or popup_obs.completeness == "partial"
+            assert popup_obs.extra["tab_id"] == popup_win.extra["tab_id"]
+            assert popup_obs.extra["tab_id"] != main_tab_id
+            assert popup_obs.extra["document_id"] and popup_obs.extra["document_id"] != main_doc_before
+            popup_btn = next(e for e in popup_obs.elements if e["name"] == "Popup action")
+
+            main_obs = await adapter.observe_window(main_key)
+            main_same = next(e for e in main_obs.elements if e["name"] == "Same popup")
+            # Token from main tab is not valid on the popup tab and vice versa.
+            with pytest.raises(StaleState):
+                await adapter.invoke(popup_win.key, {"element_token": main_same["element_token"]}, "set_value", {"value": "x"})
+            with pytest.raises(StaleState):
+                await adapter.invoke(main_key, {"element_token": popup_btn["element_token"]}, "invoke", {})
+            # The popup tab's own token still works on the popup tab.
+            out = await adapter.invoke(popup_win.key, {"element_token": popup_btn["element_token"]}, "invoke", {})
+            assert out["ok"]
+            popup_obs2 = await adapter.observe_window(popup_win.key)
+            status = next(e for e in popup_obs2.elements if e["name"] == "popup-status")
+            assert status["value"] == "clicked"
+
+            # Focusing/switching tabs is safe and does not disturb documents.
+            focused = await adapter.focus_tab(popup_win.key)
+            assert focused["ok"] and focused["tab_id"] == popup_win.extra["tab_id"]
+            assert adapter._page is not None and adapter._page.url.endswith("/popup.html")
+            wins = await adapter.list_windows()
+            assert next(w for w in wins if w.extra["tab_id"] == popup_win.extra["tab_id"]).extra["active"] is True
+            focused = await adapter.focus_tab(main_key)
+            assert focused["ok"] and focused["tab_id"] == main_tab_id
+            assert adapter._page is not None and adapter._page.url.endswith("/actions.html")
+
+            # Closing the popup tab is safe; main tab remains observable.
+            closed = await adapter.close_tab(popup_win.key)
+            assert closed["ok"] and closed["remaining_tabs"] == 1
+            assert closed["active_tab_id"] == main_tab_id
+            wins = await adapter.list_windows()
+            assert [w.extra["tab_id"] for w in wins] == [main_tab_id]
+            dead = await adapter.observe_window(popup_win.key)
+            assert dead.completeness == "unavailable"
+            refused = await adapter.invoke(popup_win.key, {"element_token": popup_btn["element_token"]}, "invoke", {})
+            assert refused["ok"] is False and refused["status"] == "refused"
+            assert (await adapter.focus_tab(popup_win.key))["ok"] is False
+
+            # Unauthorized popup from the main tab is closed and denied; no
+            # tab is adopted and the opener tab stays alive.
+            obs = await adapter.observe_window(main_key)
+            bad = next(e for e in obs.elements if e["name"] == "Bad popup")
+            tab_rev_before = adapter._tab_revision
+            out = await adapter.invoke(main_key, {"element_token": bad["element_token"]}, "invoke", {})
+            assert out["ok"]
+            assert adapter.popup_events[-1]["scope"] == "unauthorized"
+            assert adapter.popup_events[-1]["outcome"] == "closed"
+            assert adapter._tab_revision > tab_rev_before
+            assert len(await adapter.list_windows()) == 1
+            assert adapter._page is not None and adapter._page.url.endswith("/actions.html")
+
+            # Explicitly opening a new tab to the same authorized scope adopts it.
+            opened = await adapter.open_new_tab(b2_urls["base"] + "/next.html")
+            assert opened["ok"] and opened["tab_id"] != main_tab_id
+            assert opened["tab_revision"] == 0
+            wins = await adapter.list_windows()
+            assert len(wins) == 2
+            new_win = next(w for w in wins if w.extra["tab_id"] == opened["tab_id"])
+            assert new_win.key.key() != main_key.key()
+            assert new_win.extra["url"].endswith("/next.html")
+            assert adapter._page is not None and adapter._page.url.endswith("/actions.html")
+            new_obs = await adapter.observe_window(new_win.key)
+            assert new_obs.extra["tab_id"] == opened["tab_id"]
+            assert new_obs.extra["document_id"] and new_obs.extra["document_id"] != main_doc_before
+            next_status = next(e for e in new_obs.elements if e["name"] == "next-status")
+            main_obs2 = await adapter.observe_window(main_key)
+            main_link = next(e for e in main_obs2.elements if e["name"] == "Go next")
+            with pytest.raises(StaleState):
+                await adapter.invoke(new_win.key, {"element_token": main_link["element_token"]}, "invoke", {})
+            with pytest.raises(StaleState):
+                await adapter.invoke(main_key, {"element_token": next_status["element_token"]}, "invoke", {})
+
+            # Unauthorized new tab is refused by the shared URL policy before
+            # any page is created; existing tabs are untouched.
+            port = urlparse(b2_urls["base"]).port
+            with pytest.raises(Refused):
+                await adapter.open_new_tab(f"http://blocked.localhost:{port}/popup.html")
+            assert len(await adapter.list_windows()) == 2
+            closed = await adapter.close_tab(new_win.key)
+            assert closed["ok"] and closed["remaining_tabs"] == 1
+        finally:
+            await adapter.close()
+
+    asyncio.run(go())
