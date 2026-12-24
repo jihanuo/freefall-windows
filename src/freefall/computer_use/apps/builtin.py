@@ -1,0 +1,206 @@
+"""Builtin V3 AppProfile table (coverage + evidence-backed scope).
+
+Only grades A/B require verified evidence; planned/future profiles are C/D and
+explicitly not verified. Update this table together with docs/v3/acceptance-matrix.md
+and docs/v3/app-profiles.json when new evidence lands.
+"""
+from __future__ import annotations
+
+from .profile import AdapterBinding, AppProfile, AppProfileStore
+
+OFFICE_SMOKE = "docs/v3/runs/v3-office-com-2026-12-24.json"
+
+
+def builtin_profiles() -> list[AppProfile]:
+    return [
+        AppProfile(
+            app_id="notepad",
+            display_name="Notepad (记事本)",
+            executables=("notepad.exe",),
+            frameworks=("win32", "uia"),
+            coverage="A", target_coverage="A", status="verified",
+            adapters=(AdapterBinding("cua-uia", "cua", "available", True,
+                                     ("observe", "read", "set_value", "type_text", "press_key", "verify"),
+                                     "structured Notepad path only; not arbitrary editors"),),
+            capabilities=("read_document", "replace_text", "save_file", "read_back_verify"),
+            evidence=("docs/v2/real-e2e-2026-12-23.json", "docs/v2/real-e2e-save3-2026-12-23.json"),
+            known_limits=("Notepad only; other editors not verified", "admin/non-interactive desktop not covered"),
+            fallback_order=("cua-uia",), verified_on="2026-12-23",
+            notes="V2/V3 structured replace, save x3 and read-back verified",
+        ),
+        AppProfile(
+            app_id="calculator",
+            display_name="Windows Calculator (计算器)",
+            executables=("calculatorapp.exe", "calc.exe", "windowscalculator.exe"),
+            frameworks=("uwp", "uia"),
+            coverage="A", target_coverage="A", status="verified",
+            adapters=(AdapterBinding("cua-uia", "cua", "available", True,
+                                     ("observe", "invoke", "read", "verify"), "UWP frame-host duplicate fix required"),),
+            capabilities=("button_invoke", "display_readback"),
+            evidence=("docs/v2/real-e2e-calc-2026-12-23.json",),
+            known_limits=("137+286 verification only", "other UWP apps not generalized"),
+            fallback_order=("cua-uia",), verified_on="2026-12-23",
+            notes="UWP ApplicationFrameHost dedupe fix enabled this path",
+        ),
+        AppProfile(
+            app_id="explorer",
+            display_name="File Explorer (文件资源管理器)",
+            executables=("explorer.exe",),
+            frameworks=("win32", "uia"),
+            coverage="A", target_coverage="A", status="verified",
+            adapters=(AdapterBinding("cua-uia", "cua", "available", True,
+                                     ("observe", "invoke", "type_text", "verify", "mkdir"),
+                                     "folder creation path verified only"),),
+            capabilities=("create_folder", "verify_directory"),
+            evidence=("docs/v2/real-e2e-explorer-2026-12-23.json",),
+            known_limits=("arbitrary file operations not yet verified",),
+            fallback_order=("cua-uia",), verified_on="2026-12-23",
+        ),
+        AppProfile(
+            app_id="managed-browser",
+            display_name="Managed Browser (Playwright temp profile)",
+            executables=(),
+            frameworks=("browser", "playwright", "dom"),
+            coverage="B", target_coverage="B", status="verified",
+            adapters=(AdapterBinding("browser-playwright", "browser", "available", True,
+                                     ("observe", "set_value", "invoke", "verify", "submit_confirm"),
+                                     "managed temporary profile; localhost fixture verified only"),),
+            capabilities=("dom_observe", "form_set_value", "submit_with_confirmation"),
+            evidence=("docs/v2/real-e2e-browser-2026-12-23.json",),
+            known_limits=("localhost fixture only; real external sites not verified", "never attaches to user profile/cookies"),
+            fallback_order=("browser-playwright",), verified_on="2026-12-23",
+        ),
+        AppProfile(
+            app_id="excel",
+            display_name="Microsoft Excel",
+            executables=("excel.exe",),
+            frameworks=("office-com", "win32"),
+            coverage="B", target_coverage="B", status="isolated-verified",
+            adapters=(
+                AdapterBinding("office-excel", "office", "available", True,
+                               ("read_selection", "read_range", "read_formula", "write_value", "write_formula", "save", "save_as"),
+                               "isolated hidden-instance smoke; not yet exposed via Gateway/MCP tool surface"),
+                AdapterBinding("cua-uia", "cua", "planned", False, ("observe",), "fallback for non-COM dialogs"),
+            ),
+            capabilities=("selection_read", "range_read", "formula_value_distinct", "write_formula", "revision_fence", "save_verify"),
+            evidence=(OFFICE_SMOKE,),
+            known_limits=("not wired to Gateway/MCP/UI yet", "no user-open document or PowerPoint/PDF test yet"),
+            fallback_order=("office-excel", "cua-uia"), verified_on="2026-12-24",
+            notes="real isolated COM smoke: formula 27000 -> 45000, saved xlsx",
+        ),
+        AppProfile(
+            app_id="word",
+            display_name="Microsoft Word",
+            executables=("winword.exe",),
+            frameworks=("office-com", "win32"),
+            coverage="B", target_coverage="B", status="isolated-verified",
+            adapters=(
+                AdapterBinding("office-word", "office", "available", True,
+                               ("read_document", "read_selection", "replace_paragraph", "insert_table", "save", "save_as"),
+                               "isolated hidden-instance smoke; not yet exposed via Gateway/MCP tool surface"),
+                AdapterBinding("cua-uia", "cua", "planned", False, ("observe",), "fallback for non-COM dialogs"),
+            ),
+            capabilities=("paragraphs_headings_read", "tables_read", "replace_paragraph", "insert_table", "save_verify"),
+            evidence=(OFFICE_SMOKE,),
+            known_limits=("not wired to Gateway/MCP/UI yet", "no user-open document test yet"),
+            fallback_order=("office-word", "cua-uia"), verified_on="2026-12-24",
+            notes="real isolated COM smoke: paragraph replace verified, 2x2 table, saved docx",
+        ),
+        AppProfile(
+            app_id="edge-chrome-real",
+            display_name="Microsoft Edge / Google Chrome (normal profile via authorized CDP)",
+            executables=("msedge.exe", "chrome.exe"),
+            frameworks=("browser", "cdp", "dom"),
+            coverage="C", target_coverage="B", status="planned",
+            adapters=(
+                AdapterBinding("browser-cdp", "browser", "planned", False,
+                               ("observe", "set_value", "invoke", "verify", "tab_bind"), "requires authorized domain/tab E2E"),
+                AdapterBinding("visual-fallback", "visual", "planned", False, ("screenshot_grounding",), "local visual fallback not built yet"),
+            ),
+            capabilities=("dom_observe", "tab_binding", "form_fill"),
+            known_limits=("no real external site E2E yet", "policy tests exist but authorized-domain workflow needs real test account"),
+            fallback_order=("browser-cdp", "visual-fallback"), verified_on="",
+        ),
+        AppProfile(
+            app_id="vscode",
+            display_name="Visual Studio Code",
+            executables=("code.exe",),
+            frameworks=("electron", "chromium", "uia"),
+            coverage="C", target_coverage="B", status="planned",
+            adapters=(
+                AdapterBinding("electron-cdp", "electron-cdp", "planned", False, ("observe", "act"), "not built yet"),
+                AdapterBinding("cua-uia", "cua", "planned", False, ("observe",), "Electron accessibility may be partial"),
+                AdapterBinding("visual-fallback", "visual", "planned", False, ("screenshot_grounding",), "not built yet"),
+            ),
+            capabilities=("editor_text", "terminal", "command_palette"),
+            known_limits=("no VS Code acceptance run yet",),
+            fallback_order=("electron-cdp", "cua-uia", "visual-fallback"), verified_on="",
+        ),
+        AppProfile(
+            app_id="windows-settings",
+            display_name="Windows Settings",
+            executables=("systemsettings.exe",),
+            frameworks=("uwp", "uia"),
+            coverage="C", target_coverage="B", status="planned",
+            adapters=(
+                AdapterBinding("cua-uia", "cua", "planned", False, ("observe", "invoke"), "not yet verified"),
+                AdapterBinding("visual-fallback", "visual", "planned", False, ("screenshot_grounding",), "not built yet"),
+            ),
+            capabilities=("navigate", "toggle", "verify"),
+            known_limits=("no Settings E2E yet",),
+            fallback_order=("cua-uia", "visual-fallback"), verified_on="",
+        ),
+        AppProfile(
+            app_id="vlc",
+            display_name="VLC media player",
+            executables=("vlc.exe",),
+            frameworks=("qt", "win32", "uia"),
+            coverage="C", target_coverage="C", status="planned",
+            adapters=(
+                AdapterBinding("cua-uia", "cua", "planned", False, ("observe", "invoke"), "Qt accessibility env may be needed"),
+                AdapterBinding("visual-fallback", "visual", "planned", False, ("screenshot_grounding",), "not built yet"),
+            ),
+            capabilities=("open_media", "playback_control"),
+            known_limits=("no VLC acceptance run yet",),
+            fallback_order=("cua-uia", "visual-fallback"), verified_on="",
+        ),
+        AppProfile(
+            app_id="paint",
+            display_name="Paint",
+            executables=("mspaint.exe",),
+            frameworks=("win32", "uia", "custom-canvas"),
+            coverage="C", target_coverage="C", status="planned",
+            adapters=(
+                AdapterBinding("cua-uia", "cua", "planned", False, ("observe", "invoke"), "canvas area may need visual fallback"),
+                AdapterBinding("visual-fallback", "visual", "planned", False, ("screenshot_grounding",), "not built yet"),
+            ),
+            capabilities=("tool_select", "canvas_draw"),
+            known_limits=("canvas strokes not verified",),
+            fallback_order=("cua-uia", "visual-fallback"), verified_on="",
+        ),
+        AppProfile(
+            app_id="custom-drawn-test",
+            display_name="Custom-drawn / no-UIA test window",
+            executables=(),
+            frameworks=("custom-drawn", "canvas"),
+            coverage="D", target_coverage="C", status="planned",
+            adapters=(
+                AdapterBinding("visual-fallback", "visual", "planned", False,
+                               ("screenshot_grounding", "ocr", "set_of_marks"), "visual pipeline not implemented yet"),
+            ),
+            capabilities=("visual_click", "visual_type"),
+            known_limits=("no visual fallback pipeline yet", "requires user-authorized screenshot"),
+            fallback_order=("visual-fallback",), verified_on="",
+            notes="target for Phase 1 visual fallback MVP",
+        ),
+    ]
+
+
+def builtin_store() -> AppProfileStore:
+    store = AppProfileStore()
+    for p in builtin_profiles():
+        store.add(p)
+    return store
+
+
+__all__ = ["builtin_profiles", "builtin_store"]

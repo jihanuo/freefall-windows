@@ -1,0 +1,731 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-12-24T13:53:49",
+  "environment": {
+    "platform": {
+      "system": "Windows",
+      "release": "11",
+      "machine": "AMD64",
+      "python": "3.12.16"
+    },
+    "cua_driver": {
+      "available": true,
+      "path": "D:\\tools\\cua-driver-0.82.1\\cua-driver.exe",
+      "expected_version": "0.82.1"
+    },
+    "office_com": {
+      "pywin32": true,
+      "excel": true,
+      "word": true
+    },
+    "playwright": {
+      "installed": true,
+      "version": "1.56.0"
+    },
+    "sherpa_asr": {
+      "installed": true,
+      "model_available": true,
+      "adapter": true
+    },
+    "visual_fallback": {
+      "available": false,
+      "note": "OmniParser v3 + OCR pipeline planned (Phase 1)"
+    }
+  },
+  "profiles": [
+    {
+      "app_id": "notepad",
+      "display_name": "Notepad (记事本)",
+      "coverage": "A",
+      "target_coverage": "A",
+      "status": "verified",
+      "installed_executables": [
+        "C:\\WINDOWS\\system32\\notepad.exe",
+        "C:\\Program Files\\WindowsApps\\Microsoft.WindowsNotepad_11.2609.11.0_x64__8wekyb3d8bbwe\\Notepad\\Notepad.exe"
+      ],
+      "evidence": {
+        "docs/v2/real-e2e-2026-12-23.json": true,
+        "docs/v2/real-e2e-save3-2026-12-23.json": true
+      },
+      "probe": {
+        "app_id": "notepad",
+        "grade": "A",
+        "target_grade": "A",
+        "status": "verified",
+        "adapters": [
+          {
+            "adapter_id": "cua-uia",
+            "kind": "cua",
+            "status": "available",
+            "verified": true,
+            "supports": [
+              "observe",
+              "read",
+              "set_value",
+              "type_text",
+              "press_key",
+              "verify"
+            ],
+            "limits": "structured Notepad path only; not arbitrary editors"
+          }
+        ],
+        "fallback_order": [
+          "cua-uia"
+        ],
+        "blocked": false,
+        "reason": "profile notepad grade A via cua-uia",
+        "signals": {
+          "executable": "C:\\WINDOWS\\system32\\notepad.exe",
+          "process_name": "notepad.exe",
+          "window_class": "",
+          "app_id": "notepad",
+          "uia_node_count": 0,
+          "msaa_available": false,
+          "com_progid": "",
+          "cdp_available": false,
+          "electron": false,
+          "webview2": false,
+          "custom_drawn_ratio": 0.0,
+          "admin_window": false,
+          "secure_desktop": false,
+          "notes": []
+        },
+        "details": {
+          "planned_adapters": []
+        }
+      },
+      "available_adapters": [
+        "cua-uia"
+      ],
+      "limits": [
+        "Notepad only; other editors not verified",
+        "admin/non-interactive desktop not covered"
+      ]
+    },
+    {
+      "app_id": "calculator",
+      "display_name": "Windows Calculator (计算器)",
+      "coverage": "A",
+      "target_coverage": "A",
+      "status": "verified",
+      "installed_executables": [
+        "C:\\WINDOWS\\system32\\calc.exe"
+      ],
+      "evidence": {
+        "docs/v2/real-e2e-calc-2026-12-23.json": true
+      },
+      "probe": {
+        "app_id": "calculator",
+        "grade": "A",
+        "target_grade": "A",
+        "status": "verified",
+        "adapters": [
+          {
+            "adapter_id": "cua-uia",
+            "kind": "cua",
+            "status": "available",
+            "verified": true,
+            "supports": [
+              "observe",
+              "invoke",
+              "read",
+              "verify"
+            ],
+            "limits": "UWP frame-host duplicate fix required"
+          }
+        ],
+        "fallback_order": [
+          "cua-uia"
+        ],
+        "blocked": false,
+        "reason": "profile calculator grade A via cua-uia",
+        "signals": {
+          "executable": "C:\\WINDOWS\\system32\\calc.exe",
+          "process_name": "calculatorapp.exe",
+          "window_class": "",
+          "app_id": "calculator",
+          "uia_node_count": 0,
+          "msaa_available": false,
+          "com_progid": "",
+          "cdp_available": false,
+          "electron": false,
+          "webview2": false,
+          "custom_drawn_ratio": 0.0,
+          "admin_window": false,
+          "secure_desktop": false,
+          "notes": []
+        },
+        "details": {
+          "planned_adapters": []
+        }
+      },
+      "available_adapters": [
+        "cua-uia"
+      ],
+      "limits": [
+        "137+286 verification only",
+        "other UWP apps not generalized"
+      ]
+    },
+    {
+      "app_id": "explorer",
+      "display_name": "File Explorer (文件资源管理器)",
+      "coverage": "A",
+      "target_coverage": "A",
+      "status": "verified",
+      "installed_executables": [
+        "C:\\WINDOWS\\explorer.exe"
+      ],
+      "evidence": {
+        "docs/v2/real-e2e-explorer-2026-12-23.json": true
+      },
+      "probe": {
+        "app_id": "explorer",
+        "grade": "A",
+        "target_grade": "A",
+        "status": "verified",
+        "adapters": [
+          {
+            "adapter_id": "cua-uia",
+            "kind": "cua",
+            "status": "available",
+            "verified": true,
+            "supports": [
+              "observe",
+              "invoke",
+              "type_text",
+              "verify",
+              "mkdir"
+            ],
+            "limits": "folder creation path verified only"
+          }
+        ],
+        "fallback_order": [
+          "cua-uia"
+        ],
+        "blocked": false,
+        "reason": "profile explorer grade A via cua-uia",
+        "signals": {
+          "executable": "C:\\WINDOWS\\explorer.exe",
+          "process_name": "explorer.exe",
+          "window_class": "",
+          "app_id": "explorer",
+          "uia_node_count": 0,
+          "msaa_available": false,
+          "com_progid": "",
+          "cdp_available": false,
+          "electron": false,
+          "webview2": false,
+          "custom_drawn_ratio": 0.0,
+          "admin_window": false,
+          "secure_desktop": false,
+          "notes": []
+        },
+        "details": {
+          "planned_adapters": []
+        }
+      },
+      "available_adapters": [
+        "cua-uia"
+      ],
+      "limits": [
+        "arbitrary file operations not yet verified"
+      ]
+    },
+    {
+      "app_id": "managed-browser",
+      "display_name": "Managed Browser (Playwright temp profile)",
+      "coverage": "B",
+      "target_coverage": "B",
+      "status": "verified",
+      "installed_executables": [],
+      "evidence": {
+        "docs/v2/real-e2e-browser-2026-12-23.json": true
+      },
+      "probe": {
+        "app_id": "managed-browser",
+        "grade": "B",
+        "target_grade": "B",
+        "status": "verified",
+        "adapters": [
+          {
+            "adapter_id": "browser-playwright",
+            "kind": "browser",
+            "status": "available",
+            "verified": true,
+            "supports": [
+              "observe",
+              "set_value",
+              "invoke",
+              "verify",
+              "submit_confirm"
+            ],
+            "limits": "managed temporary profile; localhost fixture verified only"
+          }
+        ],
+        "fallback_order": [
+          "browser-playwright"
+        ],
+        "blocked": false,
+        "reason": "profile managed-browser grade B via browser-playwright",
+        "signals": {
+          "executable": "",
+          "process_name": "",
+          "window_class": "",
+          "app_id": "managed-browser",
+          "uia_node_count": 0,
+          "msaa_available": false,
+          "com_progid": "",
+          "cdp_available": false,
+          "electron": false,
+          "webview2": false,
+          "custom_drawn_ratio": 0.0,
+          "admin_window": false,
+          "secure_desktop": false,
+          "notes": []
+        },
+        "details": {
+          "planned_adapters": []
+        }
+      },
+      "available_adapters": [
+        "browser-playwright"
+      ],
+      "limits": [
+        "localhost fixture only; real external sites not verified",
+        "never attaches to user profile/cookies"
+      ]
+    },
+    {
+      "app_id": "excel",
+      "display_name": "Microsoft Excel",
+      "coverage": "B",
+      "target_coverage": "B",
+      "status": "isolated-verified",
+      "installed_executables": [],
+      "evidence": {
+        "docs/v3/runs/v3-office-com-2026-12-24.json": true
+      },
+      "probe": {
+        "app_id": "excel",
+        "grade": "B",
+        "target_grade": "B",
+        "status": "isolated-verified",
+        "adapters": [
+          {
+            "adapter_id": "office-excel",
+            "kind": "office",
+            "status": "available",
+            "verified": true,
+            "supports": [
+              "read_selection",
+              "read_range",
+              "read_formula",
+              "write_value",
+              "write_formula",
+              "save",
+              "save_as"
+            ],
+            "limits": "isolated hidden-instance smoke; not yet exposed via Gateway/MCP tool surface"
+          }
+        ],
+        "fallback_order": [
+          "office-excel"
+        ],
+        "blocked": false,
+        "reason": "profile excel grade B via office-excel",
+        "signals": {
+          "executable": "",
+          "process_name": "excel.exe",
+          "window_class": "",
+          "app_id": "excel",
+          "uia_node_count": 0,
+          "msaa_available": false,
+          "com_progid": "Excel.Application",
+          "cdp_available": false,
+          "electron": false,
+          "webview2": false,
+          "custom_drawn_ratio": 0.0,
+          "admin_window": false,
+          "secure_desktop": false,
+          "notes": []
+        },
+        "details": {
+          "planned_adapters": [
+            "cua-uia"
+          ]
+        }
+      },
+      "available_adapters": [
+        "office-excel"
+      ],
+      "limits": [
+        "not wired to Gateway/MCP/UI yet",
+        "no user-open document or PowerPoint/PDF test yet"
+      ]
+    },
+    {
+      "app_id": "word",
+      "display_name": "Microsoft Word",
+      "coverage": "B",
+      "target_coverage": "B",
+      "status": "isolated-verified",
+      "installed_executables": [],
+      "evidence": {
+        "docs/v3/runs/v3-office-com-2026-12-24.json": true
+      },
+      "probe": {
+        "app_id": "word",
+        "grade": "B",
+        "target_grade": "B",
+        "status": "isolated-verified",
+        "adapters": [
+          {
+            "adapter_id": "office-word",
+            "kind": "office",
+            "status": "available",
+            "verified": true,
+            "supports": [
+              "read_document",
+              "read_selection",
+              "replace_paragraph",
+              "insert_table",
+              "save",
+              "save_as"
+            ],
+            "limits": "isolated hidden-instance smoke; not yet exposed via Gateway/MCP tool surface"
+          }
+        ],
+        "fallback_order": [
+          "office-word"
+        ],
+        "blocked": false,
+        "reason": "profile word grade B via office-word",
+        "signals": {
+          "executable": "",
+          "process_name": "winword.exe",
+          "window_class": "",
+          "app_id": "word",
+          "uia_node_count": 0,
+          "msaa_available": false,
+          "com_progid": "Word.Application",
+          "cdp_available": false,
+          "electron": false,
+          "webview2": false,
+          "custom_drawn_ratio": 0.0,
+          "admin_window": false,
+          "secure_desktop": false,
+          "notes": []
+        },
+        "details": {
+          "planned_adapters": [
+            "cua-uia"
+          ]
+        }
+      },
+      "available_adapters": [
+        "office-word"
+      ],
+      "limits": [
+        "not wired to Gateway/MCP/UI yet",
+        "no user-open document test yet"
+      ]
+    },
+    {
+      "app_id": "edge-chrome-real",
+      "display_name": "Microsoft Edge / Google Chrome (normal profile via authorized CDP)",
+      "coverage": "C",
+      "target_coverage": "B",
+      "status": "planned",
+      "installed_executables": [
+        "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe"
+      ],
+      "evidence": {},
+      "probe": {
+        "app_id": "edge-chrome-real",
+        "grade": "C",
+        "target_grade": "B",
+        "status": "planned",
+        "adapters": [],
+        "fallback_order": [],
+        "blocked": false,
+        "reason": "profile edge-chrome-real current grade C; target B",
+        "signals": {
+          "executable": "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+          "process_name": "msedge.exe",
+          "window_class": "",
+          "app_id": "edge-chrome-real",
+          "uia_node_count": 0,
+          "msaa_available": false,
+          "com_progid": "",
+          "cdp_available": false,
+          "electron": false,
+          "webview2": false,
+          "custom_drawn_ratio": 0.0,
+          "admin_window": false,
+          "secure_desktop": false,
+          "notes": []
+        },
+        "details": {
+          "planned_adapters": [
+            "browser-cdp",
+            "visual-fallback"
+          ]
+        }
+      },
+      "available_adapters": [],
+      "limits": [
+        "no real external site E2E yet",
+        "policy tests exist but authorized-domain workflow needs real test account"
+      ]
+    },
+    {
+      "app_id": "vscode",
+      "display_name": "Visual Studio Code",
+      "coverage": "C",
+      "target_coverage": "B",
+      "status": "planned",
+      "installed_executables": [],
+      "evidence": {},
+      "probe": {
+        "app_id": "vscode",
+        "grade": "C",
+        "target_grade": "B",
+        "status": "planned",
+        "adapters": [],
+        "fallback_order": [],
+        "blocked": false,
+        "reason": "profile vscode current grade C; target B",
+        "signals": {
+          "executable": "",
+          "process_name": "code.exe",
+          "window_class": "",
+          "app_id": "vscode",
+          "uia_node_count": 0,
+          "msaa_available": false,
+          "com_progid": "",
+          "cdp_available": false,
+          "electron": false,
+          "webview2": false,
+          "custom_drawn_ratio": 0.0,
+          "admin_window": false,
+          "secure_desktop": false,
+          "notes": []
+        },
+        "details": {
+          "planned_adapters": [
+            "electron-cdp",
+            "cua-uia",
+            "visual-fallback"
+          ]
+        }
+      },
+      "available_adapters": [],
+      "limits": [
+        "no VS Code acceptance run yet"
+      ]
+    },
+    {
+      "app_id": "windows-settings",
+      "display_name": "Windows Settings",
+      "coverage": "C",
+      "target_coverage": "B",
+      "status": "planned",
+      "installed_executables": [],
+      "evidence": {},
+      "probe": {
+        "app_id": "windows-settings",
+        "grade": "C",
+        "target_grade": "B",
+        "status": "planned",
+        "adapters": [],
+        "fallback_order": [],
+        "blocked": false,
+        "reason": "profile windows-settings current grade C; target B",
+        "signals": {
+          "executable": "",
+          "process_name": "systemsettings.exe",
+          "window_class": "",
+          "app_id": "windows-settings",
+          "uia_node_count": 0,
+          "msaa_available": false,
+          "com_progid": "",
+          "cdp_available": false,
+          "electron": false,
+          "webview2": false,
+          "custom_drawn_ratio": 0.0,
+          "admin_window": false,
+          "secure_desktop": false,
+          "notes": []
+        },
+        "details": {
+          "planned_adapters": [
+            "cua-uia",
+            "visual-fallback"
+          ]
+        }
+      },
+      "available_adapters": [],
+      "limits": [
+        "no Settings E2E yet"
+      ]
+    },
+    {
+      "app_id": "vlc",
+      "display_name": "VLC media player",
+      "coverage": "C",
+      "target_coverage": "C",
+      "status": "planned",
+      "installed_executables": [],
+      "evidence": {},
+      "probe": {
+        "app_id": "vlc",
+        "grade": "C",
+        "target_grade": "C",
+        "status": "planned",
+        "adapters": [],
+        "fallback_order": [],
+        "blocked": false,
+        "reason": "profile vlc current grade C; target C",
+        "signals": {
+          "executable": "",
+          "process_name": "vlc.exe",
+          "window_class": "",
+          "app_id": "vlc",
+          "uia_node_count": 0,
+          "msaa_available": false,
+          "com_progid": "",
+          "cdp_available": false,
+          "electron": false,
+          "webview2": false,
+          "custom_drawn_ratio": 0.0,
+          "admin_window": false,
+          "secure_desktop": false,
+          "notes": []
+        },
+        "details": {
+          "planned_adapters": [
+            "cua-uia",
+            "visual-fallback"
+          ]
+        }
+      },
+      "available_adapters": [],
+      "limits": [
+        "no VLC acceptance run yet"
+      ]
+    },
+    {
+      "app_id": "paint",
+      "display_name": "Paint",
+      "coverage": "C",
+      "target_coverage": "C",
+      "status": "planned",
+      "installed_executables": [
+        "C:\\Users\\wjx\\AppData\\Local\\Microsoft\\WindowsApps\\mspaint.exe",
+        "C:\\Program Files\\WindowsApps\\Microsoft.Paint_11.2609.441.0_x64__8wekyb3d8bbwe\\PaintApp\\mspaint.exe"
+      ],
+      "evidence": {},
+      "probe": {
+        "app_id": "paint",
+        "grade": "C",
+        "target_grade": "C",
+        "status": "planned",
+        "adapters": [],
+        "fallback_order": [],
+        "blocked": false,
+        "reason": "profile paint current grade C; target C",
+        "signals": {
+          "executable": "C:\\Users\\wjx\\AppData\\Local\\Microsoft\\WindowsApps\\mspaint.exe",
+          "process_name": "mspaint.exe",
+          "window_class": "",
+          "app_id": "paint",
+          "uia_node_count": 0,
+          "msaa_available": false,
+          "com_progid": "",
+          "cdp_available": false,
+          "electron": false,
+          "webview2": false,
+          "custom_drawn_ratio": 0.0,
+          "admin_window": false,
+          "secure_desktop": false,
+          "notes": []
+        },
+        "details": {
+          "planned_adapters": [
+            "cua-uia",
+            "visual-fallback"
+          ]
+        }
+      },
+      "available_adapters": [],
+      "limits": [
+        "canvas strokes not verified"
+      ]
+    },
+    {
+      "app_id": "custom-drawn-test",
+      "display_name": "Custom-drawn / no-UIA test window",
+      "coverage": "D",
+      "target_coverage": "C",
+      "status": "planned",
+      "installed_executables": [],
+      "evidence": {},
+      "probe": {
+        "app_id": "custom-drawn-test",
+        "grade": "D",
+        "target_grade": "C",
+        "status": "planned",
+        "adapters": [],
+        "fallback_order": [],
+        "blocked": false,
+        "reason": "profile custom-drawn-test current grade D; target C",
+        "signals": {
+          "executable": "",
+          "process_name": "",
+          "window_class": "",
+          "app_id": "custom-drawn-test",
+          "uia_node_count": 0,
+          "msaa_available": false,
+          "com_progid": "",
+          "cdp_available": false,
+          "electron": false,
+          "webview2": false,
+          "custom_drawn_ratio": 0.0,
+          "admin_window": false,
+          "secure_desktop": false,
+          "notes": []
+        },
+        "details": {
+          "planned_adapters": [
+            "visual-fallback"
+          ]
+        }
+      },
+      "available_adapters": [],
+      "limits": [
+        "no visual fallback pipeline yet",
+        "requires user-authorized screenshot"
+      ]
+    }
+  ],
+  "summary": {
+    "grades": {
+      "A": 3,
+      "B": 3,
+      "C": 5,
+      "D": 1
+    },
+    "status": {
+      "verified": 4,
+      "isolated-verified": 2,
+      "planned": 6
+    },
+    "installed_profiles": 5
+  },
+  "notes": [
+    "Read-only probe: no user windows enumerated, no screenshots, no user documents opened; executable paths and capability flags only.",
+    "Grades A/B are evidence-backed scope in docs/v3; C/D are best-effort/planned/blocked and must not be marketed as verified.",
+    "Evidence paths are relative to the repository root and are existence-checked only."
+  ]
+}

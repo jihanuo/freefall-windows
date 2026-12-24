@@ -1,0 +1,46 @@
+{
+  "date": "2026-12-24",
+  "kind": "isolated-hidden-office-com-smoke",
+  "capabilities": {
+    "pywin32": true,
+    "excel": true,
+    "word": true
+  },
+  "note": "Creates separate hidden DispatchEx instances and temp files only; never attaches to or closes user Office documents. Synthetic data only; no human acceptance.",
+  "excel": {
+    "status": "pass",
+    "formula_before": {
+      "formula": "=SUM(B2:B3)",
+      "value": 27000,
+      "readback": 27000
+    },
+    "formula_after": {
+      "formula": "=SUM(B2:B4)",
+      "value": 45000,
+      "readback": 45000
+    },
+    "revision": 5,
+    "saved": true,
+    "file": "C:\\Users\\wjx\\AppData\\Local\\Temp\\aivela-office-smoke-t0uf2trh\\v3-excel-smoke.xlsx",
+    "file_exists": true,
+    "file_bytes": 9249
+  },
+  "cleanup": {
+    "excel_new_pids_left": [],
+    "word_new_pids_left": []
+  },
+  "word": {
+    "status": "pass",
+    "paragraph_count_before": 3,
+    "replace_verified": true,
+    "replace_text": "New verified summary",
+    "table_rows": 2,
+    "table_cols": 2,
+    "readback_paragraph": "New verified summary",
+    "revision": 2,
+    "saved": true,
+    "file": "C:\\Users\\wjx\\AppData\\Local\\Temp\\aivela-office-smoke-t0uf2trh\\v3-word-smoke.docx",
+    "file_exists": true,
+    "file_bytes": 10454
+  }
+}

@@ -1,0 +1,666 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-12-24T13:53:49",
+  "platform": {
+    "system": "Windows",
+    "release": "11",
+    "machine": "AMD64",
+    "python": "3.12.16"
+  },
+  "profiles": [
+    {
+      "schema_version": 1,
+      "app_id": "calculator",
+      "display_name": "Windows Calculator (计算器)",
+      "executables": [
+        "calculatorapp.exe",
+        "calc.exe",
+        "windowscalculator.exe"
+      ],
+      "frameworks": [
+        "uwp",
+        "uia"
+      ],
+      "coverage": "A",
+      "coverage_label": "structured direct (verified)",
+      "target_coverage": "A",
+      "status": "verified",
+      "adapters": [
+        {
+          "adapter_id": "cua-uia",
+          "kind": "cua",
+          "status": "available",
+          "verified": true,
+          "supports": [
+            "observe",
+            "invoke",
+            "read",
+            "verify"
+          ],
+          "limits": "UWP frame-host duplicate fix required"
+        }
+      ],
+      "capabilities": [
+        "button_invoke",
+        "display_readback"
+      ],
+      "evidence": [
+        "docs/v2/real-e2e-calc-2026-12-23.json"
+      ],
+      "known_limits": [
+        "137+286 verification only",
+        "other UWP apps not generalized"
+      ],
+      "fallback_order": [
+        "cua-uia"
+      ],
+      "verified_on": "2026-12-23",
+      "notes": "UWP ApplicationFrameHost dedupe fix enabled this path"
+    },
+    {
+      "schema_version": 1,
+      "app_id": "custom-drawn-test",
+      "display_name": "Custom-drawn / no-UIA test window",
+      "executables": [],
+      "frameworks": [
+        "custom-drawn",
+        "canvas"
+      ],
+      "coverage": "D",
+      "coverage_label": "needs human takeover / blocked",
+      "target_coverage": "C",
+      "status": "planned",
+      "adapters": [
+        {
+          "adapter_id": "visual-fallback",
+          "kind": "visual",
+          "status": "planned",
+          "verified": false,
+          "supports": [
+            "screenshot_grounding",
+            "ocr",
+            "set_of_marks"
+          ],
+          "limits": "visual pipeline not implemented yet"
+        }
+      ],
+      "capabilities": [
+        "visual_click",
+        "visual_type"
+      ],
+      "evidence": [],
+      "known_limits": [
+        "no visual fallback pipeline yet",
+        "requires user-authorized screenshot"
+      ],
+      "fallback_order": [
+        "visual-fallback"
+      ],
+      "verified_on": "",
+      "notes": "target for Phase 1 visual fallback MVP"
+    },
+    {
+      "schema_version": 1,
+      "app_id": "edge-chrome-real",
+      "display_name": "Microsoft Edge / Google Chrome (normal profile via authorized CDP)",
+      "executables": [
+        "msedge.exe",
+        "chrome.exe"
+      ],
+      "frameworks": [
+        "browser",
+        "cdp",
+        "dom"
+      ],
+      "coverage": "C",
+      "coverage_label": "visual fallback / best-effort",
+      "target_coverage": "B",
+      "status": "planned",
+      "adapters": [
+        {
+          "adapter_id": "browser-cdp",
+          "kind": "browser",
+          "status": "planned",
+          "verified": false,
+          "supports": [
+            "observe",
+            "set_value",
+            "invoke",
+            "verify",
+            "tab_bind"
+          ],
+          "limits": "requires authorized domain/tab E2E"
+        },
+        {
+          "adapter_id": "visual-fallback",
+          "kind": "visual",
+          "status": "planned",
+          "verified": false,
+          "supports": [
+            "screenshot_grounding"
+          ],
+          "limits": "local visual fallback not built yet"
+        }
+      ],
+      "capabilities": [
+        "dom_observe",
+        "tab_binding",
+        "form_fill"
+      ],
+      "evidence": [],
+      "known_limits": [
+        "no real external site E2E yet",
+        "policy tests exist but authorized-domain workflow needs real test account"
+      ],
+      "fallback_order": [
+        "browser-cdp",
+        "visual-fallback"
+      ],
+      "verified_on": "",
+      "notes": ""
+    },
+    {
+      "schema_version": 1,
+      "app_id": "excel",
+      "display_name": "Microsoft Excel",
+      "executables": [
+        "excel.exe"
+      ],
+      "frameworks": [
+        "office-com",
+        "win32"
+      ],
+      "coverage": "B",
+      "coverage_label": "dedicated adapter (verified)",
+      "target_coverage": "B",
+      "status": "isolated-verified",
+      "adapters": [
+        {
+          "adapter_id": "office-excel",
+          "kind": "office",
+          "status": "available",
+          "verified": true,
+          "supports": [
+            "read_selection",
+            "read_range",
+            "read_formula",
+            "write_value",
+            "write_formula",
+            "save",
+            "save_as"
+          ],
+          "limits": "isolated hidden-instance smoke; not yet exposed via Gateway/MCP tool surface"
+        },
+        {
+          "adapter_id": "cua-uia",
+          "kind": "cua",
+          "status": "planned",
+          "verified": false,
+          "supports": [
+            "observe"
+          ],
+          "limits": "fallback for non-COM dialogs"
+        }
+      ],
+      "capabilities": [
+        "selection_read",
+        "range_read",
+        "formula_value_distinct",
+        "write_formula",
+        "revision_fence",
+        "save_verify"
+      ],
+      "evidence": [
+        "docs/v3/runs/v3-office-com-2026-12-24.json"
+      ],
+      "known_limits": [
+        "not wired to Gateway/MCP/UI yet",
+        "no user-open document or PowerPoint/PDF test yet"
+      ],
+      "fallback_order": [
+        "office-excel",
+        "cua-uia"
+      ],
+      "verified_on": "2026-12-24",
+      "notes": "real isolated COM smoke: formula 27000 -> 45000, saved xlsx"
+    },
+    {
+      "schema_version": 1,
+      "app_id": "explorer",
+      "display_name": "File Explorer (文件资源管理器)",
+      "executables": [
+        "explorer.exe"
+      ],
+      "frameworks": [
+        "win32",
+        "uia"
+      ],
+      "coverage": "A",
+      "coverage_label": "structured direct (verified)",
+      "target_coverage": "A",
+      "status": "verified",
+      "adapters": [
+        {
+          "adapter_id": "cua-uia",
+          "kind": "cua",
+          "status": "available",
+          "verified": true,
+          "supports": [
+            "observe",
+            "invoke",
+            "type_text",
+            "verify",
+            "mkdir"
+          ],
+          "limits": "folder creation path verified only"
+        }
+      ],
+      "capabilities": [
+        "create_folder",
+        "verify_directory"
+      ],
+      "evidence": [
+        "docs/v2/real-e2e-explorer-2026-12-23.json"
+      ],
+      "known_limits": [
+        "arbitrary file operations not yet verified"
+      ],
+      "fallback_order": [
+        "cua-uia"
+      ],
+      "verified_on": "2026-12-23",
+      "notes": ""
+    },
+    {
+      "schema_version": 1,
+      "app_id": "managed-browser",
+      "display_name": "Managed Browser (Playwright temp profile)",
+      "executables": [],
+      "frameworks": [
+        "browser",
+        "playwright",
+        "dom"
+      ],
+      "coverage": "B",
+      "coverage_label": "dedicated adapter (verified)",
+      "target_coverage": "B",
+      "status": "verified",
+      "adapters": [
+        {
+          "adapter_id": "browser-playwright",
+          "kind": "browser",
+          "status": "available",
+          "verified": true,
+          "supports": [
+            "observe",
+            "set_value",
+            "invoke",
+            "verify",
+            "submit_confirm"
+          ],
+          "limits": "managed temporary profile; localhost fixture verified only"
+        }
+      ],
+      "capabilities": [
+        "dom_observe",
+        "form_set_value",
+        "submit_with_confirmation"
+      ],
+      "evidence": [
+        "docs/v2/real-e2e-browser-2026-12-23.json"
+      ],
+      "known_limits": [
+        "localhost fixture only; real external sites not verified",
+        "never attaches to user profile/cookies"
+      ],
+      "fallback_order": [
+        "browser-playwright"
+      ],
+      "verified_on": "2026-12-23",
+      "notes": ""
+    },
+    {
+      "schema_version": 1,
+      "app_id": "notepad",
+      "display_name": "Notepad (记事本)",
+      "executables": [
+        "notepad.exe"
+      ],
+      "frameworks": [
+        "win32",
+        "uia"
+      ],
+      "coverage": "A",
+      "coverage_label": "structured direct (verified)",
+      "target_coverage": "A",
+      "status": "verified",
+      "adapters": [
+        {
+          "adapter_id": "cua-uia",
+          "kind": "cua",
+          "status": "available",
+          "verified": true,
+          "supports": [
+            "observe",
+            "read",
+            "set_value",
+            "type_text",
+            "press_key",
+            "verify"
+          ],
+          "limits": "structured Notepad path only; not arbitrary editors"
+        }
+      ],
+      "capabilities": [
+        "read_document",
+        "replace_text",
+        "save_file",
+        "read_back_verify"
+      ],
+      "evidence": [
+        "docs/v2/real-e2e-2026-12-23.json",
+        "docs/v2/real-e2e-save3-2026-12-23.json"
+      ],
+      "known_limits": [
+        "Notepad only; other editors not verified",
+        "admin/non-interactive desktop not covered"
+      ],
+      "fallback_order": [
+        "cua-uia"
+      ],
+      "verified_on": "2026-12-23",
+      "notes": "V2/V3 structured replace, save x3 and read-back verified"
+    },
+    {
+      "schema_version": 1,
+      "app_id": "paint",
+      "display_name": "Paint",
+      "executables": [
+        "mspaint.exe"
+      ],
+      "frameworks": [
+        "win32",
+        "uia",
+        "custom-canvas"
+      ],
+      "coverage": "C",
+      "coverage_label": "visual fallback / best-effort",
+      "target_coverage": "C",
+      "status": "planned",
+      "adapters": [
+        {
+          "adapter_id": "cua-uia",
+          "kind": "cua",
+          "status": "planned",
+          "verified": false,
+          "supports": [
+            "observe",
+            "invoke"
+          ],
+          "limits": "canvas area may need visual fallback"
+        },
+        {
+          "adapter_id": "visual-fallback",
+          "kind": "visual",
+          "status": "planned",
+          "verified": false,
+          "supports": [
+            "screenshot_grounding"
+          ],
+          "limits": "not built yet"
+        }
+      ],
+      "capabilities": [
+        "tool_select",
+        "canvas_draw"
+      ],
+      "evidence": [],
+      "known_limits": [
+        "canvas strokes not verified"
+      ],
+      "fallback_order": [
+        "cua-uia",
+        "visual-fallback"
+      ],
+      "verified_on": "",
+      "notes": ""
+    },
+    {
+      "schema_version": 1,
+      "app_id": "vlc",
+      "display_name": "VLC media player",
+      "executables": [
+        "vlc.exe"
+      ],
+      "frameworks": [
+        "qt",
+        "win32",
+        "uia"
+      ],
+      "coverage": "C",
+      "coverage_label": "visual fallback / best-effort",
+      "target_coverage": "C",
+      "status": "planned",
+      "adapters": [
+        {
+          "adapter_id": "cua-uia",
+          "kind": "cua",
+          "status": "planned",
+          "verified": false,
+          "supports": [
+            "observe",
+            "invoke"
+          ],
+          "limits": "Qt accessibility env may be needed"
+        },
+        {
+          "adapter_id": "visual-fallback",
+          "kind": "visual",
+          "status": "planned",
+          "verified": false,
+          "supports": [
+            "screenshot_grounding"
+          ],
+          "limits": "not built yet"
+        }
+      ],
+      "capabilities": [
+        "open_media",
+        "playback_control"
+      ],
+      "evidence": [],
+      "known_limits": [
+        "no VLC acceptance run yet"
+      ],
+      "fallback_order": [
+        "cua-uia",
+        "visual-fallback"
+      ],
+      "verified_on": "",
+      "notes": ""
+    },
+    {
+      "schema_version": 1,
+      "app_id": "vscode",
+      "display_name": "Visual Studio Code",
+      "executables": [
+        "code.exe"
+      ],
+      "frameworks": [
+        "electron",
+        "chromium",
+        "uia"
+      ],
+      "coverage": "C",
+      "coverage_label": "visual fallback / best-effort",
+      "target_coverage": "B",
+      "status": "planned",
+      "adapters": [
+        {
+          "adapter_id": "electron-cdp",
+          "kind": "electron-cdp",
+          "status": "planned",
+          "verified": false,
+          "supports": [
+            "observe",
+            "act"
+          ],
+          "limits": "not built yet"
+        },
+        {
+          "adapter_id": "cua-uia",
+          "kind": "cua",
+          "status": "planned",
+          "verified": false,
+          "supports": [
+            "observe"
+          ],
+          "limits": "Electron accessibility may be partial"
+        },
+        {
+          "adapter_id": "visual-fallback",
+          "kind": "visual",
+          "status": "planned",
+          "verified": false,
+          "supports": [
+            "screenshot_grounding"
+          ],
+          "limits": "not built yet"
+        }
+      ],
+      "capabilities": [
+        "editor_text",
+        "terminal",
+        "command_palette"
+      ],
+      "evidence": [],
+      "known_limits": [
+        "no VS Code acceptance run yet"
+      ],
+      "fallback_order": [
+        "electron-cdp",
+        "cua-uia",
+        "visual-fallback"
+      ],
+      "verified_on": "",
+      "notes": ""
+    },
+    {
+      "schema_version": 1,
+      "app_id": "windows-settings",
+      "display_name": "Windows Settings",
+      "executables": [
+        "systemsettings.exe"
+      ],
+      "frameworks": [
+        "uwp",
+        "uia"
+      ],
+      "coverage": "C",
+      "coverage_label": "visual fallback / best-effort",
+      "target_coverage": "B",
+      "status": "planned",
+      "adapters": [
+        {
+          "adapter_id": "cua-uia",
+          "kind": "cua",
+          "status": "planned",
+          "verified": false,
+          "supports": [
+            "observe",
+            "invoke"
+          ],
+          "limits": "not yet verified"
+        },
+        {
+          "adapter_id": "visual-fallback",
+          "kind": "visual",
+          "status": "planned",
+          "verified": false,
+          "supports": [
+            "screenshot_grounding"
+          ],
+          "limits": "not built yet"
+        }
+      ],
+      "capabilities": [
+        "navigate",
+        "toggle",
+        "verify"
+      ],
+      "evidence": [],
+      "known_limits": [
+        "no Settings E2E yet"
+      ],
+      "fallback_order": [
+        "cua-uia",
+        "visual-fallback"
+      ],
+      "verified_on": "",
+      "notes": ""
+    },
+    {
+      "schema_version": 1,
+      "app_id": "word",
+      "display_name": "Microsoft Word",
+      "executables": [
+        "winword.exe"
+      ],
+      "frameworks": [
+        "office-com",
+        "win32"
+      ],
+      "coverage": "B",
+      "coverage_label": "dedicated adapter (verified)",
+      "target_coverage": "B",
+      "status": "isolated-verified",
+      "adapters": [
+        {
+          "adapter_id": "office-word",
+          "kind": "office",
+          "status": "available",
+          "verified": true,
+          "supports": [
+            "read_document",
+            "read_selection",
+            "replace_paragraph",
+            "insert_table",
+            "save",
+            "save_as"
+          ],
+          "limits": "isolated hidden-instance smoke; not yet exposed via Gateway/MCP tool surface"
+        },
+        {
+          "adapter_id": "cua-uia",
+          "kind": "cua",
+          "status": "planned",
+          "verified": false,
+          "supports": [
+            "observe"
+          ],
+          "limits": "fallback for non-COM dialogs"
+        }
+      ],
+      "capabilities": [
+        "paragraphs_headings_read",
+        "tables_read",
+        "replace_paragraph",
+        "insert_table",
+        "save_verify"
+      ],
+      "evidence": [
+        "docs/v3/runs/v3-office-com-2026-12-24.json"
+      ],
+      "known_limits": [
+        "not wired to Gateway/MCP/UI yet",
+        "no user-open document test yet"
+      ],
+      "fallback_order": [
+        "office-word",
+        "cua-uia"
+      ],
+      "verified_on": "2026-12-24",
+      "notes": "real isolated COM smoke: paragraph replace verified, 2x2 table, saved docx"
+    }
+  ]
+}

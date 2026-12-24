@@ -46,3 +46,13 @@ Synced from Aivela V3 round 3:
 - Shared suite after round 3: **92 tests passed** in Freefall (80 previous + 12 new). Aivela's full V3 suite (including Aivela-only live coordinator/turn loop) is 129 passed.
 
 Real Office COM smoke evidence lives in Aivela `docs/v3/runs/v3-office-com-2026-12-24.json` (isolated hidden Excel/Word instances; no user Office documents/processes touched/left). Office adapters are not yet wired into Gateway/MCP/journal/UI; EventStream is not yet wired into TaskControl watch.
+
+## Round 4 sync — Phase 0 app coverage foundation (2026-12-24)
+
+Synced from Aivela:
+- `src/freefall/computer_use/apps/` (profile, adapter protocol, builtin profiles, capability probe, registry)
+- `tests/test_v3_apps.py` (6 tests), `scripts/acceptance/v3_app_probe.py`
+- `docs/v3/app-profiles.json`, `docs/v3/app-coverage.json` (read-only generated coverage baseline; 12 profiles A3/B3/C5/D1)
+- Shared Office smoke evidence copied (`docs/v3/runs/v3-office-com-2026-12-24.json`) so profile evidence paths resolve in Freefall.
+
+Freefall shared suite after round 4: **98 tests passed**. Probe outputs are read-only: no user windows, screenshots or documents inspected. Aivela full suite: 135 passed.
