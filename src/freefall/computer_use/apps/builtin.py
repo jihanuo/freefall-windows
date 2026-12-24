@@ -11,6 +11,9 @@ from .profile import AdapterBinding, AppProfile, AppProfileStore
 OFFICE_SMOKE = "docs/v3/runs/v3-office-com-2026-12-24.json"
 OFFICE_GATEWAY_SMOKE = "docs/v3/runs/v3-office-gateway-2026-12-24.json"
 VISUAL_SMOKE = "docs/v3/runs/v3-visual-fallback-2026-12-24.json"
+VISUAL_TYPING_SMOKE = "docs/v3/runs/v3-visual-typing-2026-12-24.json"
+OMNIPARSER_PROBE = "docs/v3/runs/v3-omniparser-probe-2026-12-24.json"
+BROWSER_REALSITE_SMOKE = "docs/v3/runs/v3-browser-realsite-2026-12-24.json"
 
 
 def builtin_profiles() -> list[AppProfile]:
@@ -65,11 +68,14 @@ def builtin_profiles() -> list[AppProfile]:
             frameworks=("browser", "playwright", "dom"),
             coverage="B", target_coverage="B", status="verified",
             adapters=(AdapterBinding("browser-playwright", "browser", "available", True,
-                                     ("observe", "set_value", "invoke", "verify", "submit_confirm"),
-                                     "managed temporary profile; localhost form flow + authorized example.com page verified; never touches user profile"),),
-            capabilities=("dom_observe", "form_set_value", "submit_with_confirmation", "authorized_domain_policy"),
-            evidence=("docs/v2/real-e2e-browser-2026-12-23.json", "docs/v3/runs/v3-browser-authorized-2026-12-24.json"),
-            known_limits=("public example.com read/navigation guard only; authenticated accounts, complex forms, downloads/uploads and cross-origin frames not verified", "never attaches to user profile/cookies"),
+                                     ("observe", "set_value", "invoke", "verify", "submit_confirm", "iframe_same_origin_observe"),
+                                     "managed temporary profile; localhost login/iframe/download/upload/popup fixture + authorized example.com page verified; never touches user profile"),),
+            capabilities=("dom_observe", "form_set_value", "submit_with_confirmation", "authorized_domain_policy",
+                          "same_origin_iframe", "upload_refusal", "download_policy", "popup_guard",
+                          "document_tab_bound_tokens"),
+            evidence=("docs/v2/real-e2e-browser-2026-12-23.json", "docs/v3/runs/v3-browser-authorized-2026-12-24.json",
+                      BROWSER_REALSITE_SMOKE),
+            known_limits=("local fixture login form, same-origin iframe, download/upload policy and popup guard verified; no real external authenticated account, cross-origin frames are refused (not read), uploads are always refused and same-scope popups are closed", "never attaches to user profile/cookies"),
             fallback_order=("browser-playwright",), verified_on="2026-12-24",
         ),
         AppProfile(
@@ -188,15 +194,16 @@ def builtin_profiles() -> list[AppProfile]:
             coverage="C", target_coverage="C", status="isolated-verified",
             adapters=(
                 AdapterBinding("visual-ocr", "visual", "available", True,
-                               ("capture_region", "ocr_locate", "set_of_marks", "visual_click", "ocr_readback_verify"),
-                               "local PP-OCRv4 text marks on a synthetic custom-drawn Canvas window; explicit authorization required"),
+                               ("capture_region", "ocr_locate", "set_of_marks", "visual_click", "visual_type", "ocr_readback_verify", "icon_detect_optional"),
+                               "local PP-OCRv4 text marks + optional MIT icon_detect_v3; synthetic custom-drawn Canvas window; explicit authorization required"),
             ),
-            capabilities=("visual_locate", "visual_click", "ocr_readback_verify", "text_bearing_custom_drawn"),
-            evidence=(VISUAL_SMOKE,),
-            known_limits=("text-bearing custom-drawn controls only; icon-only/no-text controls need OmniParser v3 (not installed)",
+            capabilities=("visual_locate", "visual_click", "visual_type", "ocr_readback_verify",
+                          "text_bearing_custom_drawn", "icon_detect_optional"),
+            evidence=(VISUAL_SMOKE, VISUAL_TYPING_SMOKE, OMNIPARSER_PROBE),
+            known_limits=("text-bearing controls and OCR typing verified on a synthetic Tk Canvas; OmniParser v3 icon_detect_v3 (MIT, external weights, opt-in) verified on a synthetic image only; Florence-2 captions, icon-only third-party apps and visual scroll/hotkey not verified",
                           "explicit user authorization required (default off); sensitive OCR text redacted and refused"),
             fallback_order=("visual-ocr",), verified_on="2026-12-24",
-            notes="real isolated Tk Canvas + RapidOCR + Win32 click + OCR read-back through Gateway; zero UIA controls",
+            notes="real isolated Tk Canvas + RapidOCR + Win32 click/Unicode typing + OCR read-back through Gateway; optional OmniParser v3 MIT icon detector probe; zero UIA controls",
         ),
     ]
 

@@ -8,7 +8,7 @@ import json
 
 import pytest
 
-from freefall.computer_use.contracts import InvalidArguments, Refused, WindowKey
+from freefall.computer_use.contracts import InvalidArguments, Refused, StaleState, WindowKey
 from freefall.computer_use.drivers.browser import (
     BrowserAdapter,
     BrowserUrlPolicy,
@@ -84,8 +84,23 @@ def test_navigation_and_download_policy_are_rechecked():
         p.check_download("https://example.com/file.zip")
     p2 = BrowserUrlPolicy(authorized_domains=["example.com"], allow_downloads=True)
     p2.check_download("https://example.com/file.zip")
+    # With downloads allowed, the download URL still has to satisfy the URL policy.
+    with pytest.raises(Refused):
+        p2.check_download("https://evil.test/file.zip")
+    with pytest.raises(Refused):
+        p2.check_download("file:///C:/Windows/win.ini")
+    p2b = BrowserUrlPolicy(authorized_domains=["example.com"], allow_downloads=True, allow_loopback=False)
+    with pytest.raises(Refused):
+        p2b.check_download("http://127.0.0.1:8000/file.zip")
     d = p2.describe()
     assert d["authorized_domains"] == ["example.com"] and d["allow_downloads"] is True
+    # The default loopback policy allows loopback downloads only when enabled.
+    p3 = BrowserUrlPolicy(allow_downloads=True)
+    p3.check_download("http://127.0.0.1:8000/file.txt")
+    with pytest.raises(Refused):
+        p3.check_download("https://example.com/file.txt")
+    with pytest.raises(Refused):
+        p3.check_download("")
 
 
 def test_browser_adapter_validates_with_its_policy_and_default_preserves_v2():
@@ -163,7 +178,10 @@ class _FakeLocator:
         self.page = page
 
     async def click(self, timeout=0):
-        self.page.url = self.page.next_url
+        if self.page.next_url is not None:
+            self.page.url = self.page.next_url
+        if self.page.next_doc_id is not None:
+            self.page.doc_id = self.page.next_doc_id
 
     async def fill(self, value, timeout=0):
         pass
@@ -176,12 +194,24 @@ class _FakeLocator:
 
 
 class _FakePage:
-    def __init__(self, url, next_url):
+    def __init__(self, url="https://example.com/start", next_url=None, doc_id="doc-1", next_doc_id=None):
         self.url = url
         self.next_url = next_url
+        self.doc_id = doc_id
+        self.next_doc_id = next_doc_id
+        self.frame_doc_id = "doc-frame-1"
+        self.frame_url = "https://example.com/frame"
+        self.elements: list[dict] = []
+        self.closed = False
+
+    def is_closed(self):
+        return self.closed
 
     def locator(self, selector):
         return _FakeLocator(self)
+
+    async def title(self):
+        return "Fake"
 
     async def wait_for_load_state(self, state, timeout=0):
         pass
@@ -189,31 +219,146 @@ class _FakePage:
     async def wait_for_timeout(self, ms):
         pass
 
+    def _frames(self):
+        return [
+            {"frame_path": [], "url": self.url, "doc_id": self.doc_id},
+            {"frame_path": [0], "url": self.frame_url, "doc_id": self.frame_doc_id},
+        ]
+
+    async def evaluate(self, script, arg=None):
+        base = {
+            "url": self.url,
+            "title": "Fake",
+            "doc_id": self.doc_id,
+            "frames": self._frames(),
+            "blocked_frames": [],
+        }
+        if arg is None:
+            return base
+        base["elements"] = list(self.elements)
+        return base
+
+
+_KEY = WindowKey(platform="browser", desktop_session="1", pid=0, process_start="p",
+                 native_window_id="managed-page-1", lifecycle=1)
+
+
+def _bind_token(adapter, page, *, url=None, doc_id=None, frame_path=None, doc_revision=None):
+    url = url or page.url
+    doc_id = doc_id or page.doc_id
+    adapter._document_id = doc_id
+    adapter._document_revision = doc_revision if doc_revision is not None else adapter._document_revision + 1
+    adapter._last_doc_url = url
+    adapter._tab_id = adapter._tab_id or "tab-unit"
+    token = f"tok-{len(adapter._tokens) + 1}"
+    adapter._tokens[token] = {
+        "page": page,
+        "tab_id": adapter._tab_id,
+        "tab_revision": adapter._tab_revision,
+        "document_id": doc_id,
+        "document_revision": adapter._document_revision,
+        "frame_path": list(frame_path or []),
+        "frame_doc_id": page.frame_doc_id if frame_path else doc_id,
+        "index": 0,
+        "role": "Button",
+        "name": "Go",
+        "automation_id": "",
+        "input_type": "",
+        "upload": False,
+        "url": url,
+    }
+    return token
+
 
 def test_navigation_after_action_leaves_scope_resets_session_and_stays_in_scope_updates_url():
     policy = BrowserUrlPolicy(authorized_domains=["example.com"])
-    key = WindowKey(platform="browser", desktop_session="1", pid=0, process_start="p",
-                    native_window_id="managed-page-1", lifecycle=1)
 
     async def go():
         adapter = BrowserAdapter(url_policy=policy, executable_path="x")
         adapter._page = _FakePage("https://example.com/start", "https://iana.org/help")
-        adapter._key = key
-        adapter._tokens = {"tok": 0}
+        adapter._key = _KEY
         adapter._last_url = "https://example.com/start"
+        tok = _bind_token(adapter, adapter._page)
         with pytest.raises(Refused):
-            await adapter.invoke(key, {"element_token": "tok"}, "click", {})
+            await adapter.invoke(_KEY, {"element_token": tok}, "click", {})
         # Whole temporary session dropped: page unreachable, denied event recorded.
         assert adapter._page is None and adapter._key is None and adapter._tokens == {}
         assert any("navigation left the authorized browser scope" in e["reason"] for e in policy.denied_events)
-        # A same-domain navigation is allowed and updates the last url.
+        # A same-domain navigation is allowed, updates the last url and
+        # invalidates the old element token (document changed).
         adapter2 = BrowserAdapter(url_policy=policy, executable_path="x")
-        adapter2._page = _FakePage("https://example.com/start", "https://example.com/next?x=1")
-        adapter2._key = key
-        adapter2._tokens = {"tok": 0}
+        adapter2._page = _FakePage("https://example.com/start", "https://example.com/next?x=1",
+                                   doc_id="doc-1", next_doc_id="doc-2")
+        adapter2._key = _KEY
         adapter2._last_url = "https://example.com/start"
-        out = await adapter2.invoke(key, {"element_token": "tok"}, "click", {})
+        tok2 = _bind_token(adapter2, adapter2._page)
+        out = await adapter2.invoke(_KEY, {"element_token": tok2}, "click", {})
         assert out["ok"] is True and adapter2._last_url == "https://example.com/next?x=1"
         assert adapter2._page is not None
+        with pytest.raises(StaleState):
+            await adapter2.invoke(_KEY, {"element_token": tok2}, "click", {})
+
+    asyncio.run(go())
+
+
+def test_observation_exposes_document_tab_and_frame_identity_and_invalidates_tokens():
+    policy = BrowserUrlPolicy(authorized_domains=["example.com"])
+
+    async def go():
+        adapter = BrowserAdapter(url_policy=policy, executable_path="x")
+        page = _FakePage("https://example.com/start", doc_id="doc-main-1")
+        page.elements = [
+            {
+                "index": 0, "role": "Button", "name": "Go", "automation_id": "go",
+                "frame_path": [], "frame_url": page.url, "doc_id": "doc-main-1",
+                "actions": ["invoke"], "secure": False, "value": None, "checked": None,
+                "enabled": True, "frame": [0, 0, 10, 10], "inputType": "", "upload": False,
+            },
+            {
+                "index": 0, "role": "Edit", "name": "Frame note", "automation_id": "frame-note",
+                "frame_path": [0], "frame_url": page.frame_url, "doc_id": "doc-frame-1",
+                "actions": ["set_value", "type_text"], "secure": False, "value": "x",
+                "checked": None, "enabled": True, "frame": [0, 0, 20, 20], "inputType": "", "upload": False,
+            },
+        ]
+        adapter._page = page
+        adapter._key = _KEY
+        adapter._tab_id = "tab-unit"
+        adapter._last_url = page.url
+        obs = await adapter.observe_window(_KEY)
+        assert obs.complete
+        extra = obs.extra
+        assert extra["tab_id"] == "tab-unit" and extra["tab_revision"] == 0
+        assert extra["document_id"] == "doc-main-1" and extra["document_revision"] == 1
+        assert [f["frame_path"] for f in extra["frames"]] == [[], [0]]
+        frame_el = next(e for e in obs.elements if e["name"] == "Frame note")
+        assert frame_el["frame_path"] == [0] and frame_el["document_id"] == "doc-frame-1"
+        main_el = next(e for e in obs.elements if e["name"] == "Go")
+        main_token = main_el["element_token"]
+        rev1 = obs.handle.tree_revision
+
+        # Reload of the same URL gives a new document id -> tokens stale.
+        page.doc_id = "doc-main-2"
+        with pytest.raises(StaleState):
+            await adapter.invoke(_KEY, {"element_token": main_token}, "click", {})
+        obs2 = await adapter.observe_window(_KEY)
+        assert obs2.extra["document_revision"] > extra["document_revision"]
+        assert obs2.handle.tree_revision > rev1
+        assert obs2.extra["document_id"] == "doc-main-2"
+
+        # Same-origin frame reload only changes the frame document id ->
+        # frame-bound token is stale, main token survives until re-observe.
+        frame_el2 = next(e for e in obs2.elements if e["name"] == "Frame note")
+        frame_token2 = frame_el2["element_token"]
+        page.frame_doc_id = "doc-frame-2"
+        with pytest.raises(StaleState):
+            await adapter.invoke(_KEY, {"element_token": frame_token2}, "set_value", {"value": "y"})
+
+        # Tab change (new tab observed / tab revision bump) -> stale.
+        obs3 = await adapter.observe_window(_KEY)
+        main_el3 = next(e for e in obs3.elements if e["name"] == "Go")
+        adapter._tab_revision += 1
+        with pytest.raises(StaleState):
+            await adapter.invoke(_KEY, {"element_token": main_el3["element_token"]}, "click", {})
 
     asyncio.run(go())

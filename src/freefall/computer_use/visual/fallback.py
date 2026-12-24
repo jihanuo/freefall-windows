@@ -75,6 +75,7 @@ class VisualFallback:
         capture: ScreenCapture | None = None,
         ocr: OcrEngine | None = None,
         executor: Any = None,
+        icon_detector: Any = None,
         max_marks: int = 30,
         ttl_s: float = 10.0,
         clock=time.monotonic,
@@ -83,6 +84,7 @@ class VisualFallback:
         self.capture = capture
         self.ocr = ocr
         self.executor = executor
+        self.icon_detector = icon_detector
         self.max_marks = max(1, min(int(max_marks), 60))
         self.ttl_s = max(0.2, float(ttl_s))
         self.clock = clock
@@ -102,7 +104,21 @@ class VisualFallback:
     def can_click(self) -> bool:
         return bool(self.available() and self.executor is not None and self.executor.available())
 
+    def _omniparser(self) -> dict:
+        if self.icon_detector is not None:
+            desc = getattr(self.icon_detector, "describe", None)
+            if callable(desc):
+                try:
+                    info = desc()
+                    if isinstance(info, dict):
+                        return info
+                except Exception:  # noqa: BLE001
+                    pass
+        return omniparser_v3_status()
+
     def describe(self) -> dict:
+        omni = self._omniparser()
+        icon_ready = bool(omni.get("available")) if self.icon_detector is not None else False
         out: dict = {
             "available": self.available(),
             "can_click": self.can_click(),
@@ -110,9 +126,10 @@ class VisualFallback:
             "executor": self.executor.describe() if self.executor is not None else None,
             "max_marks": self.max_marks,
             "ttl_s": self.ttl_s,
-            "omniparser_v3": omniparser_v3_status(),
+            "omniparser_v3": omni,
+            "icon_detection_gate": icon_ready,
             "raw_pixels_leave_module": False,
-            "blocked_controls": ["icon-only/no-text controls (OmniParser v3 pending)"],
+            "blocked_controls": [] if icon_ready else ["icon-only/no-text controls (OmniParser v3 opt-in not enabled)"],
         }
         return out
 
@@ -141,7 +158,18 @@ class VisualFallback:
         except CaptureError:
             raise
         origin = (b.x, b.y)
-        regions = detect_regions(cap.image, self.ocr, origin=origin, max_regions=self.max_marks * 2)
+        icon_det = None
+        if self.icon_detector is not None:
+            try:
+                av = getattr(self.icon_detector, "available", None)
+                if callable(av) and av():
+                    icon_det = self.icon_detector
+            except Exception:  # noqa: BLE001
+                icon_det = None
+        regions = detect_regions(
+            cap.image, self.ocr, origin=origin, max_regions=self.max_marks * 2,
+            icon_detector=icon_det,
+        )
         q = None
         if isinstance(query, str) and query.strip():
             q = query.strip().casefold()
@@ -168,7 +196,7 @@ class VisualFallback:
             fused=tuple(fused),
             ocr_engine=str(getattr(self.ocr, "name", "ocr")),
             query=q,
-            omniparser=omniparser_v3_status(),
+            omniparser=self._omniparser(),
         )
         with self._lock:
             self._prune_locked(now_s)
@@ -244,6 +272,60 @@ class VisualFallback:
         if isinstance(result, dict):
             out.update({k: v for k, v in result.items() if k != "point"})
         # The capture is consumed by one click; a later action must re-locate.
+        with self._lock:
+            self._sessions.pop(str(window_id), None)
+        return out
+
+    def type_text(
+        self,
+        *,
+        window_id: str,
+        mark_id: str,
+        expected_revision: int,
+        text: str,
+        window_key: str,
+        window_bounds: Any,
+        now: float | None = None,
+    ) -> dict:
+        """Focus one visual mark with a click, then type Unicode text into it."""
+        if self.executor is None or not self.executor.available():
+            raise VisualUnavailableError("no visual click executor is available")
+        if not callable(getattr(self.executor, "type_text", None)):
+            raise VisualUnavailableError("the visual executor does not support typing")
+        if not isinstance(text, str) or not text or len(text) > 200:
+            raise ValueError("text must be 1..200 characters")
+        if any(ord(ch) < 32 or ord(ch) == 127 for ch in text):
+            raise ValueError("text must not contain control characters")
+        session, mark = self.validate_target(
+            window_id=window_id, mark_id=mark_id, expected_revision=expected_revision, now=now
+        )
+        if mark.sensitive:
+            raise VisualPolicyError("sensitive visual targets cannot be typed into")
+        if str(window_key) != session.window_key:
+            raise VisualStaleError("the target window identity changed since capture; locate again")
+        if tuple(Bounds.from_tuple(window_bounds).as_tuple()) != session.window_bounds:
+            raise VisualStaleError("the target window bounds changed since capture; locate again")
+        point = mark.center
+        try:
+            click_result = self.executor.click(
+                point, hwnd=session.window_hwnd, pid=session.window_pid,
+                window_bounds=session.window_bounds,
+            )
+            self.sleep(0.08)
+            typed = self.executor.type_text(
+                text, hwnd=session.window_hwnd, pid=session.window_pid,
+                window_bounds=session.window_bounds,
+            )
+        except VisualStaleError:
+            raise
+        except (VisualPolicyError, VisualExecutorError) as exc:
+            raise VisualPolicyError(str(exc)[:200]) from exc
+        out = {"ok": True, "mark_id": mark.mark_id, "point": list(point),
+               "typed_length": len(text), "coordinate_space": "global_physical_px"}
+        if isinstance(click_result, dict) and "backend" in click_result:
+            out["click_backend"] = click_result["backend"]
+        if isinstance(typed, dict):
+            out.update({k: v for k, v in typed.items() if k not in ("point", "text")})
         with self._lock:
             self._sessions.pop(str(window_id), None)
         return out

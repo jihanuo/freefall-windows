@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-24T14:36:08",
+  "generated_at": "2026-12-24T16:18:28",
   "platform": {
     "system": "Windows",
     "release": "11",
@@ -81,29 +81,35 @@
             "ocr_locate",
             "set_of_marks",
             "visual_click",
-            "ocr_readback_verify"
+            "visual_type",
+            "ocr_readback_verify",
+            "icon_detect_optional"
           ],
-          "limits": "local PP-OCRv4 text marks on a synthetic custom-drawn Canvas window; explicit authorization required"
+          "limits": "local PP-OCRv4 text marks + optional MIT icon_detect_v3; synthetic custom-drawn Canvas window; explicit authorization required"
         }
       ],
       "capabilities": [
         "visual_locate",
         "visual_click",
+        "visual_type",
         "ocr_readback_verify",
-        "text_bearing_custom_drawn"
+        "text_bearing_custom_drawn",
+        "icon_detect_optional"
       ],
       "evidence": [
-        "docs/v3/runs/v3-visual-fallback-2026-12-24.json"
+        "docs/v3/runs/v3-visual-fallback-2026-12-24.json",
+        "docs/v3/runs/v3-visual-typing-2026-12-24.json",
+        "docs/v3/runs/v3-omniparser-probe-2026-12-24.json"
       ],
       "known_limits": [
-        "text-bearing custom-drawn controls only; icon-only/no-text controls need OmniParser v3 (not installed)",
+        "text-bearing controls and OCR typing verified on a synthetic Tk Canvas; OmniParser v3 icon_detect_v3 (MIT, external weights, opt-in) verified on a synthetic image only; Florence-2 captions, icon-only third-party apps and visual scroll/hotkey not verified",
         "explicit user authorization required (default off); sensitive OCR text redacted and refused"
       ],
       "fallback_order": [
         "visual-ocr"
       ],
       "verified_on": "2026-12-24",
-      "notes": "real isolated Tk Canvas + RapidOCR + Win32 click + OCR read-back through Gateway; zero UIA controls"
+      "notes": "real isolated Tk Canvas + RapidOCR + Win32 click/Unicode typing + OCR read-back through Gateway; optional OmniParser v3 MIT icon detector probe; zero UIA controls"
     },
     {
       "schema_version": 1,
@@ -302,23 +308,30 @@
             "set_value",
             "invoke",
             "verify",
-            "submit_confirm"
+            "submit_confirm",
+            "iframe_same_origin_observe"
           ],
-          "limits": "managed temporary profile; localhost form flow + authorized example.com page verified; never touches user profile"
+          "limits": "managed temporary profile; localhost login/iframe/download/upload/popup fixture + authorized example.com page verified; never touches user profile"
         }
       ],
       "capabilities": [
         "dom_observe",
         "form_set_value",
         "submit_with_confirmation",
-        "authorized_domain_policy"
+        "authorized_domain_policy",
+        "same_origin_iframe",
+        "upload_refusal",
+        "download_policy",
+        "popup_guard",
+        "document_tab_bound_tokens"
       ],
       "evidence": [
         "docs/v2/real-e2e-browser-2026-12-23.json",
-        "docs/v3/runs/v3-browser-authorized-2026-12-24.json"
+        "docs/v3/runs/v3-browser-authorized-2026-12-24.json",
+        "docs/v3/runs/v3-browser-realsite-2026-12-24.json"
       ],
       "known_limits": [
-        "public example.com read/navigation guard only; authenticated accounts, complex forms, downloads/uploads and cross-origin frames not verified",
+        "local fixture login form, same-origin iframe, download/upload policy and popup guard verified; no real external authenticated account, cross-origin frames are refused (not read), uploads are always refused and same-scope popups are closed",
         "never attaches to user profile/cookies"
       ],
       "fallback_order": [

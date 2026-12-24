@@ -208,6 +208,7 @@ class FakeOcr:
     def __init__(self, lines):
         self.lines = list(lines)
         self.done = False
+        self.typed = ""
         self.calls = 0
 
     def available(self):
@@ -221,6 +222,8 @@ class FakeOcr:
         out = [line for line in self.lines if not (line.text == "Done" and not self.done)]
         if self.done:
             out.append(OcrLine("Done", (110, 110, 50, 18), 0.96))
+        if self.typed:
+            out.append(OcrLine(f"Typed: {self.typed}", (125, 160, 100, 20), 0.95))
         return out
 
 
@@ -230,6 +233,7 @@ class FakeExecutor:
     def __init__(self, ocr=None, allowed_point=None):
         self.available = lambda: True
         self.clicks = []
+        self.typed = []
         self.ocr = ocr
         self.allowed_point = allowed_point
 
@@ -243,6 +247,12 @@ class FakeExecutor:
         if self.ocr is not None:
             self.ocr.done = True
         return {"ok": True, "backend": "fake-mouse"}
+
+    def type_text(self, text, *, hwnd, pid, window_bounds):
+        self.typed.append({"text": text, "hwnd": hwnd, "pid": pid, "bounds": tuple(window_bounds)})
+        if self.ocr is not None:
+            self.ocr.typed = text
+        return {"ok": True, "backend": "fake-keyboard", "typed_length": len(text)}
 
 
 def make_visual(lines=None, executor=None, *, ttl_s=10.0, clock=None):
@@ -262,6 +272,46 @@ def make_visual(lines=None, executor=None, *, ttl_s=10.0, clock=None):
         clock=clock or time.monotonic,
     )
     return fallback, ocr, ex
+
+
+class FakeIconDetector:
+    name = "omniparser-icon_detect_v3"
+
+    def available(self):
+        return True
+
+    def describe(self):
+        return {"available": True, "engine": "fake-icon", "license": "MIT"}
+
+    def detect(self, image, *, origin=(0, 0), max_regions=40):
+        return [VisualRegion("icon_1", "icon", "icon",
+                             (origin[0] + 60, origin[1] + 30, 40, 30), 0.9,
+                             "omniparser-icon_detect_v3")]
+
+
+def test_visual_fallback_optional_icon_detector_adds_icon_marks():
+    fallback, ocr, ex = make_visual()
+    fallback.icon_detector = FakeIconDetector()
+    session = fallback.locate(
+        window_id="w1", window_key="k", window_hwnd="1", window_pid=1,
+        bounds=(100, 100, 240, 120), structured_entities=[], authorized=True,
+    )
+    icons = [m for m in session.marks if m.kind == "icon"]
+    assert len(icons) == 1 and icons[0].source == "omniparser-icon_detect_v3"
+    assert icons[0].bbox == (160, 130, 40, 30)
+    assert session.omniparser["available"] is True
+    desc = fallback.describe()
+    assert desc["icon_detection_gate"] is True
+    assert desc["blocked_controls"] == []
+    # Without the detector the same capture has no icon-only mark and reports blocked.
+    fallback2, _, _ = make_visual()
+    s2 = fallback2.locate(
+        window_id="w1", window_key="k", window_hwnd="1", window_pid=1,
+        bounds=(100, 100, 240, 120), structured_entities=[], authorized=True,
+    )
+    assert not any(m.kind == "icon" for m in s2.marks)
+    assert fallback2.describe()["icon_detection_gate"] is False
+    assert fallback2.describe()["blocked_controls"]
 
 
 def test_visual_fallback_locate_click_verify_and_stale_ttl():
@@ -441,6 +491,81 @@ def test_gateway_visual_locate_act_journal_sensitive_refusal_and_readback():
         unv = await gw.visual_act(_vctx(), window_id=wid, mark_id=run2["mark_id"],
                                   expected_capture_revision=loc2["capture_revision"])
         assert unv["status"] == "executed_unverified" and unv["effect"] == "unconfirmed"
+
+    run(go())
+
+
+def test_gateway_visual_type_journal_sensitive_and_readback():
+    async def go():
+        prepared, emitted, events = [], [], []
+
+        def prepare(rec):
+            prepared.append({**rec, "args": dict(rec["args"]), "visual": dict(rec["visual"])})
+
+        fallback, ocr, ex = make_visual()
+        gw = ComputerUseGateway(
+            OneWindowDriver(),
+            authorize=lambda task_id, revision: True,
+            authorize_write=lambda ctx: True,
+            on_prepare=prepare,
+            on_action=emitted.append,
+            on_presentation=events.append,
+            visual=fallback,
+            visual_authorized=True,
+        )
+        await gw.start()
+        loc = await gw.visual_locate(_vctx())
+        wid = loc["window_id"]
+        run_mark = next(m for m in loc["marks"] if m["label"] == "Run")
+        pwd_mark = next(m for m in loc["marks"] if m["sensitive"])
+
+        # Sensitive target is refused pending confirmation (no click/type/journal).
+        sens = await gw.visual_type(
+            _vctx(), window_id=wid, mark_id=pwd_mark["mark_id"],
+            expected_capture_revision=loc["capture_revision"], text="secret",
+        )
+        assert sens["status"] == "needs_confirmation" and sens["next"] == "ask_user"
+        assert not prepared and not ex.clicks and not ex.typed
+
+        # Invalid text is refused before any capture/click.
+        for bad in ("", "x" * 201, "line1\nline2", "tab\there"):
+            with pytest.raises(Exception):
+                await gw.visual_type(
+                    _vctx(), window_id=wid, mark_id=run_mark["mark_id"],
+                    expected_capture_revision=loc["capture_revision"], text=bad,
+                )
+        assert not ex.typed
+
+        # Normal mark: click to focus, Unicode typing, OCR read-back; journal stores length only.
+        out = await gw.visual_type(
+            _vctx(), window_id=wid, mark_id=run_mark["mark_id"],
+            expected_capture_revision=loc["capture_revision"], text="hello 你好",
+            verify={"text_contains": "hello"},
+        )
+        assert out["status"] == "verified" and out["effect"] == "confirmed", out
+        assert out["verification"]["source"] == "visual_ocr"
+        assert out["verification"]["matched_text"] == "Typed: hello 你好"
+        assert out["input"]["typed_length"] == 8 and out["input"]["backend"] == "fake-keyboard"
+        assert ex.clicks and ex.clicks[0]["point"] == (160, 150)
+        assert ex.typed == [{"text": "hello 你好", "hwnd": "777", "pid": 4321,
+                             "bounds": (100, 100, 240, 120)}]
+        assert len(prepared) == 1 and prepared[0]["action"] == "visual_type"
+        rec = prepared[0]
+        assert rec["args"] == {"action": "visual_type", "mark_id": run_mark["mark_id"],
+                               "label_length": 3, "text_length": 8}
+        assert rec["visual"]["coordinate_space"] == "global_physical_px"
+        assert rec["visual"]["text_length"] == 8
+        assert "hello" not in str(rec) and "你好" not in str(rec) and "image" not in str(rec)
+        assert emitted[-1]["status"] == "verified"
+        acts = [e for e in events if e["kind"].startswith("action.")]
+        assert [e["kind"] for e in acts] == ["action.started", "action.result"]
+        assert all(e["attempt_id"] == "att-v" for e in acts)
+        # The capture is consumed; replaying the revision is stale.
+        stale = await gw.visual_type(
+            _vctx(), window_id=wid, mark_id=run_mark["mark_id"],
+            expected_capture_revision=loc["capture_revision"], text="again",
+        )
+        assert stale["status"] == "stale" and len(ex.typed) == 1
 
     run(go())
 

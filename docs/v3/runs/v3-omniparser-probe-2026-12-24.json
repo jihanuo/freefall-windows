@@ -1,0 +1,412 @@
+{
+  "date": "2026-12-24",
+  "kind": "omniparser-v3-mit-detector-probe",
+  "probe_script": "scripts/acceptance/v3_omniparser_probe.py",
+  "policy": "only MIT icon_detect_v3; older AGPL icon_detect never downloaded or used",
+  "environment": {
+    "python": "3.12.16",
+    "platform": "Windows-11-10.0.26300-SP0",
+    "executable": "D:\\aivela\\.venv\\Scripts\\python.exe",
+    "repo_root": "D:\\aivela"
+  },
+  "network_probes": [
+    {
+      "name": "huggingface_icon_detect_v3_model_pt",
+      "url": "https://huggingface.co/microsoft/OmniParser-v2.0/resolve/main/icon_detect_v3/model.pt",
+      "timeout_s": 8,
+      "ok": true,
+      "http_status": 206,
+      "elapsed_ms": 1622.0,
+      "bytes_read": 1024,
+      "content_length": null,
+      "content_range": null
+    },
+    {
+      "name": "hf_mirror_icon_detect_v3_model_pt",
+      "url": "https://hf-mirror.com/microsoft/OmniParser-v2.0/resolve/main/icon_detect_v3/model.pt",
+      "timeout_s": 8,
+      "ok": false,
+      "error": "TimeoutError: The read operation timed out",
+      "elapsed_ms": 9397.9
+    },
+    {
+      "name": "modelscope_icon_detect_v3_files_api",
+      "url": "https://www.modelscope.cn/api/v1/models/microsoft/OmniParser-v2.0/repo/files?Revision=master&Root=icon_detect_v3",
+      "timeout_s": 15,
+      "ok": true,
+      "http_status": 200,
+      "elapsed_ms": 1533.1,
+      "bytes_read": 1024,
+      "content_length": "1251",
+      "content_range": null
+    },
+    {
+      "name": "modelscope_icon_detect_v3_model_pt",
+      "url": "https://www.modelscope.cn/api/v1/models/microsoft/OmniParser-v2.0/repo?Revision=master&FilePath=icon_detect_v3/model.pt",
+      "timeout_s": 15,
+      "ok": true,
+      "http_status": 206,
+      "elapsed_ms": 2198.6,
+      "bytes_read": 1024,
+      "content_length": "1024",
+      "content_range": "bytes 0-1023/281182680"
+    },
+    {
+      "name": "modelscope_icon_detect_v3_license",
+      "url": "https://www.modelscope.cn/api/v1/models/microsoft/OmniParser-v2.0/repo?Revision=master&FilePath=icon_detect_v3%2FLICENSE",
+      "timeout_s": 15,
+      "ok": true,
+      "http_status": 206,
+      "elapsed_ms": 1579.3,
+      "bytes_read": 1024,
+      "content_length": "1024",
+      "content_range": "bytes 0-1023/1073"
+    },
+    {
+      "name": "hf_mirror_icon_detect_v3_license",
+      "url": "https://hf-mirror.com/microsoft/OmniParser-v2.0/resolve/main/icon_detect_v3/LICENSE",
+      "timeout_s": 8,
+      "ok": true,
+      "http_status": 206,
+      "elapsed_ms": 2231.5,
+      "bytes_read": 1024,
+      "content_length": "1024",
+      "content_range": "bytes 0-1023/1073"
+    },
+    {
+      "name": "github_microsoft_omniparser",
+      "url": "https://github.com/microsoft/OmniParser",
+      "timeout_s": 8,
+      "ok": true,
+      "http_status": 206,
+      "elapsed_ms": 679.3,
+      "bytes_read": 1024,
+      "content_length": null,
+      "content_range": null
+    },
+    {
+      "name": "pypi_simple_torch",
+      "url": "https://pypi.org/simple/torch/",
+      "timeout_s": 8,
+      "ok": true,
+      "http_status": 206,
+      "elapsed_ms": 655.0,
+      "bytes_read": 1024,
+      "content_length": "1024",
+      "content_range": "bytes 0-1023/526061"
+    },
+    {
+      "name": "pytorch_cpu_index",
+      "url": "https://download.pytorch.org/whl/cpu/",
+      "timeout_s": 8,
+      "ok": false,
+      "error": "TimeoutError: The read operation timed out",
+      "elapsed_ms": 8530.7
+    },
+    {
+      "name": "pytorch_cpu_torch_2_9_1_cp312_win_whl",
+      "url": "https://download.pytorch.org/whl/cpu/torch-2.9.1%2Bcpu-cp312-cp312-win_amd64.whl",
+      "timeout_s": 8,
+      "ok": true,
+      "http_status": 206,
+      "elapsed_ms": 672.4,
+      "bytes_read": 1024,
+      "content_length": "1024",
+      "content_range": "bytes 0-1023/110856378"
+    },
+    {
+      "name": "example_com",
+      "url": "https://example.com",
+      "timeout_s": 8,
+      "ok": true,
+      "http_status": 206,
+      "elapsed_ms": 624.1,
+      "bytes_read": 577,
+      "content_length": "577",
+      "content_range": null
+    }
+  ],
+  "license_verification": {
+    "expected_license": "MIT",
+    "expected_license_sha256": "646f8936b8ddcd14e13e578ff6857e368780b0d1a4f6066bee89211923a373e2",
+    "agpl_icon_detect_downloaded_or_used": false,
+    "license_fetch": {
+      "url": "https://www.modelscope.cn/api/v1/models/microsoft/OmniParser-v2.0/repo?Revision=master&FilePath=icon_detect_v3%2FLICENSE",
+      "http_status": 200,
+      "bytes": 1073,
+      "sha256": "646f8936b8ddcd14e13e578ff6857e368780b0d1a4f6066bee89211923a373e2",
+      "sha256_matches_pinned": true,
+      "first_line": "MIT License",
+      "contains_mit_license_text": true,
+      "contains_microsoft_copyright": true,
+      "contains_permission_grant": true,
+      "text": "MIT License\n\nCopyright (c) Microsoft Corporation.\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE\n"
+    },
+    "license_cross_check": {
+      "url": "https://hf-mirror.com/microsoft/OmniParser-v2.0/resolve/main/icon_detect_v3/LICENSE",
+      "http_status": 200,
+      "bytes": 1073,
+      "sha256": "646f8936b8ddcd14e13e578ff6857e368780b0d1a4f6066bee89211923a373e2",
+      "matches_primary": true,
+      "sha256_matches_pinned": true
+    },
+    "model_card": {
+      "url": "https://www.modelscope.cn/api/v1/models/microsoft/OmniParser-v2.0/repo?Revision=master&FilePath=README.md",
+      "http_status": 200,
+      "bytes": 7820,
+      "sha256": "6ae154d65bfc2755703440be02acf63a37b741a1101b7c42b666da93a4ed2310",
+      "license_table_rows": [
+        "| `icon_detect` | YOLOv8 based interactable region detector ([Ultralytics](https://github.com/ultralytics/ultralytics)) | AGPL-3.0 |",
+        "| `icon_detect_v3` | YOLOv9-E based interactable region detector ([MultimediaTechLab/YOLO](https://github.com/MultimediaTechLab/YOLO), MIT) | MIT |",
+        "| `icon_caption` | Florence-2 based icon captioner | MIT |"
+      ],
+      "mentions_icon_detect_v3": true,
+      "mentions_mit": true,
+      "mentions_agpl_3_0": true,
+      "v3_row_is_mit": true,
+      "old_row_is_agpl": true,
+      "key_excerpt_lines": [
+        "This model hub includes a finetuned version of YOLOv8 and a finetuned Florence-2 base model on the above dataset respectively. It additionally includes `icon_detect_v3`, an MIT licensed interactable region detector finetuned from YOLOv9-E using the MIT licensed [MultimediaTechLab/YOLO](https://github.com/MultimediaTechLab/YOLO) implementation (see [New: MIT licensed detector weights](#new-mit-licensed-detector-weights-icon_detect_v3)). For more details of the models used and finetuning, please refer to the [paper](https://arxiv.org/abs/2408.00203).",
+        "# New: MIT licensed detector weights (`icon_detect_v3`)",
+        "The original `icon_detect` weights are finetuned from YOLOv8 and are therefore distributed under the AGPL-3.0 license, which is a blocker for many downstream users. We now additionally release `icon_detect_v3/model.pt`, an interactable region detector finetuned from YOLOv9-E on the same detection data and released under the **MIT license** (see `icon_detect_v3/LICENSE`).",
+        "The model is finetuned from YOLOv9-E using the [MultimediaTechLab/YOLO](https://github.com/MultimediaTechLab/YOLO) implementation, which is MIT licensed. This is what makes the permissive relicensing possible: unlike the Ultralytics YOLOv8 codebase behind `icon_detect`, neither the training code nor the resulting weights carry AGPL-3.0 obligations.",
+        "Pairing `icon_detect_v3` with `icon_caption` gives a fully MIT licensed OmniParser pipeline. `icon_detect` is still available and unchanged for users who are fine with AGPL-3.0.",
+        "model = torch.jit.load(\"icon_detect_v3/model.pt\", map_location=\"cpu\").eval()",
+        "| `icon_detect` | YOLOv8 based interactable region detector ([Ultralytics](https://github.com/ultralytics/ultralytics)) | AGPL-3.0 |",
+        "| `icon_detect_v3` | YOLOv9-E based interactable region detector ([MultimediaTechLab/YOLO](https://github.com/MultimediaTechLab/YOLO), MIT) | MIT |",
+        "Using `icon_detect_v3` together with `icon_caption` yields an OmniParser pipeline that is entirely MIT licensed."
+      ]
+    },
+    "verified": true
+  },
+  "weights": {
+    "path": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_detect_v3\\model.pt",
+    "present": true,
+    "size": 281182680,
+    "expected_size": 281182680,
+    "size_ok": true,
+    "sha256": "11c6cbb77f22569fab22d86c76407a83ec81ab89dbfe28279854822d6e3fb00c",
+    "expected_sha256": "11c6cbb77f22569fab22d86c76407a83ec81ab89dbfe28279854822d6e3fb00c",
+    "sha256_ok": true,
+    "verified": true,
+    "verification": "size+sha256",
+    "license": "MIT",
+    "license_sha256": "646f8936b8ddcd14e13e578ff6857e368780b0d1a4f6066bee89211923a373e2",
+    "source": "microsoft/OmniParser-v2.0/icon_detect_v3/model.pt",
+    "revision": "0a399aea63dca4d5b4223c5b4b2973e3d8ecaba4"
+  },
+  "omniparser_v3_status": {
+    "available": true,
+    "name": "OmniParser icon_detect_v3 (MIT) + Florence-2 captioner",
+    "reason": null,
+    "policy": "only the MIT icon_detect_v3 detector is allowed; the older AGPL icon_detect must never be used",
+    "license": "MIT",
+    "mode": "detector-only (no captioner; generic 'icon' labels)",
+    "weights": {
+      "path": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_detect_v3\\model.pt",
+      "present": true,
+      "size": 281182680,
+      "expected_size": 281182680,
+      "size_ok": true,
+      "sha256": "11c6cbb77f22569fab22d86c76407a83ec81ab89dbfe28279854822d6e3fb00c",
+      "expected_sha256": "11c6cbb77f22569fab22d86c76407a83ec81ab89dbfe28279854822d6e3fb00c",
+      "sha256_ok": true,
+      "verified": true,
+      "verification": "size+sha256",
+      "license": "MIT",
+      "license_sha256": "646f8936b8ddcd14e13e578ff6857e368780b0d1a4f6066bee89211923a373e2",
+      "source": "microsoft/OmniParser-v2.0/icon_detect_v3/model.pt",
+      "revision": "0a399aea63dca4d5b4223c5b4b2973e3d8ecaba4"
+    },
+    "runtime": {
+      "runtime": "torch",
+      "installed": true,
+      "version": "2.9.1+cpu",
+      "device": "cpu"
+    },
+    "captioner": {
+      "name": "icon_caption (Florence-2 base, MIT)",
+      "available": false,
+      "license": "MIT",
+      "weights_bytes": 1083916964,
+      "weights_sha256": "01b934b0fe2d07b181e2d07752f16ae27c9d0ea88ddffe13a9a003aa9680f233",
+      "source": "microsoft/OmniParser-v2.0/icon_caption/model.safetensors",
+      "reason": "not downloaded: 1.09 GB exceeds the ~600 MB probe budget and needs transformers; detector-only regions carry the generic 'icon' label"
+    },
+    "provenance": {
+      "repo": "microsoft/OmniParser-v2.0",
+      "folder": "icon_detect_v3",
+      "revision": "0a399aea63dca4d5b4223c5b4b2973e3d8ecaba4",
+      "model_urls": [
+        "https://www.modelscope.cn/api/v1/models/microsoft/OmniParser-v2.0/repo?Revision=master&FilePath=icon_detect_v3/model.pt",
+        "https://hf-mirror.com/microsoft/OmniParser-v2.0/resolve/main/icon_detect_v3/model.pt",
+        "https://huggingface.co/microsoft/OmniParser-v2.0/resolve/main/icon_detect_v3/model.pt"
+      ],
+      "license_urls": [
+        "https://www.modelscope.cn/api/v1/models/microsoft/OmniParser-v2.0/repo?Revision=master&FilePath=icon_detect_v3%2FLICENSE",
+        "https://hf-mirror.com/microsoft/OmniParser-v2.0/resolve/main/icon_detect_v3/LICENSE"
+      ],
+      "license_sha256": "646f8936b8ddcd14e13e578ff6857e368780b0d1a4f6066bee89211923a373e2",
+      "detector_license": "MIT",
+      "old_agpl_icon_detect_used": false,
+      "captioner_license": "MIT"
+    }
+  },
+  "expected_model": {
+    "repo": "microsoft/OmniParser-v2.0",
+    "folder": "icon_detect_v3",
+    "filename": "model.pt",
+    "size_bytes": 281182680,
+    "sha256": "11c6cbb77f22569fab22d86c76407a83ec81ab89dbfe28279854822d6e3fb00c",
+    "license": "MIT",
+    "license_sha256": "646f8936b8ddcd14e13e578ff6857e368780b0d1a4f6066bee89211923a373e2",
+    "default_path": "C:\\Users\\wjx\\.cache\\aivela\\omniparser\\icon_detect_v3\\model.pt",
+    "model_urls": [
+      "https://www.modelscope.cn/api/v1/models/microsoft/OmniParser-v2.0/repo?Revision=master&FilePath=icon_detect_v3/model.pt",
+      "https://hf-mirror.com/microsoft/OmniParser-v2.0/resolve/main/icon_detect_v3/model.pt",
+      "https://huggingface.co/microsoft/OmniParser-v2.0/resolve/main/icon_detect_v3/model.pt"
+    ]
+  },
+  "captioner": {
+    "name": "icon_caption (Florence-2 base, MIT)",
+    "available": false,
+    "license": "MIT",
+    "weights_bytes": 1083916964,
+    "weights_sha256": "01b934b0fe2d07b181e2d07752f16ae27c9d0ea88ddffe13a9a003aa9680f233",
+    "source": "microsoft/OmniParser-v2.0/icon_caption/model.safetensors",
+    "reason": "not downloaded: 1.09 GB exceeds the ~600 MB probe budget and needs transformers; detector-only regions carry the generic 'icon' label"
+  },
+  "synthetic_image": {
+    "width": 640,
+    "height": 360,
+    "rgb_sha256": "525691b6fff3d8a24c21a8b50dc686fb051bc6c04969ed7ca867f585bd203722",
+    "content": "in-memory drawn rectangle, ellipse, triangle and outlined 'Save' text button",
+    "note": "generated in memory for this probe; raw image is never saved or uploaded"
+  },
+  "inference": {
+    "model": "icon_detect_v3/model.pt",
+    "license": "MIT",
+    "imgsz": 1280,
+    "conf_threshold": 0.05,
+    "iou_threshold": 0.45,
+    "runtime": {
+      "runtime": "torch",
+      "installed": true,
+      "version": "2.9.1+cpu",
+      "device": "cpu"
+    },
+    "captioner": {
+      "name": "icon_caption (Florence-2 base, MIT)",
+      "available": false,
+      "license": "MIT",
+      "weights_bytes": 1083916964,
+      "weights_sha256": "01b934b0fe2d07b181e2d07752f16ae27c9d0ea88ddffe13a9a003aa9680f233",
+      "source": "microsoft/OmniParser-v2.0/icon_caption/model.safetensors",
+      "reason": "not downloaded: 1.09 GB exceeds the ~600 MB probe budget and needs transformers; detector-only regions carry the generic 'icon' label"
+    },
+    "origin_tested": [
+      100,
+      200
+    ],
+    "ran": true,
+    "device": "cpu",
+    "cold_inference_ms": 7777.6,
+    "warm_inference_ms": 4259.2,
+    "note": "cold includes TorchScript load; warm is a second detect on the same image",
+    "region_count": 5,
+    "regions": [
+      {
+        "region_id": "icon_1",
+        "kind": "icon",
+        "label": "icon",
+        "bbox": {
+          "x": 502,
+          "y": 261,
+          "w": 118,
+          "h": 38
+        },
+        "confidence": 0.668,
+        "source": "omniparser-icon_detect_v3",
+        "sensitive": false,
+        "semantic_names": [],
+        "coordinate_space": "global_physical_px"
+      },
+      {
+        "region_id": "icon_2",
+        "kind": "icon",
+        "label": "icon",
+        "bbox": {
+          "x": 239,
+          "y": 240,
+          "w": 63,
+          "h": 62
+        },
+        "confidence": 0.162,
+        "source": "omniparser-icon_detect_v3",
+        "sensitive": false,
+        "semantic_names": [],
+        "coordinate_space": "global_physical_px"
+      },
+      {
+        "region_id": "icon_3",
+        "kind": "icon",
+        "label": "icon",
+        "bbox": {
+          "x": 357,
+          "y": 237,
+          "w": 66,
+          "h": 65
+        },
+        "confidence": 0.126,
+        "source": "omniparser-icon_detect_v3",
+        "sensitive": false,
+        "semantic_names": [],
+        "coordinate_space": "global_physical_px"
+      },
+      {
+        "region_id": "icon_4",
+        "kind": "icon",
+        "label": "icon",
+        "bbox": {
+          "x": 140,
+          "y": 240,
+          "w": 61,
+          "h": 61
+        },
+        "confidence": 0.107,
+        "source": "omniparser-icon_detect_v3",
+        "sensitive": false,
+        "semantic_names": [],
+        "coordinate_space": "global_physical_px"
+      },
+      {
+        "region_id": "icon_5",
+        "kind": "icon",
+        "label": "icon",
+        "bbox": {
+          "x": 500,
+          "y": 200,
+          "w": 121,
+          "h": 48
+        },
+        "confidence": 0.099,
+        "source": "omniparser-icon_detect_v3",
+        "sensitive": false,
+        "semantic_names": [],
+        "coordinate_space": "global_physical_px"
+      }
+    ],
+    "origin_shift_verified": true,
+    "all_bboxes_in_bounds": true,
+    "all_coordinate_space_global_physical_px": true,
+    "labels_are_generic_icon_without_captioner": true
+  },
+  "status": "pass",
+  "limits": [
+    "Florence-2 icon_caption not installed (MIT, 1.09 GB model.safetensors exceeds the ~600 MB probe budget and needs transformers); real labels are generic 'icon'",
+    "CPU-only TorchScript inference; timings above are measured on this machine",
+    "Only a synthetic in-memory image is probed; no real third-party custom-drawn app is run",
+    "Gated on verified local weights + torch; the freefall test venv has no torch, so omniparser_v3_status() reports available=false there",
+    "Not yet wired into VisualFallback.locate/Gateway in this round (fallback.py/gateway.py outside allowed scope); detect_regions(icon_detector=...) is the integration seam"
+  ]
+}

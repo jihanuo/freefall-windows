@@ -1,0 +1,192 @@
+{
+  "date": "2026-12-24",
+  "kind": "browser-realsite-local-e2e-smoke",
+  "browser_executable": "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+  "browser_available": true,
+  "policy_default": {
+    "authorized_domains": [],
+    "allow_loopback": true,
+    "include_subdomains": false,
+    "allow_downloads": false,
+    "allow_file_urls": false
+  },
+  "note": "Local 127.0.0.1 servers only; dummy login form values are synthetic and never written to evidence; temporary isolated Playwright profile; no external site, no external account, no user browser profile/data touched.",
+  "precision_notes": {
+    "loopback_port_boundary": "The default loopback policy allows any port on localhost/127.0.0.1/::1, so a second local port is NOT an unauthorized navigation target under the default policy.",
+    "cross_origin_iframe": "The second local port is used only to make the iframe cross-origin (origin includes port); that iframe is refused as a cross-origin frame and its DOM is not flattened (observation completeness is partial), independent of URL policy.",
+    "unauthorized_popup": "Popup target http://blocked.localhost:<port>/popup.html is denied because that hostname is neither localhost/127.0.0.1/::1 nor an explicitly authorized domain. Chromium may resolve *.localhost to loopback, so the popup can issue a local request before the Playwright popup handler classifies and closes it; it is closed on the popup event, not blocked before any request, and is never observed/acted on.",
+    "same_scope_popup": "A same-origin popup is also closed (single managed page is the only target), bumps tab_revision, and leaves the main page alive."
+  },
+  "servers": {
+    "main": "http://127.0.0.1:63847",
+    "cross_origin_frame": "http://127.0.0.1:63846",
+    "unauthorized_popup": "http://blocked.localhost:63847/popup.html"
+  },
+  "open": {
+    "title": "V3 Real-Site Smoke Home",
+    "url_scheme_host": "127.0.0.1",
+    "temp_profile_isolated": true,
+    "user_profile_used": false
+  },
+  "observation_identity": {
+    "completeness": "partial",
+    "tab_id_present": true,
+    "tab_revision": 0,
+    "document_id_present": true,
+    "document_revision": 1,
+    "frames": [
+      [],
+      [
+        0
+      ]
+    ],
+    "blocked_frames": [
+      {
+        "frame_path": [
+          1
+        ],
+        "src": "http://127.0.0.1:63846/cross.html",
+        "reason": "cross-origin frame refused"
+      }
+    ],
+    "same_origin_iframe_controls": 3,
+    "same_origin_iframe_doc_id_distinct": true,
+    "cross_origin_controls_absent": true,
+    "password_secure": true,
+    "password_value_redacted": true,
+    "controls": 14
+  },
+  "login_form": {
+    "username_set": true,
+    "password_set": true,
+    "submit_sent": true,
+    "status_updated": true,
+    "password_still_redacted": true
+  },
+  "same_origin_iframe": {
+    "frame_path": [
+      0
+    ],
+    "set_value_ok": true,
+    "button_invoke_ok": true,
+    "status_updated": true,
+    "document_id": "doc-my1adoig-0r2ecnapcj"
+  },
+  "upload_gate": {
+    "file_input_detected": true,
+    "file_input_actions": [],
+    "direct_file_input_refused": true,
+    "direct_refuse_reason": "file uploads are not allowed in the managed browser adapter",
+    "chooser_trigger_sent": true,
+    "chooser_refused": true,
+    "chooser_elapsed_ms": 109,
+    "no_user_file_read": true,
+    "events": [
+      {
+        "outcome": "refused",
+        "reason": "file chooser refused by policy"
+      }
+    ]
+  },
+  "download_default_denied": {
+    "link_action_ok": true,
+    "download_events": [
+      {
+        "outcome": "refused",
+        "url": "http://127.0.0.1:63847/download.txt"
+      }
+    ],
+    "policy_denied": true,
+    "page_still_open": true
+  },
+  "unauthorized_popup": {
+    "link_action_ok": true,
+    "popup_event": {
+      "outcome": "closed",
+      "scope": "unauthorized",
+      "url": "http://blocked.localhost:63847/popup.html"
+    },
+    "tab_revision_before": 1,
+    "tab_revision_after": 2,
+    "popup_closed": true,
+    "main_page_alive": true,
+    "old_token_stale": true
+  },
+  "same_scope_popup": {
+    "link_action_ok": true,
+    "popup_event": {
+      "outcome": "closed",
+      "scope": "authorized",
+      "url": "http://127.0.0.1:63847/popup.html"
+    },
+    "tab_revision_before": 2,
+    "tab_revision_after": 3,
+    "popup_closed": true,
+    "main_page_alive": true,
+    "old_token_stale": true
+  },
+  "same_scope_navigation": {
+    "click_ok": true,
+    "to_path": "/next.html",
+    "document_revision_before": 1,
+    "document_revision_after": 2,
+    "document_id_changed": true,
+    "tree_revision_before": 6,
+    "tree_revision_after": 7,
+    "old_token_stale": true
+  },
+  "same_url_reload": {
+    "click_ok": true,
+    "url_path": "/",
+    "document_revision_before": 3,
+    "document_revision_after": 4,
+    "document_id_changed": true,
+    "old_token_stale": true
+  },
+  "temp_profile_cleanup": {
+    "profile_was_temp": true,
+    "profile_removed_on_close": true
+  },
+  "download_allowed_with_policy": {
+    "policy_allow_downloads": true,
+    "events": [
+      {
+        "outcome": "allowed",
+        "url": "http://127.0.0.1:63847/download.txt",
+        "saved_in_temp_profile": true
+      }
+    ],
+    "saved_in_temp_profile": true,
+    "user_downloads_untouched": true
+  },
+  "gateway_flow": {
+    "open_status": "verified",
+    "browser_policy": {
+      "authorized_domains": [],
+      "allow_loopback": true,
+      "include_subdomains": false,
+      "allow_downloads": false,
+      "allow_file_urls": false
+    },
+    "controls": 14,
+    "username_act_status": "verified",
+    "submit_act_status": "verified",
+    "confirmation_count": 1,
+    "journal_prepared": 1,
+    "terminal_actions": [
+      "browser_open",
+      "set_value",
+      "invoke"
+    ]
+  },
+  "server_hits": {
+    "cross:/cross.html": 5,
+    "main:/": 5,
+    "main:/download.txt": 2,
+    "main:/favicon.ico": 4,
+    "main:/frame.html": 5,
+    "main:/next.html": 1,
+    "main:/popup.html": 2
+  },
+  "status": "pass"
+}

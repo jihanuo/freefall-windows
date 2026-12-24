@@ -1,17 +1,21 @@
-"""Visual region detection: local OCR text regions now, OmniParser v3 hook later.
+"""Visual region detection: local OCR text regions + optional MIT OmniParser v3.
 
-The MIT-licensed OmniParser v3 ``icon_detect_v3`` detector + Florence-2
-captioner are the planned icon/glyph detector; their weights are not bundled
-or downloaded here (HuggingFace was unreachable and the models are large), so
-``omniparser_v3_status()`` reports honest unavailability and this round's real
-visual fallback covers text-bearing custom-drawn controls through local OCR
-only. Icon-only/no-text controls are explicitly not claimed.
+``OcrRegionDetector`` turns local OCR lines into text regions. The optional
+``OmniParserV3Detector`` (see ``icon_detector.py``) runs the MIT-licensed
+``icon_detect_v3`` interactable-region detector when verified local weights
+and the TorchScript runtime are present; its weights are not bundled in the
+repo. ``omniparser_v3_status()`` reports honest availability (weights, runtime,
+license/provenance, and whether the Florence-2 captioner is installed). Icon
+detection is opt-in: callers pass an ``icon_detector`` to ``detect_regions`` or
+call the detector directly, and without verified weights the older OCR-only
+behavior is unchanged.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Iterable, Protocol
 
+from .icon_detector import OmniParserV3Detector, detector_status
 from .ocr import OcrEngine, OcrLine
 
 
@@ -84,14 +88,13 @@ class OcrRegionDetector:
         return out
 
 
-def omniparser_v3_status() -> dict:
-    """Honest status of the planned MIT OmniParser v3 icon detector."""
-    return {
-        "available": False,
-        "name": "OmniParser icon_detect_v3 (MIT) + Florence-2 captioner",
-        "reason": "weights/adapter not installed; icon-only or no-text custom-drawn controls are not supported yet",
-        "policy": "only the MIT icon_detect_v3 detector is allowed; the older AGPL icon_detect must never be used",
-    }
+def omniparser_v3_status(model_path: Any = None, *, verify_sha256: bool = True) -> dict:
+    """Honest status of the MIT OmniParser v3 detector (weights/runtime/license).
+
+    Reads the local weight file metadata only (SHA-256 is cached by mtime) and
+    never downloads anything or runs inference.
+    """
+    return detector_status(model_path, verify_sha256=verify_sha256)
 
 
 def detect_regions(
@@ -100,10 +103,21 @@ def detect_regions(
     *,
     origin: tuple[int, int] = (0, 0),
     max_regions: int = 40,
+    icon_detector: RegionDetector | None = None,
 ) -> list[VisualRegion]:
-    regions = OcrRegionDetector(ocr_engine, max_regions=max_regions).detect(
-        image, origin=origin, max_regions=max_regions
+    """OCR text regions plus optional icon regions, bounded and validated.
+
+    ``icon_detector`` is opt-in (default ``None`` keeps the OCR-only behavior).
+    Its regions are appended after OCR regions up to ``max_regions`` total.
+    """
+    limit = max(1, int(max_regions))
+    regions = OcrRegionDetector(ocr_engine, max_regions=limit).detect(
+        image, origin=origin, max_regions=limit
     )
+    if icon_detector is not None and len(regions) < limit:
+        remaining = limit - len(regions)
+        icons = icon_detector.detect(image, origin=origin, max_regions=remaining)
+        regions.extend(list(icons)[:remaining])
     for r in regions:
         if r.coordinate_space != "global_physical_px":
             raise ValueError("visual regions must be in global_physical_px")
@@ -112,6 +126,7 @@ def detect_regions(
 
 __all__ = [
     "OcrRegionDetector",
+    "OmniParserV3Detector",
     "RegionDetector",
     "VisualRegion",
     "detect_regions",

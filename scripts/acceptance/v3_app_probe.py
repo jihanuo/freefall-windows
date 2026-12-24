@@ -135,7 +135,7 @@ def environment() -> dict:
             "ocr_license": ocr.get("license"),
             "ocr_models": ocr.get("models", []),
             "omniparser_v3_available": bool(omni.get("available")),
-            "note": "local OCR text-region visual fallback; icon-only/no-text controls need OmniParser v3 (not installed)",
+            "note": "local OCR text-region visual fallback; optional OmniParser v3 icon detector needs verified external weights + torch runtime",
         }
     except Exception:  # noqa: BLE001
         pass

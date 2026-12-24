@@ -1647,6 +1647,249 @@ class ComputerUseGateway:
         except Refused as exc:
             return self._refusal(action_id, STATUS_REFUSED, str(exc)[:200])
 
+    async def visual_type(
+        self,
+        ctx: TaskContext,
+        *,
+        window_id: str,
+        mark_id: str,
+        expected_capture_revision: int,
+        text: str,
+        verify: Any = None,
+        _allow_sensitive: bool = False,
+    ) -> dict:
+        """Focus one captured visual mark and type Unicode text into it.
+
+        Same trusted write path as visual_act (authorization, write gate,
+        lease/target lock, journal metadata, presentation, dispatch fence,
+        OCR read-back verification). Sensitive marks are refused pending
+        confirmation; the typed text is never written to the journal.
+        """
+        from .visual import VisualPolicyError, VisualStaleError, VisualUnavailableError
+
+        self._require(ctx, write=True)
+        bad = self._visual_check(write=True)
+        if bad is not None:
+            return bad
+        if not isinstance(mark_id, str) or not mark_id.strip() or len(mark_id) > 32:
+            raise InvalidArguments("mark_id must be a short string")
+        mark_id = mark_id.strip()
+        if (
+            isinstance(expected_capture_revision, bool)
+            or not isinstance(expected_capture_revision, int)
+            or expected_capture_revision < 0
+        ):
+            raise InvalidArguments("expected_capture_revision must be a non-negative integer")
+        if not isinstance(text, str) or not text or len(text) > 200:
+            raise InvalidArguments("text must be 1..200 characters")
+        if any(ord(ch) < 32 or ord(ch) == 127 for ch in text):
+            raise InvalidArguments("text must not contain control characters")
+        if verify is not None:
+            if not isinstance(verify, dict) or set(verify) - {"text_contains"}:
+                raise InvalidArguments("verify must be {'text_contains': '...'} or null")
+            expected = verify.get("text_contains")
+            if not isinstance(expected, str) or not expected.strip() or len(expected) > 120:
+                raise InvalidArguments("verify.text_contains must be a short non-empty string")
+            verify = {"text_contains": expected.strip()}
+        action_id = f"vty_{next(self._action_seq):03d}_{uuid.uuid4().hex[:6]}"
+        model_id = await self._window_model(window_id)
+        state = self.env.window(model_id)
+        if not self._allowed(state.key):
+            return self._refusal(action_id, STATUS_REFUSED, "window is outside the authorized scope",
+                                 error_kind="policy_refused")
+        if state.status != FRESH:
+            status = STATUS_STALE if state.status == STALE else STATUS_REFUSED
+            return self._refusal(action_id, status, f"window is {state.status}", next="observe",
+                                 error_kind="stale" if status == STATUS_STALE else "unsupported")
+        if getattr(state.key, "platform", "") == "browser":
+            return self._refusal(action_id, STATUS_REFUSED,
+                                 "visual fallback does not type into the virtual managed-browser window",
+                                 error_kind="unsupported")
+        if state.minimized or not state.bounds:
+            return self._refusal(action_id, STATUS_REFUSED, "window has no visible screen bounds",
+                                 error_kind="unsupported")
+        bounds = tuple(int(v) for v in state.bounds)
+        try:
+            session, mark = self.visual.validate_target(
+                window_id=model_id, mark_id=mark_id, expected_revision=expected_capture_revision
+            )
+        except VisualStaleError as exc:
+            return self._refusal(action_id, STATUS_STALE, str(exc)[:200], next="observe", error_kind="stale")
+        except Exception as exc:  # noqa: BLE001
+            return self._refusal(action_id, STATUS_FAILED, str(exc)[:200], error_kind="unknown")
+        if session.window_key != state.key.key() or tuple(session.window_bounds) != bounds:
+            return self._refusal(action_id, STATUS_STALE,
+                                 "the window moved or changed since the visual capture; locate again",
+                                 next="observe", error_kind="stale")
+        if mark.sensitive and not _allow_sensitive:
+            try:
+                event = self.presentation.needs_confirmation(
+                    task_id=ctx.task_id, task_revision=ctx.task_revision,
+                    action_id=action_id, label="该视觉目标是敏感字段，需要你确认后才能输入",
+                )
+                await self._publish_presentation(event)
+            except Exception:  # noqa: BLE001
+                pass
+            return self._refusal(action_id, STATUS_NEEDS_CONFIRMATION,
+                                 "the visual target looks like a sensitive field; it needs explicit confirmation",
+                                 next="ask_user", error_kind="needs_confirmation")
+        record: dict[str, Any] = {
+            "action_id": action_id,
+            "task_id": ctx.task_id,
+            "task_revision": ctx.task_revision,
+            "attempt_id": ctx.attempt_id,
+            "scope_generation": ctx.scope_generation,
+            "window_id": model_id,
+            "entity_id": None,
+            "action": "visual_type",
+            "args": {"action": "visual_type", "mark_id": mark_id,
+                     "label_length": len(mark.label), "text_length": len(text)},
+            "visual": {
+                "mark_id": mark_id,
+                "mark_source": mark.source,
+                "mark_kind": mark.kind,
+                "confidence": round(float(mark.confidence), 3),
+                "capture_revision": int(expected_capture_revision),
+                "coordinate_space": "global_physical_px",
+                "bbox": {"x": mark.bbox[0], "y": mark.bbox[1], "w": mark.bbox[2], "h": mark.bbox[3]},
+                "window_bounds": list(bounds),
+                "sensitive": bool(mark.sensitive),
+                "label_length": len(mark.label),
+                "text_length": len(text),
+            },
+            "state_revision_before": state.state_revision,
+            "driver_generation": getattr(self.driver, "generation", None),
+            "started_at": time.time(),
+        }
+        resource_reqs = [
+            ResourceRequest(f"window:{model_id}", WRITE),
+            ResourceRequest(PHYSICAL_INPUT, WRITE),
+        ]
+        try:
+            async with self._action_guard(ctx.task_id, resource_reqs, physical=True):
+                self._require(ctx, write=True)
+                lock = self._lock(model_id)
+                await lock.acquire()
+                try:
+                    self._require(ctx, write=True)
+                    state = self.env.window(model_id)
+                    if not self._allowed(state.key):
+                        return self._refusal(action_id, STATUS_REFUSED,
+                                             "window is outside the authorized scope", error_kind="policy_refused")
+                    if state.status != FRESH:
+                        status = STATUS_STALE if state.status == STALE else STATUS_REFUSED
+                        return self._refusal(action_id, status, f"window is {state.status}", next="observe",
+                                             error_kind="stale" if status == STATUS_STALE else "unsupported")
+                    if tuple(int(v) for v in (state.bounds or ())) != bounds:
+                        return self._refusal(action_id, STATUS_STALE,
+                                             "the window moved or resized since the visual capture; locate again",
+                                             next="observe", error_kind="stale")
+                    try:
+                        self.visual.validate_target(
+                            window_id=model_id, mark_id=mark_id, expected_revision=expected_capture_revision
+                        )
+                    except VisualStaleError as exc:
+                        return self._refusal(action_id, STATUS_STALE, str(exc)[:200], next="observe",
+                                             error_kind="stale")
+                    if self.on_prepare is not None:
+                        try:
+                            prepared = self.on_prepare(record)
+                            if isinstance(prepared, Awaitable):
+                                await prepared
+                        except Exception as exc:  # noqa: BLE001
+                            return self._refusal(action_id, STATUS_REFUSED,
+                                                 f"journal unavailable: {exc}"[:200], next="do_not_retry")
+                    await self._present_action_started(record, state, None)
+                    self._dispatch_fence_checks += 1
+                    try:
+                        self._require(ctx, write=True)
+                    except Refused as exc:
+                        self._dispatch_fence_refusals += 1
+                        record.update({"status": STATUS_REFUSED, "effect": "none", "reason": str(exc)[:200]})
+                        await self._emit_action(record)
+                        await self._present_action_result(record, state, None)
+                        return self._envelope(record, state, model_id, ctx)
+                    try:
+                        typed = await asyncio.to_thread(
+                            self.visual.type_text,
+                            window_id=model_id,
+                            mark_id=mark_id,
+                            expected_revision=expected_capture_revision,
+                            text=text,
+                            window_key=state.key.key(),
+                            window_bounds=bounds,
+                        )
+                    except asyncio.CancelledError:
+                        record.update({"status": STATUS_UNKNOWN, "effect": "unconfirmed",
+                                       "reason": "cancelled after dispatch"})
+                        await self._emit_action(record)
+                        await self._present_action_result(record, state, None)
+                        raise
+                    except VisualStaleError as exc:
+                        record.update({"status": STATUS_STALE, "effect": "none",
+                                       "reason": str(exc)[:200], "error_kind": "stale"})
+                        await self._emit_action(record)
+                        await self._present_action_result(record, state, None)
+                        return self._envelope(record, state, model_id, ctx)
+                    except (VisualPolicyError, VisualUnavailableError) as exc:
+                        record.update({"status": STATUS_REFUSED, "effect": "none",
+                                       "reason": str(exc)[:200], "error_kind": "policy_refused"})
+                        await self._emit_action(record)
+                        await self._present_action_result(record, state, None)
+                        return self._envelope(record, state, model_id, ctx)
+                    except Exception as exc:  # noqa: BLE001
+                        record.update({"status": STATUS_UNKNOWN, "effect": "unconfirmed",
+                                       "reason": f"{type(exc).__name__}: {exc}"[:200], "error_kind": "unknown"})
+                        await self._emit_action(record)
+                        await self._present_action_result(record, state, None)
+                        return self._envelope(record, state, model_id, ctx)
+                    if isinstance(typed, dict):
+                        record["input"] = {"typed_length": int(typed.get("typed_length", len(text))),
+                                           "backend": str(typed.get("backend", "win32-keyboard"))}
+                    verification: dict | None = None
+                    if verify is not None:
+                        try:
+                            verification = await asyncio.to_thread(
+                                self.visual.verify_text,
+                                window_bounds=bounds,
+                                expected_text=verify["text_contains"],
+                                authorized=True,
+                            )
+                        except Exception as exc:  # noqa: BLE001
+                            verification = {"status": "unknown", "source": "visual_ocr",
+                                            "reason": f"{type(exc).__name__}: {exc}"[:160]}
+                        if verification.get("status") == "satisfied":
+                            status, effect = STATUS_VERIFIED, "confirmed"
+                        elif verification.get("status") == "unsatisfied":
+                            status, effect = STATUS_FAILED, "sent_not_verified"
+                        else:
+                            status, effect = STATUS_UNKNOWN, "unconfirmed"
+                    else:
+                        status, effect = STATUS_UNVERIFIED, "unconfirmed"
+                    record.update({
+                        "status": status,
+                        "effect": effect,
+                        "verification": verification,
+                        "state_revision": state.state_revision,
+                    })
+                    await self._emit_action(record)
+                    await self._present_action_result(record, state, None)
+                    envelope = self._envelope(record, state, model_id, ctx)
+                    envelope["capture_revision"] = int(expected_capture_revision)
+                    envelope["visual"] = dict(record["visual"])
+                    if "input" in record:
+                        envelope["input"] = record["input"]
+                    return envelope
+                finally:
+                    lock.release()
+        except DesktopBusy as exc:
+            return self._refusal(action_id, STATUS_REFUSED, str(exc)[:200])
+        except ResourceTimeout as exc:
+            return self._refusal(action_id, STATUS_REFUSED, f"resources busy: {str(exc)[:160]}",
+                                 error_kind="resource_busy", next="observe")
+        except Refused as exc:
+            return self._refusal(action_id, STATUS_REFUSED, str(exc)[:200])
+
     async def refresh(self, ctx: TaskContext, *, window_id: str | None = None) -> dict:
         self._require(ctx)
         target = await self._window_model(window_id)

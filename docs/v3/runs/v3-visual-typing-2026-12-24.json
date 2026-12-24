@@ -1,0 +1,135 @@
+{
+  "date": "2026-12-24",
+  "kind": "visual-fallback-custom-drawn-typing-closed-loop",
+  "note": "Synthetic borderless Tk Canvas window only (zero UIA controls); only its region captured; Unicode SendInput typing; OCR read-back; typed text never written to journal/evidence; no cloud upload.",
+  "locate": {
+    "query": "Type",
+    "selected_mark": {
+      "mark_id": "m1",
+      "label": "Type Here",
+      "bbox": {
+        "x": 507,
+        "y": 293,
+        "w": 249,
+        "h": 61
+      },
+      "confidence": 0.999,
+      "coordinate_space": "global_physical_px"
+    },
+    "capture": {
+      "bounds": [
+        280,
+        220,
+        700,
+        360
+      ],
+      "width": 700,
+      "height": 360,
+      "coordinate_space": "global_physical_px",
+      "dpi_scale": 1.25,
+      "captured_at_ms": 86652984.0,
+      "sha256": "1763cb69ccde7657562c3ad946daac3b861e3420893f10a7a35de5f32ee930b7"
+    },
+    "capture_revision": 1,
+    "ocr_engine": "rapidocr-onnxruntime"
+  },
+  "type": {
+    "status": "verified",
+    "effect": "confirmed",
+    "next": "continue",
+    "verification": {
+      "status": "satisfied",
+      "source": "visual_ocr",
+      "expected": "hello42",
+      "matched_text": "Typed: hello42",
+      "line_count": 2,
+      "capture_sha256": "3af7ff7ded496525"
+    },
+    "input": {
+      "typed_length": 7,
+      "backend": "win32-keyboard"
+    },
+    "visual": {
+      "mark_id": "m1",
+      "mark_source": "ocr-text",
+      "mark_kind": "text",
+      "confidence": 0.999,
+      "capture_revision": 1,
+      "coordinate_space": "global_physical_px",
+      "bbox": {
+        "x": 507,
+        "y": 293,
+        "w": 249,
+        "h": 61
+      },
+      "window_bounds": [
+        280,
+        220,
+        700,
+        360
+      ],
+      "sensitive": false,
+      "label_length": 9,
+      "text_length": 7
+    },
+    "capture_revision": 1
+  },
+  "canvas_after_typing": {
+    "clicked": true,
+    "click_xy": [
+      351,
+      103
+    ],
+    "typed_text": "hello42"
+  },
+  "journal": {
+    "prepared": 1,
+    "terminal": 1,
+    "operation": "desktop:visual_type",
+    "prepared_args": {
+      "action": "visual_type",
+      "mark_id": "m1",
+      "label_length": 9,
+      "text_length": 7
+    },
+    "prepared_visual_keys": [
+      "bbox",
+      "capture_revision",
+      "confidence",
+      "coordinate_space",
+      "label_length",
+      "mark_id",
+      "mark_kind",
+      "mark_source",
+      "sensitive",
+      "text_length",
+      "window_bounds"
+    ],
+    "raw_text_in_journal": false,
+    "terminal_status": "verified",
+    "verification_source": "visual_ocr"
+  },
+  "presentation": {
+    "kinds": [
+      "action.started",
+      "action.result"
+    ],
+    "attempt_ids": [
+      "att-visual-type"
+    ]
+  },
+  "status": "pass",
+  "window": {
+    "bounds": [
+      280,
+      220,
+      700,
+      360
+    ],
+    "classes": "borderless Tk Canvas (custom-drawn)",
+    "structured_controls": 0
+  },
+  "cleanup": {
+    "worker_alive": false
+  }
+}

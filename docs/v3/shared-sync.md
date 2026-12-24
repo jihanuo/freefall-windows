@@ -110,3 +110,14 @@ Synced from Aivela:
 - `tests/test_v3_browser_policy.py` (env list / empty override / invalid wildcard assertions)
 
 Freefall shared suite after round 10: **116 passed**. Aivela-only desktop Settings UI/Rust env wiring (visual fallback, browser domains, parallel scheduling) and brain bootstrap env wiring are not in Freefall. Aivela Rust tests 133 passed and release exe rebuilt; Aivela Python regression 176 passed.
+
+## Round 11 sync — visual typing, browser real-site, OmniParser optional detector (2026-12-24)
+
+Synced from Aivela:
+- `src/freefall/computer_use/visual/executor.py`, `fallback.py`, `icon_detector.py` (new), `detector.py` — visual typing (`Win32VisualExecutor.type_text`, `VisualFallback.type_text`), optional OmniParser v3 `icon_detect_v3` detector (weights/torch external, mocked unit tests; `available=false` without torch), optional icon detector hook in `VisualFallback`
+- `src/freefall/computer_use/gateway.py` — `visual_type` (shared)
+- `src/freefall/computer_use/drivers/browser.py` — tab/document/frame-bound tokens, same-origin iframe support, cross-origin refusal, upload refusal, download policy/temp dir, popup/new-tab closure
+- `src/freefall/computer_use/apps/builtin.py` + `docs/v3/app-profiles.json` / `app-coverage.json` — managed-browser and custom-drawn evidence/limits updated
+- `tests/test_v3_browser_policy.py`, `tests/test_browser_adapter_v2.py`, `tests/test_v3_visual_fallback.py`, `tests/test_v3_visual_omniparser.py` (new), `scripts/acceptance/{v3_browser_realsite_smoke.py,v3_visual_typing_smoke.py,v3_omniparser_probe.py,v3_app_probe.py}`, evidence `docs/v3/runs/{v3-browser-realsite,v3-visual-typing,v3-omniparser-probe}-2026-12-24.json`
+
+Freefall shared suite after round 11: **129 passed**. Aivela-only: desktop Settings UI/Rust fixes + screenshot E2E harness, MCP visual_type/TaskControl/journal keys, real DeepSeek/OpenCode E2E harness, pyproject `visual` extra + portable packaging changes. Aivela Python regression: **189 passed**; Rust app tests 133 passed; release/portable rebuilt. OmniParser weights and torch are not in Freefall venv or bundled.

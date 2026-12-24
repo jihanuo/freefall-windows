@@ -8,11 +8,35 @@ process (so a covering window is never clicked by accident).
 """
 from __future__ import annotations
 
+import ctypes
 import sys
 import time
 from typing import Any
 
 from .coords import Bounds, point_in_bounds
+
+
+class _KeybdInput(ctypes.Structure):
+    _fields_ = [
+        ("wVk", ctypes.c_ushort),
+        ("wScan", ctypes.c_ushort),
+        ("dwFlags", ctypes.c_ulong),
+        ("time", ctypes.c_ulong),
+        ("dwExtraInfo", ctypes.c_size_t),
+    ]
+
+
+class _InputUnion(ctypes.Union):
+    _fields_ = [("ki", _KeybdInput), ("_pad", ctypes.c_byte * 32)]
+
+
+class _Input(ctypes.Structure):
+    _fields_ = [("type", ctypes.c_ulong), ("u", _InputUnion)]
+
+
+KEYEVENTF_KEYUP = 0x0002
+KEYEVENTF_UNICODE = 0x0004
+INPUT_KEYBOARD = 1
 
 
 class VisualExecutorError(RuntimeError):
@@ -142,6 +166,65 @@ class Win32VisualExecutor:
         user32.mouse_event(0x0004, 0, 0, 0, 0)  # LEFTUP
         return {"ok": True, "backend": "win32-mouse", "point": [x, y],
                 "window_bounds": list(b.as_tuple())}
+
+    def type_text(self, text: str, *, hwnd: Any, pid: int, window_bounds: Any) -> dict:
+        """Type Unicode text into the already-focused authorized window.
+
+        Used only after the visual click focused the target. Re-validates the
+        window handle/bounds and requires it to be the foreground root window
+        so keystrokes cannot land in a different application. Control
+        characters/newlines are refused; the text itself is never returned.
+        """
+        if sys.platform != "win32":
+            raise VisualPolicyError("the visual typing executor is Windows-only")
+        if not isinstance(text, str) or not text or len(text) > 200:
+            raise VisualPolicyError("text must be 1..200 characters")
+        if any(ord(ch) < 32 or ord(ch) == 127 for ch in text):
+            raise VisualPolicyError("text must not contain control characters")
+        user32 = ctypes.windll.user32
+        b = Bounds.from_tuple(window_bounds)
+        handle = _parse_hwnd(hwnd)
+
+        class RECT(ctypes.Structure):
+            _fields_ = [("left", ctypes.c_long), ("top", ctypes.c_long),
+                        ("right", ctypes.c_long), ("bottom", ctypes.c_long)]
+
+        if not user32.IsWindow(handle):
+            raise VisualStaleError("target window no longer exists")
+        if not user32.IsWindowVisible(handle):
+            raise VisualStaleError("target window is no longer visible")
+        rect = RECT()
+        if not user32.GetWindowRect(handle, ctypes.byref(rect)):
+            raise VisualStaleError("target window bounds could not be read")
+        actual = (int(rect.left), int(rect.top),
+                  int(rect.right - rect.left), int(rect.bottom - rect.top))
+        tol = self.bounds_tolerance_px
+        if any(abs(actual[i] - b.as_tuple()[i]) > tol for i in range(4)):
+            raise VisualStaleError("target window moved or resized since capture; locate again")
+        user32.GetForegroundWindow.restype = ctypes.c_void_p
+        fg = user32.GetForegroundWindow()
+        root = ctypes.windll.user32.GetAncestor
+        root.argtypes = [ctypes.c_void_p, ctypes.c_uint]
+        root.restype = ctypes.c_void_p
+        if int(root(ctypes.c_void_p(fg), 2) or 0) != handle:
+            raise VisualPolicyError("target window is not the foreground window; refusing to type")
+
+        user32.SendInput.argtypes = [ctypes.c_uint, ctypes.POINTER(_Input), ctypes.c_int]
+        user32.SendInput.restype = ctypes.c_uint
+        pressed = 0
+        for ch in text:
+            raw = ch.encode("utf-16-le")
+            for i in range(0, len(raw), 2):
+                unit = int.from_bytes(raw[i:i + 2], "little")
+                for flags in (KEYEVENTF_UNICODE, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP):
+                    inp = _Input(INPUT_KEYBOARD, _InputUnion(ki=_KeybdInput(0, unit, flags, 0, 0)))
+                    sent = int(user32.SendInput(1, ctypes.byref(inp), ctypes.sizeof(_Input)))
+                    if sent != 1:
+                        raise VisualExecutorError("the system refused a keyboard input event")
+                pressed += 1
+                time.sleep(0.004)
+        return {"ok": True, "backend": "win32-keyboard", "typed_length": len(text),
+                "input_events": pressed}
 
 
 __all__ = [
