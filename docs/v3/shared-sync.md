@@ -35,3 +35,14 @@ Additional shared modules synced from Aivela `487498e` (V3 round 2):
 - Probe refreshed: `docs/v3/reuse-probe.json` now reports sherpa-onnx installed and model available.
 
 Verification: 80 tests passed in Freefall (`test_v3_audio_streaming`, `test_v3_sherpa_asr`, `test_v3_tts`, `test_v3_browser_policy`, `test_v3_context_fence`, `test_v3_context_registry`, `test_v3_resources`, `test_browser_adapter_v2`, `test_presentation_contract_v2`, `test_computer_use_r1_v2`, `test_computer_use_v2`). Aivela-only live coordinator/live turn loop/TTS reply orchestration remain Aivela-side; no real microphone, speaker playback/AEC, external website, Office COM or paid model run was performed.
+
+## Round 3 sync (2026-12-24)
+
+Synced from Aivela V3 round 3:
+- `src/freefall/computer_use/drivers/office.py` — COM STA worker + Excel/Word content adapters and capability probe
+- `src/freefall/events.py` — unified event envelope + sequenced stream with snapshot/consume/resync
+- `tests/test_v3_office.py` (7), `tests/test_v3_events.py` (5)
+- `scripts/acceptance/v3_office_smoke.py` — isolated hidden-instance Office smoke (synthetic temp docs; never attaches to user documents)
+- Shared suite after round 3: **92 tests passed** in Freefall (80 previous + 12 new). Aivela's full V3 suite (including Aivela-only live coordinator/turn loop) is 129 passed.
+
+Real Office COM smoke evidence lives in Aivela `docs/v3/runs/v3-office-com-2026-12-24.json` (isolated hidden Excel/Word instances; no user Office documents/processes touched/left). Office adapters are not yet wired into Gateway/MCP/journal/UI; EventStream is not yet wired into TaskControl watch.
