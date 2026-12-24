@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import importlib.util
 import ipaddress
+import json
 import os
 import shutil
 import sys
@@ -265,6 +266,50 @@ class BrowserUrlPolicy:
             raise self._deny("downloads are not allowed by the browser policy", url)
 
 
+MAX_POLICY_FILE_BYTES = 16 * 1024
+
+
+def browser_policy_from_config(
+    data_dir: str | os.PathLike | None = None,
+    env: dict[str, str] | None = None,
+) -> BrowserUrlPolicy:
+    """Load the explicit user browser policy; default stays loopback-only.
+
+    Order: ``AIVELA_BROWSER_POLICY_FILE`` (path to a JSON object), then
+    ``<data_dir>/browser-policy.json``, then the default loopback policy.
+    The JSON file uses the ``BrowserUrlPolicy.from_config`` keys; unknown
+    keys, wildcards and malformed values raise ``InvalidArguments`` so an
+    explicit but broken policy is never silently treated as authorization.
+    Page content can never change this policy; only local user config can.
+    """
+    source_env = os.environ if env is None else env
+    path: Path | None = None
+    raw_file = str(source_env.get("AIVELA_BROWSER_POLICY_FILE") or "").strip()
+    if raw_file:
+        path = Path(raw_file).expanduser()
+    elif data_dir is not None:
+        candidate = Path(data_dir) / "browser-policy.json"
+        if candidate.is_file():
+            path = candidate
+    if path is None:
+        return BrowserUrlPolicy()
+    if not path.is_file():
+        raise InvalidArguments(f"browser policy file not found: {path}")
+    try:
+        raw = path.read_bytes()
+    except OSError as exc:
+        raise InvalidArguments(f"browser policy file could not be read: {exc}") from exc
+    if len(raw) > MAX_POLICY_FILE_BYTES:
+        raise InvalidArguments("browser policy file is too large")
+    try:
+        value = json.loads(raw.decode("utf-8-sig"))
+    except (UnicodeDecodeError, ValueError) as exc:
+        raise InvalidArguments(f"browser policy file is not valid JSON: {exc}") from exc
+    if not isinstance(value, dict):
+        raise InvalidArguments("browser policy file must contain a JSON object")
+    return BrowserUrlPolicy.from_config(value)
+
+
 def validate_loopback_url(url: str) -> str:
     if not isinstance(url, str) or not url.strip() or len(url) > 500:
         raise InvalidArguments("url must be a short http(s) string")
@@ -334,8 +379,12 @@ class BrowserAdapter:
         # Lazy: the browser process starts on the first explicit open().
         self._closed = False
 
-    async def close(self) -> None:
-        self._closed = True
+    async def _drop_session(self) -> None:
+        """Close the managed browser context and its temporary profile.
+
+        Leaves the adapter reusable (``open()`` launches a fresh context); a
+        policy violation drops the whole session so an unauthorized page can
+        never be observed or acted on afterwards."""
         for closer in (self._context, self._playwright):
             if closer is None:
                 continue
@@ -351,9 +400,14 @@ class BrowserAdapter:
         self._page = None
         self._key = None
         self._tokens = {}
+        self._last_url = ""
         if self._profile_dir is not None:
             shutil.rmtree(self._profile_dir, ignore_errors=True)
             self._profile_dir = None
+
+    async def close(self) -> None:
+        self._closed = True
+        await self._drop_session()
 
     def validate_url(self, url: str) -> str:
         return self.url_policy.check_url(url)
@@ -408,7 +462,10 @@ class BrowserAdapter:
             try:
                 self.url_policy.check_navigation(target, final_url)
             except Refused:
-                await self.close()
+                self.url_policy.denied_events.append(
+                    {"reason": "redirect left the authorized browser scope", "url": str(final_url)[:200]}
+                )
+                await self._drop_session()
                 raise
             self._last_url = final_url
             return {"ok": True, "url": final_url, "title": await self._page.title()}
@@ -416,7 +473,7 @@ class BrowserAdapter:
             raise
         except Exception as exc:  # noqa: BLE001 - browser launch/navigation failure
             if self._context is not None:
-                await self.close()
+                await self._drop_session()
             raise DriverUnavailable(f"managed browser could not open the page: {type(exc).__name__}: {exc}"[:240]) from exc
 
     def _on_popup(self, page: Any) -> None:
@@ -508,12 +565,13 @@ class BrowserAdapter:
                 raise RuntimeError("the managed browser page was closed")
             if self._page.url and not self._is_allowed(self._page.url):
                 self.url_policy.denied_events.append({"reason": "observation refused: page outside authorized scope", "url": str(self._page.url)[:200]})
-                await self.close()
+                await self._drop_session()
                 return WindowObservation(
                     handle=self._handle(window, None, None), sampled_monotonic_ns=now_ns,
                     completeness=UNAVAILABLE, elements=[], source="browser",
                     reason="the current page is outside the authorized browser scope",
                 )
+            self._last_url = str(self._page.url or self._last_url)
             data = await self._page.evaluate(_COLLECT_JS, SELECTOR)
         except Exception as exc:  # noqa: BLE001 - a failed read is unavailable, not empty
             return WindowObservation(
@@ -646,15 +704,17 @@ class BrowserAdapter:
                 if not key:
                     raise InvalidArguments("press_key needs args.key")
                 await self._page.keyboard.press("+".join(mods + [key]))
+                await self._settle_navigation()
             elif action == "hotkey":
                 keys = [str(k) for k in (args.get("keys") or [])][:8]
                 if not keys:
                     raise InvalidArguments("hotkey needs args.keys")
                 await self._page.keyboard.press("+".join(keys))
+                await self._settle_navigation()
             else:
                 raise InvalidArguments(f"action {action!r} is not supported by the managed browser adapter")
             return {"ok": True, "backend": "browser", "status": "sent", "effect": "unknown"}
-        except (InvalidArguments, StaleState, DriverUnavailable):
+        except (InvalidArguments, StaleState, DriverUnavailable, Refused):
             raise
         except Exception as exc:  # noqa: BLE001 - a driver error after dispatch may have happened
             name = type(exc).__name__
@@ -671,6 +731,28 @@ class BrowserAdapter:
             await self._page.wait_for_timeout(80)
         except Exception:
             pass
+        # Navigation, redirects and form submits are rechecked after the
+        # action, never only at open(): a same-scope click can leave the
+        # authorized domains. On violation the whole temporary session is
+        # dropped so the unauthorized page can never be observed or acted on.
+        page = self._page
+        if page is None:
+            return
+        try:
+            url = str(getattr(page, "url", "") or "")
+        except Exception:  # noqa: BLE001
+            url = ""
+        if not url:
+            return
+        try:
+            self.url_policy.check_navigation(self._last_url, url)
+        except Refused as exc:
+            self.url_policy.denied_events.append(
+                {"reason": "navigation left the authorized browser scope", "url": url[:200]}
+            )
+            await self._drop_session()
+            raise Refused("navigation left the authorized browser scope; the managed browser session was reset") from exc
+        self._last_url = url
 
     async def verify(
         self,

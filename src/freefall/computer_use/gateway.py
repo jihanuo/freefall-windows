@@ -364,7 +364,7 @@ class ComputerUseGateway:
     @property
     def capabilities(self) -> dict:
         caps = getattr(self.driver, "capabilities", None)
-        return {
+        out = {
             "structured": bool(getattr(caps, "structured", True)),
             "background": bool(getattr(caps, "background", False)),
             "verification": str(getattr(caps, "verification", "none")),
@@ -377,6 +377,14 @@ class ComputerUseGateway:
             "continuous_refresh": self.coordinator is not None,
             "presentation_events": True,
         }
+        policy = getattr(self.driver, "browser_policy", None)
+        describe = getattr(policy, "describe", None)
+        if callable(describe):
+            try:
+                out["browser_policy"] = describe()
+            except Exception:  # noqa: BLE001 - diagnostics only
+                pass
+        return out
 
     def set_scope_generation(self, generation: int) -> None:
         if self.env.set_scope_generation(generation):

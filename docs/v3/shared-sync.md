@@ -73,3 +73,13 @@ Synced from Aivela:
 - `tests/test_v3_office_gateway.py` (5 shared tests), `scripts/acceptance/v3_office_gateway_smoke.py`, evidence `docs/v3/runs/v3-office-gateway-2026-12-24.json`
 
 Freefall shared suite after round 6: **101 passed** (test_v3_* + test_computer_use_v2 + test_computer_use_r1_v2 + test_browser_adapter_v2). Aivela-only MCP policy/TaskControl wiring/tests are not in Freefall. Aivela V3/V2 regression: 158 passed. No user Office documents touched; smoke uses isolated hidden DispatchEx instances only.
+
+## Round 7 sync — authorized-domain browser policy config + navigation guard (2026-12-24)
+
+Synced from Aivela:
+- `src/freefall/computer_use/drivers/browser.py` (`browser_policy_from_config`, `_drop_session`, post-action `_settle_navigation` policy check, session drop on redirect/launch/observe violation)
+- `src/freefall/computer_use/gateway.py` (`capabilities["browser_policy"]`)
+- `src/freefall/computer_use/apps/builtin.py` + `docs/v3/app-profiles.json` / `app-coverage.json` (managed-browser evidence/limits)
+- `tests/test_v3_browser_policy.py` (2 new tests), `scripts/acceptance/v3_browser_authorized_smoke.py`, evidence `docs/v3/runs/v3-browser-authorized-2026-12-24.json`
+
+Freefall shared suite after round 7: **103 passed**. Aivela-only bootstrap config wiring/MCP/TaskControl tests are not in Freefall. Aivela V3/V2 regression: 160 passed. Real smoke used public example.com with a temporary isolated profile; no user browser data touched.

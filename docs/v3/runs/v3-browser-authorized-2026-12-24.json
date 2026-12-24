@@ -1,0 +1,60 @@
+{
+  "date": "2026-12-24",
+  "kind": "browser-authorized-domain-gateway-smoke",
+  "browser_executable": "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+  "browser_available": true,
+  "target": "https://example.com/",
+  "out_of_scope": "https://iana.org/",
+  "authorized_domains": [
+    "example.com"
+  ],
+  "note": "Public harmless test page only (no account, no form submit, no payment); temporary isolated Playwright profile; no user browser data touched.",
+  "unlisted_domain_refused": {
+    "status": "refused",
+    "reason": "domain is not authorized for the managed browser: iana.org"
+  },
+  "authorized_open": {
+    "url": "https://example.com/",
+    "title": "Example Domain",
+    "status": "verified",
+    "journal_prepared": 2
+  },
+  "dom_observation": {
+    "link_name": "Learn more",
+    "link_role": "Link",
+    "controls": 1,
+    "revision": 1,
+    "revision_stable_on_repeat": true
+  },
+  "out_of_scope_navigation": {
+    "status": "refused",
+    "reason": "navigation left the authorized browser scope; the managed browser session was reset",
+    "session_dropped": true,
+    "managed_windows_after": 1,
+    "managed_window_status_after": [
+      "closed"
+    ],
+    "denied_events": [
+      {
+        "reason": "domain is not authorized for the managed browser: iana.org",
+        "url": "https://iana.org/"
+      },
+      {
+        "reason": "domain is not authorized for the managed browser: www.iana.org",
+        "url": "https://www.iana.org/help/example-domains"
+      },
+      {
+        "reason": "navigation left the authorized browser scope",
+        "url": "https://www.iana.org/help/example-domains"
+      }
+    ],
+    "presentation_action_ids": [
+      "att-browser"
+    ]
+  },
+  "reopen_after_reset": {
+    "status": "verified",
+    "revision": 3
+  },
+  "status": "pass"
+}

@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-24T14:06:10",
+  "generated_at": "2026-12-24T14:13:26",
   "platform": {
     "system": "Windows",
     "release": "11",
@@ -298,25 +298,27 @@
             "verify",
             "submit_confirm"
           ],
-          "limits": "managed temporary profile; localhost fixture verified only"
+          "limits": "managed temporary profile; localhost form flow + authorized example.com page verified; never touches user profile"
         }
       ],
       "capabilities": [
         "dom_observe",
         "form_set_value",
-        "submit_with_confirmation"
+        "submit_with_confirmation",
+        "authorized_domain_policy"
       ],
       "evidence": [
-        "docs/v2/real-e2e-browser-2026-12-23.json"
+        "docs/v2/real-e2e-browser-2026-12-23.json",
+        "docs/v3/runs/v3-browser-authorized-2026-12-24.json"
       ],
       "known_limits": [
-        "localhost fixture only; real external sites not verified",
+        "public example.com read/navigation guard only; authenticated accounts, complex forms, downloads/uploads and cross-origin frames not verified",
         "never attaches to user profile/cookies"
       ],
       "fallback_order": [
         "browser-playwright"
       ],
-      "verified_on": "2026-12-23",
+      "verified_on": "2026-12-24",
       "notes": ""
     },
     {

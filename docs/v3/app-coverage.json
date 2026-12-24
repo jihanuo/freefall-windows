@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-24T14:06:10",
+  "generated_at": "2026-12-24T14:13:26",
   "environment": {
     "platform": {
       "system": "Windows",
@@ -240,7 +240,8 @@
       "status": "verified",
       "installed_executables": [],
       "evidence": {
-        "docs/v2/real-e2e-browser-2026-12-23.json": true
+        "docs/v2/real-e2e-browser-2026-12-23.json": true,
+        "docs/v3/runs/v3-browser-authorized-2026-12-24.json": true
       },
       "probe": {
         "app_id": "managed-browser",
@@ -260,7 +261,7 @@
               "verify",
               "submit_confirm"
             ],
-            "limits": "managed temporary profile; localhost fixture verified only"
+            "limits": "managed temporary profile; localhost form flow + authorized example.com page verified; never touches user profile"
           }
         ],
         "fallback_order": [
@@ -292,7 +293,7 @@
         "browser-playwright"
       ],
       "limits": [
-        "localhost fixture only; real external sites not verified",
+        "public example.com read/navigation guard only; authenticated accounts, complex forms, downloads/uploads and cross-origin frames not verified",
         "never attaches to user profile/cookies"
       ]
     },
