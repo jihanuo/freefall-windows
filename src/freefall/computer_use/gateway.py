@@ -25,6 +25,7 @@ import json
 import secrets
 import time
 import uuid
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable
 
@@ -54,6 +55,15 @@ from .environment import DEFAULT_CONTROL_LIMIT, DesktopRegistry, EntityRecord, W
 from .locking import DesktopBusy, MachineWriteLease
 from .presentation import PresentationHub, sanitize_label
 from .refresh import RefreshCoordinator
+from .resources import (
+    PHYSICAL_INPUT,
+    WRITE,
+    ResourceRequest,
+    ResourceScheduler,
+    ResourceTimeout,
+    derive_action_resources,
+    resource_key,
+)
 
 MAX_BATCH_ACTIONS = 8
 MAX_SUBSCRIPTIONS = 32
@@ -273,6 +283,9 @@ class ComputerUseGateway:
         context: Any = None,
         visual: Any = None,
         visual_authorized: bool = False,
+        scheduler: ResourceScheduler | None = None,
+        parallel_scheduling: bool = False,
+        scheduler_timeout_s: float = 8.0,
     ):
         self.driver = driver
         self.env = environment or DesktopRegistry(driver_generation=getattr(driver, "generation", None))
@@ -324,6 +337,15 @@ class ComputerUseGateway:
         # every click still goes through the normal write gate/journal/fence.
         self.visual = visual
         self.visual_authorized = bool(visual_authorized)
+        # V3 WP-D: per-resource write leases + physical-input exclusivity.
+        # Default scheduling keeps the global machine write lease around every
+        # write (same behavior as before) while recording/acquiring the
+        # derived resource lease too. ``parallel_scheduling`` is opt-in: it
+        # limits the machine lease to physical-input actions so independent
+        # non-physical tasks can overlap on distinct resources.
+        self.scheduler = scheduler if scheduler is not None else ResourceScheduler()
+        self.parallel_scheduling = bool(parallel_scheduling)
+        self.scheduler_timeout_s = max(0.0, float(scheduler_timeout_s))
 
     # ---------------------------------------------------------------- life
     async def start(self) -> None:
@@ -405,6 +427,11 @@ class ComputerUseGateway:
                 av = getattr(self.visual, "available", None)
                 visual_desc["available"] = bool(av()) if callable(av) else False
         out["visual_fallback"] = visual_desc
+        out["resource_scheduler"] = {
+            "enabled": self.scheduler is not None,
+            "parallel_scheduling": bool(self.parallel_scheduling),
+            "timeout_s": self.scheduler_timeout_s,
+        }
         return out
 
     def set_scope_generation(self, generation: int) -> None:
@@ -472,6 +499,45 @@ class ComputerUseGateway:
             lock = asyncio.Lock()
             self._locks[model_id] = lock
         return lock
+
+    @asynccontextmanager
+    async def _action_guard(self, task_id: str, requests: list[ResourceRequest], *, physical: bool):
+        """Acquire derived resource lease(s), then the machine input lease.
+
+        The scheduler lease is always acquired around the dispatch (write
+        mutex on the derived window/document/office/browser keys, plus the
+        global physical-input key for input-injecting actions). By default the
+        global machine write lease is also held (previous behavior); with
+        ``parallel_scheduling`` it is required only for physical-input actions
+        so independent non-physical resources may proceed concurrently.
+        """
+        lease = None
+        if self.scheduler is not None:
+            lease = await self.scheduler.acquire(
+                task_id, requests, timeout_s=self.scheduler_timeout_s
+            )
+        try:
+            needs_machine = (not self.parallel_scheduling) or bool(physical)
+            if needs_machine:
+                async with self.lease:
+                    yield
+            else:
+                yield
+        finally:
+            if lease is not None:
+                lease.release()
+
+    @staticmethod
+    def _resources_for_action(action: str, state: WindowState | None, model_id: str | None) -> tuple[list[ResourceRequest], bool]:
+        """Derive resources from the actual target (never model hints)."""
+        reqs = derive_action_resources(
+            action,
+            window_id=model_id,
+            app=(state.app_name if state is not None else None),
+            physical=True,
+        )
+        physical = any(r.key == PHYSICAL_INPUT and r.mode == WRITE for r in reqs)
+        return reqs, physical
 
     def _allowed(self, key: WindowKey) -> bool:
         return key.key() in self._allowed_keys
@@ -856,8 +922,9 @@ class ComputerUseGateway:
             "driver_generation": getattr(self.driver, "generation", None),
             "started_at": time.time(),
         }
+        resource_reqs = [ResourceRequest(resource_key("browser", "managed"), WRITE)]
         try:
-            async with self.lease:
+            async with self._action_guard(ctx.task_id, resource_reqs, physical=False):
                 self._require(ctx, write=True)
                 if self.on_prepare is not None:
                     try:
@@ -936,6 +1003,9 @@ class ComputerUseGateway:
                 return self._envelope(record, state, model_id, ctx)
         except DesktopBusy as exc:
             return self._refusal(action_id, STATUS_REFUSED, str(exc)[:200])
+        except ResourceTimeout as exc:
+            return self._refusal(action_id, STATUS_REFUSED, f"resources busy: {str(exc)[:160]}",
+                                 error_kind="resource_busy", next="observe")
         except Refused as exc:
             return self._refusal(action_id, STATUS_REFUSED, str(exc)[:200])
 
@@ -1153,8 +1223,11 @@ class ComputerUseGateway:
             "driver_generation": getattr(self.driver, "generation", None),
             "started_at": time.time(),
         }
+        resource_reqs = [ResourceRequest(resource_key("office", app), WRITE)]
+        if isinstance(clean.get("path"), str) and clean["path"]:
+            resource_reqs.append(ResourceRequest(resource_key("document", clean["path"]), WRITE))
         try:
-            async with self.lease:
+            async with self._action_guard(ctx.task_id, resource_reqs, physical=False):
                 self._require(ctx, write=True)
                 if confirmation_token is not None:
                     if not self._consume_confirmation(
@@ -1237,6 +1310,9 @@ class ComputerUseGateway:
                 return envelope
         except DesktopBusy as exc:
             return self._refusal(action_id, STATUS_REFUSED, str(exc)[:200])
+        except ResourceTimeout as exc:
+            return self._refusal(action_id, STATUS_REFUSED, f"resources busy: {str(exc)[:160]}",
+                                 error_kind="resource_busy", next="observe")
         except Refused as exc:
             return self._refusal(action_id, STATUS_REFUSED, str(exc)[:200])
 
@@ -1444,8 +1520,12 @@ class ComputerUseGateway:
             "driver_generation": getattr(self.driver, "generation", None),
             "started_at": time.time(),
         }
+        resource_reqs = [
+            ResourceRequest(f"window:{model_id}", WRITE),
+            ResourceRequest(PHYSICAL_INPUT, WRITE),
+        ]
         try:
-            async with self.lease:
+            async with self._action_guard(ctx.task_id, resource_reqs, physical=True):
                 self._require(ctx, write=True)
                 lock = self._lock(model_id)
                 await lock.acquire()
@@ -1561,6 +1641,9 @@ class ComputerUseGateway:
                     lock.release()
         except DesktopBusy as exc:
             return self._refusal(action_id, STATUS_REFUSED, str(exc)[:200])
+        except ResourceTimeout as exc:
+            return self._refusal(action_id, STATUS_REFUSED, f"resources busy: {str(exc)[:160]}",
+                                 error_kind="resource_busy", next="observe")
         except Refused as exc:
             return self._refusal(action_id, STATUS_REFUSED, str(exc)[:200])
 
@@ -1961,9 +2044,10 @@ class ComputerUseGateway:
             "driver_generation": getattr(self.driver, "generation", None),
             "started_at": time.time(),
         }
+        resource_reqs, needs_physical = self._resources_for_action(action, state, model_id)
 
         try:
-            async with self.lease:
+            async with self._action_guard(ctx.task_id, resource_reqs, physical=needs_physical):
                 # ---- inside the lease: re-authorize, refresh and revalidate
                 # the exact attempt/target before anything is dispatched.
                 self._require(ctx, write=True)
@@ -2177,6 +2261,9 @@ class ComputerUseGateway:
                         lock.release()
         except DesktopBusy as exc:
             return self._refusal(action_id, STATUS_REFUSED, str(exc)[:200])
+        except ResourceTimeout as exc:
+            return self._refusal(action_id, STATUS_REFUSED, f"resources busy: {str(exc)[:160]}",
+                                 error_kind="resource_busy", next="observe")
         except Refused as exc:
             # Lost authorization/scope/attempt before dispatch: no write happened.
             return self._refusal(action_id, STATUS_REFUSED, str(exc)[:200])

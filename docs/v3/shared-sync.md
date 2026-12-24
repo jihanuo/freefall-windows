@@ -93,3 +93,12 @@ Synced from Aivela:
 - `tests/test_v3_visual_fallback.py` (8 shared tests), `scripts/acceptance/v3_visual_fallback_smoke.py`, `scripts/acceptance/v3_app_probe.py` (visual probe), evidence `docs/v3/runs/v3-visual-fallback-2026-12-24.json`
 
 Freefall shared suite after round 8: **111 passed** (test_v3_* + test_computer_use_v2 + test_computer_use_r1_v2 + test_browser_adapter_v2). Aivela-only MCP policy/TaskControl/journal flattening/bootstrap visual flag/tests are not in Freefall. Aivela V3/V2 regression: 171 passed. `rapidocr-onnxruntime==1.4.4` installed in D:\freefall\.venv (dev only, not bundled). Visual smoke captures only its synthetic Tk Canvas window; raw image never saved.
+
+## Round 9 sync — ResourceScheduler wired into Gateway (2026-12-24)
+
+Synced from Aivela:
+- `src/freefall/computer_use/resources.py` (lease id assigned before reservation; release matches by lease id)
+- `src/freefall/computer_use/gateway.py` (`scheduler`/`parallel_scheduling`/`scheduler_timeout_s`, `_action_guard`, derived resource leases for act/browser_open/office_act/visual_act, `resource_busy` refusal, `capabilities["resource_scheduler"]`)
+- `tests/test_v3_scheduler_wiring.py` (5 shared tests)
+
+Freefall shared suite after round 9: **116 passed**. Aivela-only bootstrap env wiring and tests remain Aivela-only. Aivela V3/V2 regression: 176 passed. Production queue remains serialized; parallel switch is Gateway-level opt-in only.

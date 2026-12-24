@@ -217,9 +217,9 @@ class ResourceScheduler:
                 merged[key] = WRITE if r.mode == WRITE or merged.get(key) == WRITE else READ
         ordered = [ResourceRequest(k, merged[k]) for k in sorted(merged)]
         deadline = None if timeout_s is None else time.monotonic() + max(0.0, float(timeout_s))
+        lid = next(self._ids)
         while True:
-            if self._try_reserve(task, ordered):
-                lid = next(self._ids)
+            if self._try_reserve(task, ordered, lid):
                 lease = ResourceLease(self, task, ordered, lid)
                 self._leases[lid] = lease
                 self.acquires += 1
@@ -245,25 +245,24 @@ class ResourceScheduler:
             finally:
                 self._waiters.pop(wid, None)
 
-    def _try_reserve(self, task_id: str, ordered: list[ResourceRequest]) -> bool:
+    def _try_reserve(self, task_id: str, ordered: list[ResourceRequest], lease_id: int) -> bool:
         for req in ordered:
             if self._conflict(req.key, req.mode, task_id):
                 return False
         # No awaits between check and insertion: atomic in the event loop.
-        lid_placeholder = -1
         for req in ordered:
-            self._holders.setdefault(req.key, []).append((lid_placeholder, task_id, req.mode))
+            self._holders.setdefault(req.key, []).append((lease_id, task_id, req.mode))
         return True
 
     def _release(self, lease: ResourceLease) -> None:
-        # The placeholder lid is assigned in acquire; we match by lease id when
-        # present, else fall back to the latest entry for this task/key/mode.
+        # Match by lease id so releasing one of several re-entrant leases held
+        # by the same task can never drop another lease's holder entry.
         for req in lease.requests:
             holders = self._holders.get(req.key)
             if not holders:
                 continue
-            for i, (_lid, task, mode) in enumerate(holders):
-                if task == lease.task_id and mode == req.mode:
+            for i, (lid, _task, _mode) in enumerate(holders):
+                if lid == lease.lease_id:
                     del holders[i]
                     break
             if not holders:
