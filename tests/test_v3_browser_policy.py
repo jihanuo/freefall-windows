@@ -125,6 +125,21 @@ def test_user_browser_policy_config_from_data_dir_and_env_file(tmp_path):
     }
     with pytest.raises(Refused):
         p3.check_url("http://127.0.0.1:8000/")
+    # Desktop settings pass the exact domain list through the environment;
+    # a present-but-empty value overrides the data_dir file (loopback only).
+    p4 = browser_policy_from_config(
+        tmp_path, env={"AIVELA_BROWSER_AUTHORIZED_DOMAINS": " Example.COM , docs.example.org ,"},
+    )
+    assert p4.describe()["authorized_domains"] == ["docs.example.org", "example.com"]
+    assert p4.check_url("https://example.com/x").startswith("https://example.com/")
+    with pytest.raises(Refused):
+        p4.check_url("https://example.net/")
+    p5 = browser_policy_from_config(tmp_path, env={"AIVELA_BROWSER_AUTHORIZED_DOMAINS": ""})
+    assert p5.describe()["authorized_domains"] == []
+    with pytest.raises(Refused):
+        p5.check_url("https://example.com/")
+    with pytest.raises(InvalidArguments):
+        browser_policy_from_config(tmp_path, env={"AIVELA_BROWSER_AUTHORIZED_DOMAINS": "*.example.com"})
     # Explicit but broken policy fails loudly; it never degrades into authorization.
     for bad in (
         "{not json",

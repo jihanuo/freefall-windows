@@ -102,3 +102,11 @@ Synced from Aivela:
 - `tests/test_v3_scheduler_wiring.py` (5 shared tests)
 
 Freefall shared suite after round 9: **116 passed**. Aivela-only bootstrap env wiring and tests remain Aivela-only. Aivela V3/V2 regression: 176 passed. Production queue remains serialized; parallel switch is Gateway-level opt-in only.
+
+## Round 10 sync — browser domain env list from desktop settings (2026-12-24)
+
+Synced from Aivela:
+- `src/freefall/computer_use/drivers/browser.py` (`AIVELA_BROWSER_AUTHORIZED_DOMAINS` comma-separated exact hostnames in `browser_policy_from_config`; present-but-empty overrides data-dir file for loopback-only; same closed validation)
+- `tests/test_v3_browser_policy.py` (env list / empty override / invalid wildcard assertions)
+
+Freefall shared suite after round 10: **116 passed**. Aivela-only desktop Settings UI/Rust env wiring (visual fallback, browser domains, parallel scheduling) and brain bootstrap env wiring are not in Freefall. Aivela Rust tests 133 passed and release exe rebuilt; Aivela Python regression 176 passed.

@@ -275,18 +275,25 @@ def browser_policy_from_config(
 ) -> BrowserUrlPolicy:
     """Load the explicit user browser policy; default stays loopback-only.
 
-    Order: ``AIVELA_BROWSER_POLICY_FILE`` (path to a JSON object), then
-    ``<data_dir>/browser-policy.json``, then the default loopback policy.
-    The JSON file uses the ``BrowserUrlPolicy.from_config`` keys; unknown
-    keys, wildcards and malformed values raise ``InvalidArguments`` so an
-    explicit but broken policy is never silently treated as authorization.
-    Page content can never change this policy; only local user config can.
+    Order: ``AIVELA_BROWSER_POLICY_FILE`` (path to a JSON object), then the
+    ``AIVELA_BROWSER_AUTHORIZED_DOMAINS`` environment variable (comma-separated
+    exact hostnames; present-but-empty means loopback only and overrides a
+    data-dir file), then ``<data_dir>/browser-policy.json``, then the default
+    loopback policy. The JSON file uses the ``BrowserUrlPolicy.from_config``
+    keys; unknown keys, wildcards and malformed values raise
+    ``InvalidArguments`` so an explicit but broken policy is never silently
+    treated as authorization. Page content can never change this policy; only
+    local user config can.
     """
     source_env = os.environ if env is None else env
     path: Path | None = None
     raw_file = str(source_env.get("AIVELA_BROWSER_POLICY_FILE") or "").strip()
     if raw_file:
         path = Path(raw_file).expanduser()
+    elif "AIVELA_BROWSER_AUTHORIZED_DOMAINS" in source_env:
+        raw_domains = str(source_env.get("AIVELA_BROWSER_AUTHORIZED_DOMAINS") or "")
+        domains = [part.strip() for part in raw_domains.split(",") if part.strip()]
+        return BrowserUrlPolicy(authorized_domains=domains)
     elif data_dir is not None:
         candidate = Path(data_dir) / "browser-policy.json"
         if candidate.is_file():
