@@ -22,3 +22,16 @@ Verification in Freefall (2026-12-24):
 Capability probe: `docs/v3/reuse-probe.json` (same machine: Cua Driver 0.82.1, OpenCode 1.19.6, Playwright 1.56.0, pywin32 312, WebView2 present; sherpa-onnx/Silero/Pipecat/PaddleOCR not installed).
 
 This remains deterministic unit/component evidence only. Real microphone/ASR/TTS, real authorized-domain browser, Office COM and real multi-task runs are not claimed; see Aivela `docs/v3/acceptance-matrix.md` for the full status and gaps.
+
+## Round 2 sync (2026-12-24)
+
+Additional shared modules synced from Aivela `487498e` (V3 round 2):
+- `src/freefall/audio/streaming.py` — sherpa-onnx 2.0.4 streaming adapter, model discovery, WAV replay helper
+- `src/freefall/audio/tts.py` — local Windows SAPI TTS + cancellable TTS playback service
+- `src/freefall/computer_use/context.py` — registry projection (`sync_registry`)
+- `src/freefall/computer_use/drivers/browser.py` — explicit authorized-domain `BrowserUrlPolicy` (loopback default)
+- `src/freefall/computer_use/gateway.py` — uses adapter browser URL validator
+- `tests/test_v3_sherpa_asr.py`, `tests/test_v3_tts.py`, `tests/test_v3_browser_policy.py`, `tests/test_v3_context_registry.py`
+- Probe refreshed: `docs/v3/reuse-probe.json` now reports sherpa-onnx installed and model available.
+
+Verification: 80 tests passed in Freefall (`test_v3_audio_streaming`, `test_v3_sherpa_asr`, `test_v3_tts`, `test_v3_browser_policy`, `test_v3_context_fence`, `test_v3_context_registry`, `test_v3_resources`, `test_browser_adapter_v2`, `test_presentation_contract_v2`, `test_computer_use_r1_v2`, `test_computer_use_v2`). Aivela-only live coordinator/live turn loop/TTS reply orchestration remain Aivela-side; no real microphone, speaker playback/AEC, external website, Office COM or paid model run was performed.

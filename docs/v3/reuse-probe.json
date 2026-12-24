@@ -11,11 +11,14 @@
   "audio_asr": {
     "streaming_pipeline": true,
     "existing_stt_protocol": true,
-    "sherpa_onnx_installed": false,
+    "sherpa_onnx_installed": true,
+    "sherpa_model_available": true,
+    "sherpa_model_dir": "D:\\tools\\sherpa-onnx\\models\\csukuangfj\\sherpa-onnx-streaming-zipformer-bilingual-zh-en-2023-02-20",
+    "local_streaming_adapter": true,
     "silero_vad_installed": false,
     "sounddevice_installed": false,
     "platform": "win32",
-    "note": "WAV replay + existing STT adapter are available; optional runtimes are probed, not auto-installed."
+    "note": "WAV replay + existing STT adapter + optional sherpa-onnx streaming adapter are available; optional runtimes are probed, not auto-installed."
   },
   "playwright": {
     "installed": true,
@@ -48,7 +51,7 @@
   },
   "optional_reuse": {
     "sherpa_onnx": {
-      "installed": false,
+      "installed": true,
       "license_note": "check upstream + model weights before adding"
     },
     "silero_vad": {

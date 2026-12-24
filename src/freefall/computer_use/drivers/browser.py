@@ -19,6 +19,7 @@ scope for this adapter.
 from __future__ import annotations
 
 import importlib.util
+import ipaddress
 import os
 import shutil
 import sys
@@ -26,7 +27,7 @@ import tempfile
 import time
 import uuid
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterable
 from urllib.parse import urlparse
 
 from ..contracts import (
@@ -133,6 +134,137 @@ def browser_executable() -> str | None:
     return None
 
 
+class BrowserUrlPolicy:
+    """Explicitly authorized-domain policy for the managed browser (V3 WP4).
+
+    Defaults preserve the V2 rule: loopback test pages only. To open real
+    websites the user/maintainer must explicitly authorize exact domains
+    (``authorized_domains``); wildcards are rejected. Navigation, redirects,
+    popups and downloads are rechecked; private/internal IPs, loopback when not
+    allowed, credentials in URLs, local file paths and non-http(s) schemes are
+    refused. Page content never grants permission; authorization comes only
+    from this trusted policy object (user config).
+    """
+
+    def __init__(
+        self,
+        *,
+        authorized_domains: Iterable[str] = (),
+        allow_loopback: bool = True,
+        include_subdomains: bool = False,
+        allow_downloads: bool = False,
+        allow_file_urls: bool = False,
+    ):
+        self.allow_loopback = bool(allow_loopback)
+        self.include_subdomains = bool(include_subdomains)
+        self.allow_downloads = bool(allow_downloads)
+        self.allow_file_urls = bool(allow_file_urls)
+        domains: set[str] = set()
+        for raw in authorized_domains or ():
+            if not isinstance(raw, str):
+                raise InvalidArguments("authorized domain entries must be strings")
+            d = raw.strip().lower().rstrip(".")
+            if not d or "*" in d or "/" in d or ":" in d or " " in d:
+                raise InvalidArguments("authorized domains must be exact hostnames (no wildcards, scheme or port)")
+            try:
+                ipaddress.ip_address(d)
+            except ValueError:
+                if "." not in d or any(not part or len(part) > 63 for part in d.split(".")):
+                    raise InvalidArguments(f"invalid authorized domain: {raw!r}")
+            domains.add(d)
+        self.authorized_domains = frozenset(domains)
+        self.denied_events: list[dict] = []
+
+    @classmethod
+    def from_config(cls, value: Any) -> "BrowserUrlPolicy":
+        """Build from a settings dict; unknown keys are refused."""
+        if value is None:
+            return cls()
+        if not isinstance(value, dict):
+            raise InvalidArguments("browser policy config must be an object")
+        allowed = {"authorized_domains", "allow_loopback", "include_subdomains", "allow_downloads", "allow_file_urls"}
+        extra = set(value) - allowed
+        if extra:
+            raise InvalidArguments("browser policy config has unknown keys: " + ", ".join(sorted(extra)))
+        return cls(
+            authorized_domains=value.get("authorized_domains") or (),
+            allow_loopback=bool(value.get("allow_loopback", True)),
+            include_subdomains=bool(value.get("include_subdomains", False)),
+            allow_downloads=bool(value.get("allow_downloads", False)),
+            allow_file_urls=bool(value.get("allow_file_urls", False)),
+        )
+
+    def describe(self) -> dict:
+        return {
+            "authorized_domains": sorted(self.authorized_domains),
+            "allow_loopback": self.allow_loopback,
+            "include_subdomains": self.include_subdomains,
+            "allow_downloads": self.allow_downloads,
+            "allow_file_urls": self.allow_file_urls,
+        }
+
+    def _deny(self, reason: str, url: str = "") -> Refused:
+        self.denied_events.append({"reason": reason[:160], "url": str(url)[:200]})
+        return Refused(reason)
+
+    def _host_allowed(self, host: str) -> bool:
+        host = host.lower().rstrip(".")
+        if host in ("localhost",):
+            return self.allow_loopback
+        try:
+            ip = ipaddress.ip_address(host)
+            if ip.is_loopback:
+                return self.allow_loopback
+            if ip.is_private or ip.is_link_local or ip.is_multicast or ip.is_reserved or ip.is_unspecified:
+                return False
+            return host in self.authorized_domains
+        except ValueError:
+            pass
+        if not self.authorized_domains:
+            return False
+        if host in self.authorized_domains:
+            return True
+        if self.include_subdomains:
+            return any(host.endswith("." + d) for d in self.authorized_domains)
+        return False
+
+    def check_url(self, url: str) -> str:
+        """Validate a URL against the trusted policy; returns the trimmed URL."""
+        if not isinstance(url, str) or not url.strip() or len(url) > 500:
+            raise InvalidArguments("url must be a short http(s) string")
+        value = url.strip()
+        parsed = urlparse(value)
+        scheme = (parsed.scheme or "").lower()
+        if scheme == "file":
+            if not self.allow_file_urls:
+                raise self._deny("local file URLs are not allowed in the managed browser", value)
+            return value
+        if scheme not in ("http", "https") or not parsed.hostname:
+            raise self._deny("managed browser only opens http(s) URLs", value)
+        if parsed.username or parsed.password:
+            raise self._deny("URLs with embedded credentials are not allowed", value)
+        host = parsed.hostname.lower().rstrip(".")
+        if not self._host_allowed(host):
+            if host in ("localhost", "127.0.0.1", "::1"):
+                raise self._deny("managed browser is limited to loopback test pages unless real domains are explicitly authorized", value)
+            raise self._deny("domain is not authorized for the managed browser: " + host, value)
+        try:
+            port = parsed.port
+        except ValueError:
+            raise self._deny("invalid URL port", value)
+        if port is not None and not (1 <= port <= 65535):
+            raise self._deny("invalid URL port", value)
+        return value
+
+    def check_navigation(self, current_url: str, next_url: str) -> str:
+        """A navigation (link/redirect/popup) must stay in the authorized scope."""
+        return self.check_url(next_url)
+
+    def check_download(self, url: str = "") -> None:
+        if not self.allow_downloads:
+            raise self._deny("downloads are not allowed by the browser policy", url)
+
+
 def validate_loopback_url(url: str) -> str:
     if not isinstance(url, str) or not url.strip() or len(url) > 500:
         raise InvalidArguments("url must be a short http(s) string")
@@ -157,8 +289,10 @@ class BrowserAdapter:
         profile_root: str | os.PathLike | None = None,
         generation: str | None = None,
         viewport: tuple[int, int] = (1280, 800),
+        url_policy: BrowserUrlPolicy | None = None,
     ):
         self.executable_path = executable_path or browser_executable()
+        self.url_policy = url_policy or BrowserUrlPolicy()
         self.headless = bool(headless)
         self.profile_root = Path(profile_root) if profile_root else None
         self.generation = generation or f"browser-playwright-{uuid.uuid4().hex[:10]}"
@@ -221,8 +355,11 @@ class BrowserAdapter:
             shutil.rmtree(self._profile_dir, ignore_errors=True)
             self._profile_dir = None
 
+    def validate_url(self, url: str) -> str:
+        return self.url_policy.check_url(url)
+
     async def open(self, url: str) -> dict:
-        target = validate_loopback_url(url)
+        target = self.validate_url(url)
         if self._closed:
             raise Refused("the managed browser adapter is closed")
         if not self.available():
@@ -245,6 +382,11 @@ class BrowserAdapter:
                 )
                 pages = getattr(self._context, "pages", None) or []
                 self._page = pages[0] if pages else await self._context.new_page()
+                try:
+                    self._context.on("page", self._on_popup)
+                    self._page.on("download", self._on_download)
+                except Exception:  # noqa: BLE001 - listeners are best effort; URL checks still run
+                    pass
                 self._key = WindowKey(
                     platform="browser",
                     desktop_session="1",
@@ -262,14 +404,52 @@ class BrowserAdapter:
                 await self._page.wait_for_timeout(100)
             except Exception:
                 pass
-            self._last_url = self._page.url
-            return {"ok": True, "url": self._page.url, "title": await self._page.title()}
+            final_url = self._page.url
+            try:
+                self.url_policy.check_navigation(target, final_url)
+            except Refused:
+                await self.close()
+                raise
+            self._last_url = final_url
+            return {"ok": True, "url": final_url, "title": await self._page.title()}
         except (InvalidArguments, Refused, DriverUnavailable):
             raise
         except Exception as exc:  # noqa: BLE001 - browser launch/navigation failure
             if self._context is not None:
                 await self.close()
             raise DriverUnavailable(f"managed browser could not open the page: {type(exc).__name__}: {exc}"[:240]) from exc
+
+    def _on_popup(self, page: Any) -> None:
+        """Close any popup that leaves the authorized browser scope."""
+        async def close_bad() -> None:
+            try:
+                url = getattr(page, "url", "") or ""
+                if url and not self._is_allowed(url):
+                    self.url_policy.denied_events.append({"reason": "unauthorized popup closed", "url": url[:200]})
+                    await page.close()
+            except Exception:  # noqa: BLE001
+                pass
+        try:
+            import asyncio
+            asyncio.get_running_loop().create_task(close_bad())
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _on_download(self, download: Any) -> None:
+        try:
+            if not self.url_policy.allow_downloads:
+                self.url_policy.denied_events.append({"reason": "download refused by policy", "url": str(getattr(download, "url", ""))[:200]})
+                import asyncio
+                asyncio.get_running_loop().create_task(download.cancel())
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _is_allowed(self, url: str) -> bool:
+        try:
+            self.url_policy.check_url(str(url))
+            return True
+        except Exception:  # noqa: BLE001
+            return False
 
     # ---------------------------------------------------------------- driver port
     async def list_windows(self, scope: Any = None) -> list[WindowInfo]:
@@ -326,6 +506,14 @@ class BrowserAdapter:
         try:
             if self._page.is_closed():
                 raise RuntimeError("the managed browser page was closed")
+            if self._page.url and not self._is_allowed(self._page.url):
+                self.url_policy.denied_events.append({"reason": "observation refused: page outside authorized scope", "url": str(self._page.url)[:200]})
+                await self.close()
+                return WindowObservation(
+                    handle=self._handle(window, None, None), sampled_monotonic_ns=now_ns,
+                    completeness=UNAVAILABLE, elements=[], source="browser",
+                    reason="the current page is outside the authorized browser scope",
+                )
             data = await self._page.evaluate(_COLLECT_JS, SELECTOR)
         except Exception as exc:  # noqa: BLE001 - a failed read is unavailable, not empty
             return WindowObservation(
@@ -526,6 +714,15 @@ class HybridDriver:
             await self.browser.close()
         await self.primary.close()
 
+    @property
+    def browser_policy(self):
+        return getattr(self.browser, "url_policy", None) if self.browser is not None else None
+
+    def validate_browser_url(self, url: str) -> str:
+        if self.browser is None:
+            raise DriverUnavailable("managed browser is not configured")
+        return self.browser.validate_url(url)
+
     async def browser_open(self, url: str) -> dict:
         if self.browser is None or not self.browser.available():
             reason = self.browser.unavailable_reason() if self.browser is not None else "managed browser is not configured"
@@ -554,4 +751,4 @@ class HybridDriver:
         return await self.primary.verify(window, expect, **kwargs)
 
 
-__all__ = ["ALLOWED_HOSTS", "BrowserAdapter", "HybridDriver", "browser_executable", "validate_loopback_url"]
+__all__ = ["ALLOWED_HOSTS", "BrowserAdapter", "BrowserUrlPolicy", "HybridDriver", "browser_executable", "validate_loopback_url"]

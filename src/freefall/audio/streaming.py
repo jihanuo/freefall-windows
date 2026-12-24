@@ -30,6 +30,9 @@ from __future__ import annotations
 import array
 import asyncio
 import inspect
+import os
+import pathlib
+import sys
 import time
 from collections import deque
 from dataclasses import dataclass, field
@@ -161,6 +164,138 @@ class SttAdapter:
         return clean_transcript(str(result or ""))
 
 
+SHERPA_DEFAULT_REL = pathlib.Path("models") / "csukuangfj" / "sherpa-onnx-streaming-zipformer-bilingual-zh-en-2023-02-20"
+
+
+def discover_sherpa_model(model_dir: str | os.PathLike | None = None, *, extra_roots: Iterable[str | os.PathLike] = ()) -> dict[str, str] | None:
+    """Locate the Apache-2.0 streaming zh-en Zipformer model files.
+
+    Search order: explicit directory, ``AIVELA_SHERPA_MODEL_DIR`` /
+    ``FREEFALL_SHERPA_MODEL_DIR``, extra roots, packaged ``resources/asr`` or
+    ``brain/models`` beside the interpreter, then the developer download under
+    ``D:\\tools\\sherpa-onnx``. Returns None unless all four files exist.
+    """
+    import os
+    import pathlib
+
+    candidates = []
+    if model_dir:
+        candidates.append(pathlib.Path(model_dir))
+    for env in ("AIVELA_SHERPA_MODEL_DIR", "FREEFALL_SHERPA_MODEL_DIR"):
+        val = os.environ.get(env, "").strip()
+        if val:
+            candidates.append(pathlib.Path(val))
+    candidates.extend(pathlib.Path(r) for r in extra_roots)
+    try:
+        here = pathlib.Path(sys.executable).resolve().parent if "sys" in globals() else pathlib.Path.cwd()
+    except Exception:  # noqa: BLE001
+        here = pathlib.Path.cwd()
+    candidates.extend([
+        here / "resources" / "asr" / "sherpa-streaming-zipformer-bilingual-zh-en",
+        here / "models" / "sherpa-streaming-zipformer-bilingual-zh-en",
+        here / "models" / SHERPA_DEFAULT_REL.name,
+        pathlib.Path(r"D:\tools\sherpa-onnx") / SHERPA_DEFAULT_REL,
+    ])
+    names = (
+        "encoder-epoch-99-avg-1.int8.onnx",
+        "decoder-epoch-99-avg-1.int8.onnx",
+        "joiner-epoch-99-avg-1.int8.onnx",
+        "tokens.txt",
+    )
+    for cand in candidates:
+        if not cand:
+            continue
+        if all((cand / n).is_file() for n in names):
+            return {
+                "dir": str(cand),
+                "encoder": str(cand / names[0]),
+                "decoder": str(cand / names[1]),
+                "joiner": str(cand / names[2]),
+                "tokens": str(cand / names[3]),
+            }
+    return None
+
+
+class SherpaOnnxStreamingASR:
+    """Local CPU streaming ASR via sherpa-onnx OnlineRecognizer (2.0.4).
+
+    The adapter keeps one online stream per utterance and decodes only newly
+    appended PCM; ``StreamingVoicePipeline`` resets it on ``speech_started``.
+    Model/runtime license: Apache-2.0; provenance and SHA-256 of the downloaded
+    model are recorded outside the repo (``D:\\tools\\sherpa-onnx\\PROVENANCE.json``).
+    No raw audio is persisted by this adapter.
+    """
+
+    def __init__(self, model_dir: str | os.PathLike | None = None, *,
+                 num_threads: int = 2, provider: str = "cpu",
+                 sample_rate: int = STREAM_RATE, greedy: bool = True):
+        try:
+            import sherpa_onnx
+        except Exception as exc:  # noqa: BLE001
+            raise RuntimeError("sherpa-onnx is not installed in this interpreter") from exc
+        files = discover_sherpa_model(model_dir)
+        if files is None:
+            raise RuntimeError("sherpa-onnx bilingual streaming model was not found")
+        self.model = files
+        self.sample_rate = int(sample_rate)
+        self._recognizer = sherpa_onnx.OnlineRecognizer.from_transducer(
+            tokens=files["tokens"],
+            encoder=files["encoder"],
+            decoder=files["decoder"],
+            joiner=files["joiner"],
+            num_threads=max(1, int(num_threads)),
+            sample_rate=self.sample_rate,
+            feature_dim=80,
+            decoding_method="greedy_search" if greedy else "modified_beam_search",
+            provider=str(provider),
+        )
+        self._stream = None
+        self._last_pcm = b""
+        self.decode_calls = 0
+        self.reset_calls = 0
+
+    def reset(self) -> None:
+        self._stream = None
+        self._last_pcm = b""
+        self.reset_calls += 1
+
+    def _ensure_stream(self):
+        if self._stream is None:
+            self._stream = self._recognizer.create_stream()
+        return self._stream
+
+    def accept(self, pcm: bytes, rate: int = STREAM_RATE) -> str:
+        """Accept appended PCM16 mono, decode ready frames and return current text."""
+        if not pcm:
+            return ""
+        rate = int(rate or self.sample_rate)
+        if rate != self.sample_rate:
+            pcm = resample(pcm, rate, self.sample_rate)
+        if not self._last_pcm or not pcm.startswith(self._last_pcm):
+            if self._last_pcm:
+                self.reset()
+            else:
+                self._stream = None
+            stream = self._ensure_stream()
+            tail = pcm
+        else:
+            stream = self._ensure_stream()
+            tail = pcm[len(self._last_pcm):]
+        if tail:
+            arr = array.array("h")
+            arr.frombytes(tail[: len(tail) // 2 * 2])
+            if arr:
+                stream.accept_waveform(self.sample_rate, [v / 32768.0 for v in arr])
+            self._last_pcm = pcm
+        while self._recognizer.is_ready(stream):
+            self._recognizer.decode_stream(stream)
+            self.decode_calls += 1
+        return clean_transcript(str(self._recognizer.get_result(stream) or ""))
+
+    async def transcribe(self, pcm: bytes, rate: int) -> str:
+        return self.accept(pcm, rate)
+
+
 def local_asr_capabilities() -> dict[str, Any]:
     """Probe optional local ASR runtimes without importing/installing them.
 
@@ -177,14 +312,18 @@ def local_asr_capabilities() -> dict[str, Any]:
         except Exception:  # noqa: BLE001
             return False
 
+    model = discover_sherpa_model() if has("sherpa_onnx") else None
     return {
         "streaming_pipeline": True,
         "existing_stt_protocol": True,
         "sherpa_onnx_installed": has("sherpa_onnx"),
+        "sherpa_model_available": bool(model),
+        "sherpa_model_dir": model["dir"] if model else None,
+        "local_streaming_adapter": bool(has("sherpa_onnx") and model),
         "silero_vad_installed": has("silero_vad") or has("silero"),
         "sounddevice_installed": has("sounddevice"),
         "platform": sys.platform,
-        "note": "WAV replay + existing STT adapter are available; optional runtimes are probed, not auto-installed.",
+        "note": "WAV replay + existing STT adapter + optional sherpa-onnx streaming adapter are available; optional runtimes are probed, not auto-installed.",
     }
 
 
@@ -607,6 +746,12 @@ class StreamingVoicePipeline:
                 self._stable_text = ""
                 self._stable_since_ms = None
                 self._final_emitted = False
+                reset = getattr(self.asr, "reset", None)
+                if callable(reset):
+                    try:
+                        reset()
+                    except Exception:  # noqa: BLE001 - a reset failure must not kill the session
+                        pass
                 self._emit("speech_started")
                 if self.on_speech_started is not None:
                     r = self.on_speech_started()
@@ -737,20 +882,49 @@ class ContinuousVoiceSession:
         self.pipeline.device_lost(self.device_error)
 
 
+async def feed_wav_replay(pipeline: StreamingVoicePipeline, pcm: bytes, rate: int = STREAM_RATE, *,
+                        tail_silence_s: float = 0.8, chunk_ms: int = 30, realtime: bool = False) -> list[SpeechEvent]:
+    """Feed mono PCM16 through a pipeline using the audio timeline as clock.
+
+    Useful for deterministic replay tests and recorded-audio acceptance: the
+    partial/stable schedule advances by audio time even when the replay is not
+    wall-clock paced. ``realtime=True`` sleeps per chunk for a real-time-like run.
+    """
+    if rate != pipeline.rate:
+        pcm = resample(pcm, rate, pipeline.rate)
+    rate = pipeline.rate
+    if tail_silence_s > 0:
+        pcm = pcm + b"\x00\x00" * int(rate * tail_silence_s)
+    step = max(2, int(rate * chunk_ms / 1000.0) * 2)
+    out: list[SpeechEvent] = []
+    stream_ms = 0.0
+    for i in range(0, len(pcm), step):
+        chunk = pcm[i:i + step]
+        stream_ms += (len(chunk) // 2) / float(rate) * 1000.0
+        out.extend(await pipeline.feed_chunk(chunk, rate, now_ms=stream_ms))
+        if realtime:
+            await asyncio.sleep(chunk_ms / 1000.0)
+    return out
+
+
 __all__ = [
     "BoundedAudioIngress",
     "ContinuousVoiceSession",
     "EchoGuard",
     "IncrementalDecision",
+    "feed_wav_replay",
     "IncrementalPolicy",
     "PlaybackController",
     "ReplayAsr",
+    "SHERPA_DEFAULT_REL",
     "SPEECH_EVENT_SCHEMA_VERSION",
     "SPEECH_KINDS",
     "SpeechEvent",
     "SpeechEventBus",
+    "SherpaOnnxStreamingASR",
     "SttAdapter",
     "STREAM_RATE",
+    "discover_sherpa_model",
     "StreamingVoicePipeline",
     "local_asr_capabilities",
 ]

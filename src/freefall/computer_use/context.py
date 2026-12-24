@@ -145,11 +145,13 @@ class ContextProjection:
         self._obs: dict[tuple[str, str], Observation] = {}
         self._invalidated: set[str] = set()
         self._anchors: list[ContextAnchor] = []
+        self._synced_registry: set[str] = set()
         self.invalidations: list[dict] = []
 
     def clear(self) -> None:
         self._obs.clear()
         self._invalidated.clear()
+        self._synced_registry.clear()
 
     # ------------------------------------------------------------- updates
     def update(self, observation: Observation) -> bool:
@@ -228,6 +230,120 @@ class ContextProjection:
             if old is None or self._SOURCE_PRIORITY.index(o.source) < self._SOURCE_PRIORITY.index(old.source):
                 best[o.entity_id] = o
         return best
+
+    # ------------------------------------------------------------- registry
+    def sync_registry(
+        self,
+        env: Any,
+        *,
+        active_window: str | None = None,
+        selection_entity_id: str | None = None,
+        pointer_entity_id: str | None = None,
+        focus_entity_id: str | None = None,
+        annotations: Iterable[dict] | None = None,
+        now_ms: float | None = None,
+        max_entities: int = 200,
+    ) -> int:
+        """Project fresh DesktopRegistry/window states into observations.
+
+        Reads the existing registry (``env.windows`` with ``status == 'fresh'``),
+        never a second world model. Secure/password-like entities are omitted
+        (sensitivity 'secret'). Window status changes to stale/closed/gone
+        invalidate the projections previously synced for that window.
+        """
+        now = time.monotonic() * 1000.0 if now_ms is None else float(now_ms)
+        windows = getattr(env, "windows", {}) or {}
+        # Selection/pointer/focus/annotation anchors are replacements: a moved
+        # selection must not leave the previous selection candidate fresh.
+        for key in list(self._obs):
+            eid, src = key
+            if eid in self._synced_registry and src in ("selection", "pointer", "focus", "recent_annotation"):
+                self._obs.pop(key, None)
+        current_eids: set[str] = set()
+        added = 0
+        for wid, state in list(windows.items()):
+            if active_window is not None and wid != active_window:
+                continue
+            if str(getattr(state, "status", "")) != "fresh":
+                continue
+            app = str(getattr(state, "app_name", "") or "")
+            title = str(getattr(state, "title", "") or "")
+            doc_id = f"{app}:{title}" if (app or title) else str(wid)
+            revision = int(getattr(state, "state_revision", 0) or 0)
+            entities = getattr(state, "entities", {}) or {}
+            for eid, rec in list(entities.items()):
+                if added >= max_entities:
+                    break
+                if bool(getattr(rec, "secure", False)):
+                    continue  # never project password-like values/bounds into context
+                frame = getattr(rec, "frame", None)
+                if not isinstance(frame, (list, tuple)) or len(frame) != 4:
+                    continue
+                base = {
+                    "entity_id": str(eid),
+                    "window_id": str(wid),
+                    "revision": revision,
+                    "observed_at_ms": now,
+                    "valid_until_ms": now + self.ttl_ms,
+                    "bounds": dict(zip("xywh", (int(round(float(v))) for v in frame))),
+                    "coordinate_space": "global_physical_px",
+                    "app": app,
+                    "document_id": doc_id,
+                    "navigation_id": "",
+                    "semantic_names": tuple(
+                        n for n in (str(getattr(rec, "name", "") or ""), str(getattr(rec, "role", "") or ""),
+                                    str(getattr(rec, "automation_id", "") or ""), str(eid)) if n
+                    ),
+                    "sensitivity": "normal",
+                    "visible": bool(frame[2] > 0 and frame[3] > 0),
+                    "invalidated": False,
+                    "reason": "",
+                }
+                sources = {"recent_entity"}
+                if selection_entity_id == eid:
+                    sources.add("selection")
+                if pointer_entity_id == eid:
+                    sources.add("pointer")
+                if focus_entity_id == eid:
+                    sources.add("focus")
+                for src in sources:
+                    self.update(Observation(source=src, **base))
+                    added += 1
+                    current_eids.add(str(eid))
+        for ann in annotations or ():
+            eid = ann.get("entity_id") if isinstance(ann, dict) else None
+            if not isinstance(eid, str) or not eid:
+                continue
+            existing = self._by_entity([o for o in self._obs.values() if o.entity_id == eid and self._is_fresh(o, now)])
+            base_obs = existing.get(eid)
+            if base_obs is None:
+                continue
+            bounds = ann.get("rect") if isinstance(ann.get("rect"), dict) else base_obs.bounds
+            obs = Observation(
+                entity_id=eid,
+                window_id=str(ann.get("window_id") or base_obs.window_id),
+                source="recent_annotation",
+                revision=int(ann.get("state_revision") if ann.get("state_revision") is not None else base_obs.revision),
+                observed_at_ms=now,
+                valid_until_ms=now + self.ttl_ms,
+                bounds=dict(bounds) if isinstance(bounds, dict) else base_obs.bounds,
+                coordinate_space=str(ann.get("coordinate_space") or base_obs.coordinate_space),
+                app=base_obs.app,
+                document_id=base_obs.document_id,
+                navigation_id=base_obs.navigation_id,
+                semantic_names=base_obs.semantic_names,
+                sensitivity=base_obs.sensitivity,
+                visible=bool(ann.get("visible", True)),
+            )
+            self.update(obs)
+            current_eids.add(eid)
+        # Invalidate entities that were synced from the registry but are no
+        # longer fresh/present (window destroyed, stale, document switch).
+        vanished = self._synced_registry - current_eids
+        for eid in sorted(vanished):
+            self.remove(eid, "registry observation no longer fresh")
+        self._synced_registry = current_eids
+        return added
 
     # --------------------------------------------------------------- anchor
     def capture_anchor(self, *, now_ms: float | None = None, window_id: str | None = None,

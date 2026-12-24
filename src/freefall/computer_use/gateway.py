@@ -787,8 +787,9 @@ class ComputerUseGateway:
         self._require(ctx, write=True)
         from .drivers.browser import validate_loopback_url
 
-        target = validate_loopback_url(url)
         opener = getattr(self.driver, "browser_open", None)
+        validator = getattr(self.driver, "validate_browser_url", None)
+        target = validator(url) if callable(validator) else validate_loopback_url(url)
         if not callable(opener):
             raise InvalidArguments("the managed browser adapter is not available in this runtime")
         action_id = f"act_{next(self._action_seq):03d}_{uuid.uuid4().hex[:6]}"
