@@ -39,6 +39,12 @@ ACTION_LABELS = {
     "hotkey": "正在按键",
     "scroll": "正在滚动",
     "launch": "正在打开",
+    "browser_open": "正在打开网页",
+    "office_write_range": "正在写入表格",
+    "office_replace_paragraph": "正在修改段落",
+    "office_insert_table": "正在插入表格",
+    "office_save": "正在保存文档",
+    "office_save_as": "正在另存文档",
 }
 RESULT_LABELS = {
     "verified": "已完成",

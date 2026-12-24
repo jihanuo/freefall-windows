@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-24T13:53:49",
+  "generated_at": "2026-12-24T14:06:10",
   "environment": {
     "platform": {
       "system": "Windows",
@@ -304,7 +304,8 @@
       "status": "isolated-verified",
       "installed_executables": [],
       "evidence": {
-        "docs/v3/runs/v3-office-com-2026-12-24.json": true
+        "docs/v3/runs/v3-office-com-2026-12-24.json": true,
+        "docs/v3/runs/v3-office-gateway-2026-12-24.json": true
       },
       "probe": {
         "app_id": "excel",
@@ -326,7 +327,7 @@
               "save",
               "save_as"
             ],
-            "limits": "isolated hidden-instance smoke; not yet exposed via Gateway/MCP tool surface"
+            "limits": "wired through Gateway/MCP closed tools + journal/confirmation; isolated hidden-instance smoke only"
           }
         ],
         "fallback_order": [
@@ -360,8 +361,7 @@
         "office-excel"
       ],
       "limits": [
-        "not wired to Gateway/MCP/UI yet",
-        "no user-open document or PowerPoint/PDF test yet"
+        "no user-open document, live model loop or PowerPoint/PDF test yet"
       ]
     },
     {
@@ -372,7 +372,8 @@
       "status": "isolated-verified",
       "installed_executables": [],
       "evidence": {
-        "docs/v3/runs/v3-office-com-2026-12-24.json": true
+        "docs/v3/runs/v3-office-com-2026-12-24.json": true,
+        "docs/v3/runs/v3-office-gateway-2026-12-24.json": true
       },
       "probe": {
         "app_id": "word",
@@ -393,7 +394,7 @@
               "save",
               "save_as"
             ],
-            "limits": "isolated hidden-instance smoke; not yet exposed via Gateway/MCP tool surface"
+            "limits": "wired through Gateway/MCP closed tools + journal/confirmation; isolated hidden-instance smoke only"
           }
         ],
         "fallback_order": [
@@ -427,8 +428,7 @@
         "office-word"
       ],
       "limits": [
-        "not wired to Gateway/MCP/UI yet",
-        "no user-open document test yet"
+        "no user-open document, live model loop or UI surface test yet"
       ]
     },
     {

@@ -388,7 +388,11 @@ class ExcelComAdapter(_OfficeAdapterBase):
             if expected_revision is not None and int(expected_revision) != self._revision:
                 raise OfficeStale(f"Excel document revision is {self._revision}, not {expected_revision}")
             wb.SaveAs(target)
-            return {"identity": ident, "path": target, "revision": self._revision,
+            # SaveAs changes FullName but not the document identity: keep the
+            # revision monotonic so a pre-save expected_revision cannot match a
+            # reset (nor bypass the stale fence).
+            self._identity = str(getattr(wb, "FullName", "") or target)
+            return {"identity": self._identity, "path": target, "revision": self._revision,
                     "saved": bool(getattr(wb, "Saved", True))}
         return self.call(work)
 
@@ -592,7 +596,10 @@ class WordComAdapter(_OfficeAdapterBase):
                 doc.SaveAs2(target)
             else:
                 doc.SaveAs(target)
-            return {"identity": ident, "path": target, "revision": self._revision,
+            # Same document at a new path: keep revision monotonic so a stale
+            # pre-save expected_revision can never match a reset.
+            self._identity = str(getattr(doc, "FullName", "") or target)
+            return {"identity": self._identity, "path": target, "revision": self._revision,
                     "saved": bool(getattr(doc, "Saved", True))}
         return self.call(work)
 

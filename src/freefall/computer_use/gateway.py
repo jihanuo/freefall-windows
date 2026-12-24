@@ -268,6 +268,9 @@ class ComputerUseGateway:
         presentation: PresentationHub | None = None,
         request_confirmation: Callable[[dict], Any] | None = None,
         confirmation_timeout_s: float = CONFIRMATION_TIMEOUT_S,
+        office_adapters: dict[str, Any] | None = None,
+        office_factory: Callable[[str], Any] | None = None,
+        context: Any = None,
     ):
         self.driver = driver
         self.env = environment or DesktopRegistry(driver_generation=getattr(driver, "generation", None))
@@ -306,6 +309,14 @@ class ComputerUseGateway:
         self._closed = False
         self._dispatch_fence_checks = 0
         self._dispatch_fence_refusals = 0
+        # V3 Phase 1: Excel/Word COM adapters for the closed office tool
+        # surface. Created lazily on first use (never starts a user's Office
+        # app: the defaults attach to an already-running instance only).
+        self.office_adapters: dict[str, Any] = dict(office_adapters or {})
+        self.office_factory = office_factory
+        # Optional ContextProjection: a successful office read projects the
+        # document/selection so deictic references ("this formula") resolve.
+        self.context = context
 
     # ---------------------------------------------------------------- life
     async def start(self) -> None:
@@ -337,6 +348,14 @@ class ComputerUseGateway:
             except Exception:  # noqa: BLE001
                 pass
             self.coordinator = None
+        for adapter in list(self.office_adapters.values()):
+            close = getattr(adapter, "close", None)
+            if callable(close):
+                try:
+                    close()
+                except Exception:  # noqa: BLE001 - Office adapters never quit user apps
+                    pass
+        self.office_adapters.clear()
         try:
             await self.driver.close()
         except Exception:  # noqa: BLE001 - closing is best effort
@@ -641,9 +660,10 @@ class ComputerUseGateway:
         expected_state_revision: int | None,
         verify: Any,
         why: str,
+        summary: str | None = None,
     ) -> tuple[str | None, str | None]:
         """Ask the owner UI for one action; never holds the machine lease."""
-        summary = self._confirmation_summary(action, rec, state)
+        summary = summary or self._confirmation_summary(action, rec, state)
         token = f"cfl_{secrets.token_hex(12)}"
         now = time.monotonic()
         timeout = self.confirmation_timeout_s
@@ -885,6 +905,307 @@ class ComputerUseGateway:
                 await self._emit_action(record)
                 await self._present_action_result(record, state, None)
                 return self._envelope(record, state, model_id, ctx)
+        except DesktopBusy as exc:
+            return self._refusal(action_id, STATUS_REFUSED, str(exc)[:200])
+        except Refused as exc:
+            return self._refusal(action_id, STATUS_REFUSED, str(exc)[:200])
+
+    # ------------------------------------------------------------- office
+    def _office_adapter(self, app: str) -> Any:
+        """Lazily resolve the Excel/Word COM adapter for one closed app key."""
+        adapter = self.office_adapters.get(app)
+        if adapter is not None:
+            return adapter
+        if self.office_factory is not None:
+            adapter = self.office_factory(app)
+        else:
+            from .drivers.office import ExcelComAdapter, WordComAdapter
+
+            adapter = ExcelComAdapter() if app == "excel" else WordComAdapter()
+        self.office_adapters[app] = adapter
+        return adapter
+
+    @staticmethod
+    def _office_has_method(adapter: Any, op: str) -> bool:
+        return callable(getattr(adapter, "a" + op, None)) or callable(getattr(adapter, op, None))
+
+    @staticmethod
+    def _office_invoke(adapter: Any, op: str, kwargs: dict) -> Any:
+        """Prefer the adapter's async wrapper; otherwise run its synchronous
+        method on a worker thread so COM blocking never stalls the event loop."""
+        async_method = getattr(adapter, "a" + op, None)
+        if callable(async_method):
+            return async_method(**kwargs)
+        sync_method = getattr(adapter, op, None)
+        if callable(sync_method):
+            return asyncio.to_thread(lambda: sync_method(**kwargs))
+        raise InvalidArguments(f"Office adapter does not support {op}")
+
+    @staticmethod
+    def _office_error_payload(exc: Exception, phase: str) -> dict:
+        """Map Office adapter errors to the unified gateway error semantics."""
+        from .drivers.office import OfficeError, OfficeReadOnly, OfficeStale, OfficeUnsupported
+
+        if isinstance(exc, OfficeStale):
+            return {"status": STATUS_STALE, "effect": "none", "error_kind": "stale",
+                    "reason": str(exc)[:200], "next": "observe"}
+        if isinstance(exc, OfficeReadOnly):
+            return {"status": STATUS_REFUSED, "effect": "none", "error_kind": "policy_refused",
+                    "reason": str(exc)[:200]}
+        if isinstance(exc, OfficeUnsupported):
+            return {"status": STATUS_REFUSED, "effect": "none", "error_kind": "unsupported",
+                    "reason": str(exc)[:200]}
+        if isinstance(exc, OfficeError):
+            return {"status": STATUS_FAILED, "effect": "none", "error_kind": "failed",
+                    "reason": str(exc)[:200]}
+        if phase == "write":
+            return {"status": STATUS_UNKNOWN, "effect": "unconfirmed", "error_kind": "unknown",
+                    "reason": f"{type(exc).__name__}: {exc}"[:200]}
+        return {"status": STATUS_FAILED, "effect": "none", "error_kind": "failed",
+                "reason": f"{type(exc).__name__}: {exc}"[:200]}
+
+    @staticmethod
+    def _office_verification(op: str, result: dict) -> dict:
+        """Verification comes from the adapter's own read-back, never from intent."""
+        status = "unknown"
+        if isinstance(result.get("verified"), bool):
+            status = "satisfied" if result["verified"] else "unsatisfied"
+        elif result.get("written") is True:
+            status = "satisfied"
+        elif op in ("save", "save_as"):
+            if result.get("saved") is True:
+                status = "satisfied"
+            elif result.get("saved") is False:
+                status = "unsatisfied"
+        elif op == "insert_table":
+            if isinstance(result.get("table_index"), int):
+                status = "satisfied"
+        return {"status": status, "source": "office_com", "op": op,
+                "revision": result.get("revision")}
+
+    @staticmethod
+    def _office_result_summary(result: dict) -> dict:
+        """Scalar metadata safe for the journal (never document text/values)."""
+        out = {}
+        for key in ("app", "revision", "saved", "written", "verified", "table_index",
+                    "index", "rows", "cols"):
+            if key in result and isinstance(result[key], (str, int, float, bool)) and len(str(result[key])) <= 80:
+                out[key] = result[key]
+        return out
+
+    async def office_read(self, ctx: TaskContext, *, app: str, op: str, args: dict | None = None) -> dict:
+        """Read Excel/Word content through the closed Office tool enum.
+
+        Reads use the same task authorization as every structured read, never
+        touch the journal and never write to the document.
+        """
+        from . import office_tools as ot
+
+        self._require(ctx)
+        try:
+            clean = ot.validate_office_request(app, op, args, write=False)
+        except ot.OfficeToolError as exc:
+            raise InvalidArguments(str(exc)) from exc
+        try:
+            adapter = self._office_adapter(app)
+        except Exception as exc:  # noqa: BLE001 - adapter creation failure is unsupported
+            return {"status": STATUS_REFUSED, "effect": "none", "error_kind": "unsupported",
+                    "reason": f"Office adapter unavailable: {exc}"[:200]}
+        if not self._office_has_method(adapter, op):
+            return {"status": STATUS_REFUSED, "effect": "none", "error_kind": "unsupported",
+                    "reason": f"Office adapter does not support {op}"}
+        try:
+            payload = self._office_invoke(adapter, op, clean)
+            if isinstance(payload, Awaitable):
+                payload = await payload
+        except Exception as exc:  # noqa: BLE001 - unified error semantics
+            fail = self._office_error_payload(exc, "read")
+            return {k: v for k, v in fail.items() if k != "effect"}
+        if not isinstance(payload, dict):
+            return {"status": STATUS_UNKNOWN, "effect": "none", "error_kind": "unknown",
+                    "reason": "Office adapter answered in an unexpected shape"}
+        out = {"status": "ok", **payload}
+        if self.context is not None:
+            sync = getattr(self.context, "sync_office", None)
+            if callable(sync):
+                try:
+                    sync(app=app, payload=out, op=op)
+                except Exception:  # noqa: BLE001 - projection must not break reads
+                    pass
+        return out
+
+    async def office_act(
+        self,
+        ctx: TaskContext,
+        *,
+        app: str,
+        op: str,
+        args: dict | None = None,
+        expected_revision: int | None = None,
+        _allow_sensitive: bool = False,
+    ) -> dict:
+        """Write Excel/Word content through the closed Office tool enum.
+
+        Same trusted path as every structured write: task/attempt/scope
+        authorization, write gate, machine lease, write-ahead journal,
+        one-time confirmation for save/save_as, final dispatch fence and
+        read-back verification by the adapter. The adapter never starts or
+        quits a user's Office application.
+        """
+        from . import office_tools as ot
+
+        self._require(ctx, write=True)
+        try:
+            clean = ot.validate_office_request(app, op, args, write=True)
+        except ot.OfficeToolError as exc:
+            raise InvalidArguments(str(exc)) from exc
+        if expected_revision is not None and (
+            isinstance(expected_revision, bool) or not isinstance(expected_revision, int) or expected_revision < 0
+        ):
+            raise InvalidArguments("expected_revision must be a non-negative integer")
+        action_id = f"off_{next(self._action_seq):03d}_{uuid.uuid4().hex[:6]}"
+        action_name = ot.office_action_name(op)
+        try:
+            adapter = self._office_adapter(app)
+        except Exception as exc:  # noqa: BLE001
+            return self._refusal(action_id, STATUS_REFUSED, f"Office adapter unavailable: {exc}"[:200],
+                                 error_kind="unsupported")
+        if not self._office_has_method(adapter, op):
+            return self._refusal(action_id, STATUS_REFUSED, f"Office adapter does not support {op}",
+                                 error_kind="unsupported")
+        confirmation_token: str | None = None
+        if op in ot.OFFICE_CONFIRM_OPS and not _allow_sensitive:
+            summary = ot.confirmation_summary(app, op, clean)
+            if self.request_confirmation is None:
+                try:
+                    event = self.presentation.needs_confirmation(
+                        task_id=ctx.task_id, task_revision=ctx.task_revision,
+                        action_id=action_id, label=summary,
+                    )
+                    await self._publish_presentation(event)
+                except Exception:  # noqa: BLE001
+                    pass
+                return self._refusal(action_id, STATUS_NEEDS_CONFIRMATION, summary[:200],
+                                     next="ask_user", error_kind="needs_confirmation")
+            token, decline = await self._request_confirmation(
+                ctx,
+                action_id=action_id,
+                action=action_name,
+                rec=None,
+                state=None,
+                model_id=None,
+                args=clean,
+                expected_state_revision=expected_revision,
+                verify=None,
+                why=summary,
+                summary=summary,
+            )
+            if token is None:
+                return self._refusal(action_id, STATUS_REFUSED,
+                                     decline or "the action was not confirmed",
+                                     next="do_not_retry", error_kind="policy_refused")
+            confirmation_token = token
+        kwargs = dict(clean)
+        if expected_revision is not None:
+            kwargs["expected_revision"] = expected_revision
+        record: dict[str, Any] = {
+            "action_id": action_id,
+            "task_id": ctx.task_id,
+            "task_revision": ctx.task_revision,
+            "attempt_id": ctx.attempt_id,
+            "scope_generation": ctx.scope_generation,
+            "window_id": None,
+            "entity_id": None,
+            "action": action_name,
+            "office_app": app,
+            "office_op": op,
+            "args": ot.sanitize_office_args(app, op, clean),
+            "state_revision_before": expected_revision,
+            "driver_generation": getattr(self.driver, "generation", None),
+            "started_at": time.time(),
+        }
+        try:
+            async with self.lease:
+                self._require(ctx, write=True)
+                if confirmation_token is not None:
+                    if not self._consume_confirmation(
+                        confirmation_token, ctx,
+                        action=action_name, rec=None, state=None, model_id=None,
+                        args=clean, expected_state_revision=expected_revision, verify=None,
+                    ):
+                        return self._refusal(action_id, STATUS_STALE,
+                                             "the request changed or the approval expired; ask again",
+                                             next="observe", error_kind="stale")
+                    record["confirmed"] = True
+                # Write-ahead journal boundary: prepared + executing commit
+                # before the COM adapter is called; failure forbids the write.
+                if self.on_prepare is not None:
+                    try:
+                        prepared = self.on_prepare(record)
+                        if isinstance(prepared, Awaitable):
+                            await prepared
+                    except Exception as exc:  # noqa: BLE001
+                        return self._refusal(action_id, STATUS_REFUSED, f"journal unavailable: {exc}"[:200],
+                                             next="do_not_retry")
+                await self._present_action_started(record, None, None)
+                # Final dispatch fence: re-check immutable task/attempt/scope
+                # immediately before the COM call.
+                self._dispatch_fence_checks += 1
+                try:
+                    self._require(ctx, write=True)
+                except Refused as exc:
+                    self._dispatch_fence_refusals += 1
+                    record.update({"status": STATUS_REFUSED, "effect": "none", "reason": str(exc)[:200]})
+                    await self._emit_action(record)
+                    await self._present_action_result(record, None, None)
+                    return self._envelope(record, None, None, ctx)
+                try:
+                    result = self._office_invoke(adapter, op, kwargs)
+                    if isinstance(result, Awaitable):
+                        result = await result
+                except asyncio.CancelledError:
+                    record.update({"status": STATUS_UNKNOWN, "effect": "unconfirmed",
+                                   "reason": "cancelled after dispatch"})
+                    await self._emit_action(record)
+                    await self._present_action_result(record, None, None)
+                    raise
+                except Exception as exc:  # noqa: BLE001 - unified error semantics
+                    fail = self._office_error_payload(exc, "write")
+                    record.update({
+                        "status": fail.get("status"),
+                        "effect": fail.get("effect", "none"),
+                        "reason": fail.get("reason"),
+                        "error_kind": fail.get("error_kind"),
+                    })
+                    await self._emit_action(record)
+                    await self._present_action_result(record, None, None)
+                    return self._envelope(record, None, None, ctx)
+                if not isinstance(result, dict):
+                    record.update({"status": STATUS_UNKNOWN, "effect": "unconfirmed",
+                                   "reason": "Office adapter answered in an unexpected shape"})
+                    await self._emit_action(record)
+                    await self._present_action_result(record, None, None)
+                    return self._envelope(record, None, None, ctx)
+                verification = self._office_verification(op, result)
+                if verification["status"] == "satisfied":
+                    status, effect = STATUS_VERIFIED, "confirmed"
+                elif verification["status"] == "unsatisfied":
+                    status, effect = STATUS_FAILED, "sent_not_verified"
+                else:
+                    status, effect = STATUS_UNVERIFIED, "unconfirmed"
+                record.update({
+                    "status": status,
+                    "effect": effect,
+                    "verification": verification,
+                    "state_revision": result.get("revision"),
+                    "office_result": self._office_result_summary(result),
+                })
+                await self._emit_action(record)
+                await self._present_action_result(record, None, None)
+                envelope = self._envelope(record, None, None, ctx)
+                envelope["state_revision"] = result.get("revision")
+                envelope["office"] = result
+                return envelope
         except DesktopBusy as exc:
             return self._refusal(action_id, STATUS_REFUSED, str(exc)[:200])
         except Refused as exc:
@@ -1165,6 +1486,8 @@ class ComputerUseGateway:
         }
         if record.get("reason"):
             out["reason"] = record["reason"]
+        if record.get("error_kind"):
+            out["error_kind"] = record["error_kind"]
         return out
 
     async def act(

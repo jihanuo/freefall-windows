@@ -1,0 +1,129 @@
+{
+  "date": "2026-12-24",
+  "kind": "office-gateway-journal-confirmation-smoke",
+  "capabilities": {
+    "pywin32": true,
+    "excel": true,
+    "word": true
+  },
+  "note": "Isolated hidden DispatchEx instances and temp synthetic files only; never attaches to or closes user Office documents. Not a human acceptance or a model-driven run.",
+  "excel": {
+    "status": "pass",
+    "summary_status": "ok",
+    "steps": [
+      {
+        "op": "write_range",
+        "address": "B2",
+        "status": "verified",
+        "revision": 1
+      },
+      {
+        "op": "write_range",
+        "address": "B3",
+        "status": "verified",
+        "revision": 2
+      },
+      {
+        "op": "write_range",
+        "address": "B4",
+        "status": "verified",
+        "revision": 3
+      },
+      {
+        "op": "write_range",
+        "address": "B5",
+        "status": "verified",
+        "revision": 4
+      }
+    ],
+    "formula_before": {
+      "formula": "=SUM(B2:B3)",
+      "value": 27000
+    },
+    "deictic_resolution": {
+      "reference": "这个公式",
+      "status": "resolved",
+      "chosen": "office:excel:selection",
+      "semantic_names": null
+    },
+    "formula_after": {
+      "formula": "=SUM(B2:B4)",
+      "value": 45000
+    },
+    "stale_refused": {
+      "status": "stale",
+      "error_kind": "stale",
+      "value_unchanged": true
+    },
+    "save_as_confirmed": "Allow Aivela to save the active Excel workbook as \"v3-excel-gateway-smoke.xlsx\"? Only this exact save; nothing else runs.",
+    "save_declined": {
+      "status": "refused",
+      "reason": "the action was declined in the confirmation card"
+    },
+    "journal": {
+      "prepared": 7,
+      "terminal": 7,
+      "actions": [
+        "office_save_as",
+        "office_write_range"
+      ],
+      "all_verified": true,
+      "raw_values_in_journal": false
+    },
+    "presentation_actions": [
+      "action.started",
+      "action.result",
+      "action.started",
+      "action.result",
+      "action.started",
+      "action.result",
+      "action.started",
+      "action.result",
+      "action.started",
+      "action.result",
+      "action.started",
+      "action.result",
+      "action.started",
+      "action.result"
+    ],
+    "presentation_attempt_ids": [
+      "att-smoke"
+    ],
+    "file": "C:\\Users\\wjx\\AppData\\Local\\Temp\\aivela-office-gw-uoh136bp\\v3-excel-gateway-smoke.xlsx",
+    "file_exists": true,
+    "file_bytes": 9250
+  },
+  "cleanup": {
+    "excel_new_pids_left": [],
+    "word_new_pids_left": []
+  },
+  "word": {
+    "status": "pass",
+    "paragraph_count_before": 3,
+    "replace_verified": true,
+    "replace_text": "New verified summary",
+    "table_rows": 2,
+    "table_cols": 2,
+    "readback_paragraph": "New verified summary",
+    "selection_ok": true,
+    "revision": 2,
+    "save_as_confirmed": "Allow Aivela to save the active Word document as \"v3-word-gateway-smoke.docx\"? Only this exact save; nothing else runs.",
+    "confirmations": 1,
+    "journal": {
+      "prepared": 3,
+      "terminal": 3,
+      "actions": [
+        "office_insert_table",
+        "office_replace_paragraph",
+        "office_save_as"
+      ],
+      "text_in_journal": false
+    },
+    "presentation_attempt_ids": [
+      "att-smoke"
+    ],
+    "file": "C:\\Users\\wjx\\AppData\\Local\\Temp\\aivela-office-gw-uoh136bp\\v3-word-gateway-smoke.docx",
+    "file_exists": true,
+    "file_bytes": 10485
+  }
+}

@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-24T13:53:49",
+  "generated_at": "2026-12-24T14:06:10",
   "platform": {
     "system": "Windows",
     "release": "11",
@@ -189,7 +189,7 @@
             "save",
             "save_as"
           ],
-          "limits": "isolated hidden-instance smoke; not yet exposed via Gateway/MCP tool surface"
+          "limits": "wired through Gateway/MCP closed tools + journal/confirmation; isolated hidden-instance smoke only"
         },
         {
           "adapter_id": "cua-uia",
@@ -211,18 +211,18 @@
         "save_verify"
       ],
       "evidence": [
-        "docs/v3/runs/v3-office-com-2026-12-24.json"
+        "docs/v3/runs/v3-office-com-2026-12-24.json",
+        "docs/v3/runs/v3-office-gateway-2026-12-24.json"
       ],
       "known_limits": [
-        "not wired to Gateway/MCP/UI yet",
-        "no user-open document or PowerPoint/PDF test yet"
+        "no user-open document, live model loop or PowerPoint/PDF test yet"
       ],
       "fallback_order": [
         "office-excel",
         "cua-uia"
       ],
       "verified_on": "2026-12-24",
-      "notes": "real isolated COM smoke: formula 27000 -> 45000, saved xlsx"
+      "notes": "real isolated COM smoke: formula 27000 -> 45000, saved xlsx; Gateway path with journal/confirmation/deictic selection"
     },
     {
       "schema_version": 1,
@@ -628,7 +628,7 @@
             "save",
             "save_as"
           ],
-          "limits": "isolated hidden-instance smoke; not yet exposed via Gateway/MCP tool surface"
+          "limits": "wired through Gateway/MCP closed tools + journal/confirmation; isolated hidden-instance smoke only"
         },
         {
           "adapter_id": "cua-uia",
@@ -649,18 +649,18 @@
         "save_verify"
       ],
       "evidence": [
-        "docs/v3/runs/v3-office-com-2026-12-24.json"
+        "docs/v3/runs/v3-office-com-2026-12-24.json",
+        "docs/v3/runs/v3-office-gateway-2026-12-24.json"
       ],
       "known_limits": [
-        "not wired to Gateway/MCP/UI yet",
-        "no user-open document test yet"
+        "no user-open document, live model loop or UI surface test yet"
       ],
       "fallback_order": [
         "office-word",
         "cua-uia"
       ],
       "verified_on": "2026-12-24",
-      "notes": "real isolated COM smoke: paragraph replace verified, 2x2 table, saved docx"
+      "notes": "real isolated COM smoke: paragraph replace verified, 2x2 table, saved docx; Gateway path with journal/confirmation"
     }
   ]
 }

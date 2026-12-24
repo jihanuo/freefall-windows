@@ -60,3 +60,16 @@ Freefall shared suite after round 4: **98 tests passed**. Probe outputs are read
 ## Round 5 sync (2026-12-24)
 
 Synced shared `presentation.py` and `gateway.py` changes from Aivela: action presentation events now carry optional `attempt_id` from Gateway records. Freefall existing presentation/gateway tests pass (shared suite remains 98 tests; Aivela full suite 138 tests including Aivela-only TaskControl event-stream wiring tests).
+
+## Round 6 sync — Office tool surface (2026-12-24)
+
+Synced from Aivela:
+- `src/freefall/computer_use/office_tools.py` (new closed Excel/Word tool contract)
+- `src/freefall/computer_use/gateway.py` (office_read/office_act, lazy adapters, confirmation summary override, error_kind in envelope)
+- `src/freefall/computer_use/context.py` (sync_office projection + document_logical freshness)
+- `src/freefall/computer_use/presentation.py` (browser/office action labels)
+- `src/freefall/computer_use/drivers/office.py` (save_as keeps revision monotonic across SaveAs)
+- `src/freefall/computer_use/apps/builtin.py` + `docs/v3/app-profiles.json` / `app-coverage.json` (office Gateway evidence, limits updated)
+- `tests/test_v3_office_gateway.py` (5 shared tests), `scripts/acceptance/v3_office_gateway_smoke.py`, evidence `docs/v3/runs/v3-office-gateway-2026-12-24.json`
+
+Freefall shared suite after round 6: **101 passed** (test_v3_* + test_computer_use_v2 + test_computer_use_r1_v2 + test_browser_adapter_v2). Aivela-only MCP policy/TaskControl wiring/tests are not in Freefall. Aivela V3/V2 regression: 158 passed. No user Office documents touched; smoke uses isolated hidden DispatchEx instances only.

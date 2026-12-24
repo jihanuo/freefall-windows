@@ -146,12 +146,14 @@ class ContextProjection:
         self._invalidated: set[str] = set()
         self._anchors: list[ContextAnchor] = []
         self._synced_registry: set[str] = set()
+        self._office_docs: dict[str, str] = {}
         self.invalidations: list[dict] = []
 
     def clear(self) -> None:
         self._obs.clear()
         self._invalidated.clear()
         self._synced_registry.clear()
+        self._office_docs.clear()
 
     # ------------------------------------------------------------- updates
     def update(self, observation: Observation) -> bool:
@@ -208,7 +210,11 @@ class ContextProjection:
         return out
 
     def _is_fresh(self, obs: Observation, now_ms: float) -> bool:
-        if obs.invalidated or not obs.visible or obs.bounds is None:
+        if obs.invalidated or not obs.visible:
+            return False
+        # Document-logical observations (Office ranges/paragraphs) have no
+        # screen rectangle; their validity is the explicit TTL only.
+        if obs.bounds is None and not (obs.coordinate_space == "document_logical" and obs.valid_until_ms is not None):
             return False
         if obs.valid_until_ms is not None and now_ms > obs.valid_until_ms:
             return False
@@ -343,6 +349,115 @@ class ContextProjection:
         for eid in sorted(vanished):
             self.remove(eid, "registry observation no longer fresh")
         self._synced_registry = current_eids
+        return added
+
+    # --------------------------------------------------------------- office
+    def sync_office(
+        self,
+        *,
+        app: str,
+        payload: dict,
+        op: str = "",
+        window_id: str | None = None,
+        now_ms: float | None = None,
+    ) -> int:
+        """Project an Office adapter read into document/selection observations.
+
+        Excel/Word content has no global screen rectangle from COM, so these
+        observations live in the explicit ``document_logical`` coordinate space
+        with no bounds and a bounded TTL. A different document identity
+        invalidates the previous office projection for that app; a newer
+        revision replaces the selection source in place. Refused/stale read
+        payloads never project.
+        """
+        if not isinstance(payload, dict) or payload.get("status") in ("refused", "stale", "failed", "unknown"):
+            return 0
+        if app not in ("excel", "word"):
+            return 0
+        now = time.monotonic() * 1000.0 if now_ms is None else float(now_ms)
+        identity = str(payload.get("identity") or payload.get("path") or payload.get("name") or f"{app}:active")
+        name = str(payload.get("name") or "")
+        if not name:
+            name = identity.replace("\\", "/").rsplit("/", 1)[-1][:120]
+        doc_id = f"{app}:{name or identity[:80]}"
+        previous = self._office_docs.get(app)
+        if previous is not None and previous != doc_id:
+            for eid in sorted({eid for eid, _ in self._obs if eid.startswith(f"office:{app}:")}):
+                if self._obs.get((eid, "selection")) is not None or self._obs.get((eid, "focus")) is not None:
+                    self._drop_entity(eid)
+                    self._invalidated.add(eid)
+                    self.invalidations.append({"entity_id": eid, "app": app, "reason": "document switched"})
+        revision = int(payload.get("revision") or 0)
+        sel_entity = f"office:{app}:selection"
+        doc_entity = f"office:{app}:document"
+        current = self._obs.get((sel_entity, "selection")) or self._obs.get((doc_entity, "focus"))
+        if previous == doc_id and current is not None and revision < current.revision and op != "summary":
+            return 0
+        self._office_docs[app] = doc_id
+        valid_until = now + self.ttl_ms
+        added = 0
+        doc_obs = Observation(
+            entity_id=doc_entity,
+            window_id=str(window_id or doc_entity),
+            source="focus",
+            revision=revision,
+            observed_at_ms=now,
+            valid_until_ms=valid_until,
+            bounds=None,
+            coordinate_space="document_logical",
+            app=app,
+            document_id=doc_id,
+            semantic_names=tuple(
+                x for x in (app, "excel" if app == "excel" else "word", "document",
+                            "workbook" if app == "excel" else "doc", name) if x
+            ),
+            visible=True,
+        )
+        self.update(doc_obs)
+        added += 1
+        selection = payload.get("selection") if isinstance(payload.get("selection"), dict) else None
+        if app == "excel":
+            if selection is None and isinstance(payload.get("address"), str):
+                selection = payload
+            if selection is None and op in ("read_selection", "summary") and payload.get("values") is not None:
+                selection = payload
+        else:
+            if selection is None and (op == "read_selection" or isinstance(payload.get("text"), str)):
+                selection = payload
+        if selection is not None:
+            names = [app, "selection", "选区", "selected"]
+            if app == "excel":
+                sheet = str(selection.get("sheet") or "")
+                address = str(selection.get("address") or "")
+                names.extend(x for x in (sheet, address, "cell", "单元格", "range", "区域") if x)
+                has_formula = selection.get("has_formula")
+                if isinstance(has_formula, list):
+                    try:
+                        flat = any(bool(cell) for row in has_formula for cell in (row if isinstance(row, list) else [row]))
+                    except Exception:  # noqa: BLE001
+                        flat = False
+                    if flat:
+                        names.extend(("formula", "公式"))
+            elif isinstance(selection.get("text"), str) and selection.get("text").strip():
+                names.extend(("text", "paragraph", "段落", "文本"))
+            sel_obs = Observation(
+                entity_id=sel_entity,
+                window_id=str(window_id or doc_entity),
+                source="selection",
+                revision=revision,
+                observed_at_ms=now,
+                valid_until_ms=valid_until,
+                bounds=None,
+                coordinate_space="document_logical",
+                app=app,
+                document_id=doc_id,
+                semantic_names=tuple(names),
+                visible=True,
+            )
+            self.update(sel_obs)
+            added += 1
+        elif op == "read_selection" and any(eid == sel_entity for eid, _ in self._obs):
+            self.remove(sel_entity, "selection empty")
         return added
 
     # --------------------------------------------------------------- anchor

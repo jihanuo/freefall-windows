@@ -9,6 +9,7 @@ from __future__ import annotations
 from .profile import AdapterBinding, AppProfile, AppProfileStore
 
 OFFICE_SMOKE = "docs/v3/runs/v3-office-com-2026-12-24.json"
+OFFICE_GATEWAY_SMOKE = "docs/v3/runs/v3-office-gateway-2026-12-24.json"
 
 
 def builtin_profiles() -> list[AppProfile]:
@@ -79,14 +80,14 @@ def builtin_profiles() -> list[AppProfile]:
             adapters=(
                 AdapterBinding("office-excel", "office", "available", True,
                                ("read_selection", "read_range", "read_formula", "write_value", "write_formula", "save", "save_as"),
-                               "isolated hidden-instance smoke; not yet exposed via Gateway/MCP tool surface"),
+                               "wired through Gateway/MCP closed tools + journal/confirmation; isolated hidden-instance smoke only"),
                 AdapterBinding("cua-uia", "cua", "planned", False, ("observe",), "fallback for non-COM dialogs"),
             ),
             capabilities=("selection_read", "range_read", "formula_value_distinct", "write_formula", "revision_fence", "save_verify"),
-            evidence=(OFFICE_SMOKE,),
-            known_limits=("not wired to Gateway/MCP/UI yet", "no user-open document or PowerPoint/PDF test yet"),
+            evidence=(OFFICE_SMOKE, OFFICE_GATEWAY_SMOKE),
+            known_limits=("no user-open document, live model loop or PowerPoint/PDF test yet",),
             fallback_order=("office-excel", "cua-uia"), verified_on="2026-12-24",
-            notes="real isolated COM smoke: formula 27000 -> 45000, saved xlsx",
+            notes="real isolated COM smoke: formula 27000 -> 45000, saved xlsx; Gateway path with journal/confirmation/deictic selection",
         ),
         AppProfile(
             app_id="word",
@@ -97,14 +98,14 @@ def builtin_profiles() -> list[AppProfile]:
             adapters=(
                 AdapterBinding("office-word", "office", "available", True,
                                ("read_document", "read_selection", "replace_paragraph", "insert_table", "save", "save_as"),
-                               "isolated hidden-instance smoke; not yet exposed via Gateway/MCP tool surface"),
+                               "wired through Gateway/MCP closed tools + journal/confirmation; isolated hidden-instance smoke only"),
                 AdapterBinding("cua-uia", "cua", "planned", False, ("observe",), "fallback for non-COM dialogs"),
             ),
             capabilities=("paragraphs_headings_read", "tables_read", "replace_paragraph", "insert_table", "save_verify"),
-            evidence=(OFFICE_SMOKE,),
-            known_limits=("not wired to Gateway/MCP/UI yet", "no user-open document test yet"),
+            evidence=(OFFICE_SMOKE, OFFICE_GATEWAY_SMOKE),
+            known_limits=("no user-open document, live model loop or UI surface test yet",),
             fallback_order=("office-word", "cua-uia"), verified_on="2026-12-24",
-            notes="real isolated COM smoke: paragraph replace verified, 2x2 table, saved docx",
+            notes="real isolated COM smoke: paragraph replace verified, 2x2 table, saved docx; Gateway path with journal/confirmation",
         ),
         AppProfile(
             app_id="edge-chrome-real",
