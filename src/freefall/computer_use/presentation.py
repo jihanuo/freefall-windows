@@ -146,6 +146,7 @@ class PresentationHub:
         state_revision: int | None,
         frame: Any,
         label: str | None = None,
+        attempt_id: str | None = None,
     ) -> dict:
         target = self._target(
             entity_id=entity_id, window_id=window_id, state_revision=state_revision,
@@ -158,6 +159,7 @@ class PresentationHub:
                 "task_id": task_id,
                 "task_revision": int(task_revision),
                 "action_id": action_id,
+                "attempt_id": attempt_id,
                 "target": target,
                 "presentation": {"label": text or "正在操作", "ttl_ms": ACTION_TTL_MS},
                 "outcome": None,
@@ -178,6 +180,7 @@ class PresentationHub:
         frame: Any,
         outcome: str | None = None,
         label: str | None = None,
+        attempt_id: str | None = None,
     ) -> dict:
         target = self._target(
             entity_id=entity_id, window_id=window_id, state_revision=state_revision,
@@ -190,6 +193,7 @@ class PresentationHub:
                 "task_id": task_id,
                 "task_revision": int(task_revision),
                 "action_id": action_id,
+                "attempt_id": attempt_id,
                 "target": target,
                 "presentation": {"label": text or "状态未知", "ttl_ms": ACTION_TTL_MS},
                 "outcome": outcome or status,

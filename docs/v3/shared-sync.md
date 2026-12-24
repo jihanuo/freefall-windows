@@ -56,3 +56,7 @@ Synced from Aivela:
 - Shared Office smoke evidence copied (`docs/v3/runs/v3-office-com-2026-12-24.json`) so profile evidence paths resolve in Freefall.
 
 Freefall shared suite after round 4: **98 tests passed**. Probe outputs are read-only: no user windows, screenshots or documents inspected. Aivela full suite: 135 passed.
+
+## Round 5 sync (2026-12-24)
+
+Synced shared `presentation.py` and `gateway.py` changes from Aivela: action presentation events now carry optional `attempt_id` from Gateway records. Freefall existing presentation/gateway tests pass (shared suite remains 98 tests; Aivela full suite 138 tests including Aivela-only TaskControl event-stream wiring tests).

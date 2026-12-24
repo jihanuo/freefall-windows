@@ -1780,6 +1780,7 @@ class ComputerUseGateway:
                 window_id=record.get("window_id"),
                 state_revision=state.state_revision if state is not None else None,
                 frame=rec.frame if rec is not None else None,
+                attempt_id=record.get("attempt_id"),
             )
             await self._publish_presentation(event)
         except Exception:  # noqa: BLE001
@@ -1800,6 +1801,7 @@ class ComputerUseGateway:
                 window_id=record.get("window_id"),
                 state_revision=state.state_revision if state is not None else None,
                 frame=frame,
+                attempt_id=record.get("attempt_id"),
             )
             await self._publish_presentation(event)
         except Exception:  # noqa: BLE001
