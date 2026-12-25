@@ -68,11 +68,12 @@ OFFLINE_STT = frozenset({"fake", "off"})
 def stt_is_local(spec: str, cfg: Config) -> bool:
     """True when speech-to-text `spec` keeps the voice on this computer."""
     from ..audio import local_speech
-    from ..audio.stt import LOCAL_VENDOR
+    from ..audio.stt import LOCAL_VENDOR, SHERPA_VENDOR
 
     vendor, _ = split_spec(spec)
-    if vendor in OFFLINE_STT or vendor == LOCAL_VENDOR or local_speech.is_local(spec):
-        # whisper-local only ever talks to a loopback server (stt.loopback_url).
+    if vendor in OFFLINE_STT or vendor in {LOCAL_VENDOR, SHERPA_VENDOR} or local_speech.is_local(spec):
+        # whisper-local only ever talks to a loopback server (stt.loopback_url);
+        # sherpa runs the ONNX model in this process, so no audio leaves it.
         return True
     return vendor == "openai-compatible" and _loopback_server(cfg, vendor)
 

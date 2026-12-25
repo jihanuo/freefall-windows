@@ -21,7 +21,15 @@ from ..app_notes import AppNotes
 from ..audio import local_speech
 from ..audio.local_speech import LocalSpeechError, is_local
 from ..audio.early import EarlyTranscriber, early_enabled
-from ..audio.stt import AudioTooLong, MissingSTTKey, SpeechOff, make_stt, voice_stays_local
+from ..audio.streaming import SherpaOnnxStreamingASR, SherpaPttTranscriber, warm_sherpa_asr
+from ..audio.stt import (
+    SHERPA_VENDOR,
+    AudioTooLong,
+    MissingSTTKey,
+    SpeechOff,
+    make_stt,
+    voice_stays_local,
+)
 from ..audio.utterance import clean_transcript, heard_speech, is_stop
 from ..brain import BrainConfig
 from ..brain.loop import REFUSED_STUCK
@@ -329,6 +337,16 @@ class Session:
         # (audio/early.py); one per recording, handed to listen() at the end.
         # It only transcribes: nothing is planned or run before the release.
         self.early = None
+        # Local streaming push to talk (stt = "sherpa"): one cached online
+        # decoder, partial live.transcript events coalesced on one task, and
+        # the recognizer warming in the background after session.create.
+        self.ptt_asr = None
+        self.ptt_asr_failed = False
+        self.speech_warming = None
+        self._ptt_partial_task = None
+        self._ptt_partial_text = ""
+        self._ptt_partial_sent = ""
+        self._ptt_partial_epoch = 0
         self.warming = None  # the chosen provider getting ready (warm_provider)
         self.display = 0
         self.live = None
@@ -525,6 +543,8 @@ class Session:
         await self.emit("computer.label.updated", label=self.status)
         if self.warming is None and split_spec(self.cfg.provider)[0] in WARM_VENDORS:
             self.warming = asyncio.create_task(self.warm_provider())
+        if self.speech_warming is None and split_spec(self.cfg.stt)[0] == SHERPA_VENDOR:
+            self.speech_warming = asyncio.create_task(self.warm_speech())
 
     async def warm_provider(self):
         """Get the configured planner ready while the user is still speaking:
@@ -538,6 +558,20 @@ class Session:
             raise
         except Exception as exc:
             log(f"provider warm-up skipped: {type(exc).__name__}")
+
+    async def warm_speech(self):
+        """Load the local streaming ASR model in the background (no audio is
+        touched). A missing runtime/model stays a push-to-talk error instead of
+        a session-start failure."""
+        _vendor, model = split_spec(self.cfg.stt)
+        try:
+            loaded = await asyncio.to_thread(warm_sherpa_asr, model or None)
+            if not loaded:
+                log("local streaming speech warm-up skipped: runtime or model missing")
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            log(f"local streaming speech warm-up skipped: {type(exc).__name__}")
 
     def media(self, msg):
         kind, ts, seq = HEADER.unpack_from(msg)
@@ -623,6 +657,8 @@ class Session:
     def drop_audio(self):
         """Discard the push to talk recording so far, and its early transcription."""
         self.audio.clear()
+        self._ptt_partial_epoch += 1
+        self._ptt_partial_text = ""
         if self.early is not None:
             self.early.cancel()
             self.early = None
@@ -632,10 +668,72 @@ class Session:
             try:
                 if not early_enabled(self.cfg):
                     return
-                self.early = EarlyTranscriber(make_stt(self.cfg.stt, self.cfg), 24000)
+                vendor, model = split_spec(self.cfg.stt)
+                if vendor == SHERPA_VENDOR:
+                    if self.ptt_asr_failed:
+                        return
+                    try:
+                        if self.ptt_asr is None:
+                            self.ptt_asr = SherpaOnnxStreamingASR(model or None)
+                    except Exception:
+                        self.ptt_asr_failed = True
+                        return  # release transcribe() reports the real LocalSpeechError
+                    self._ptt_partial_epoch += 1
+                    epoch = self._ptt_partial_epoch
+                    self._ptt_partial_text = ""
+                    self._ptt_partial_sent = ""
+                    self.early = SherpaPttTranscriber(
+                        self.ptt_asr,
+                        24000,
+                        on_partial=lambda text, e=epoch: self._on_ptt_partial(text, e),
+                    )
+                else:
+                    self.early = EarlyTranscriber(make_stt(self.cfg.stt, self.cfg), 24000)
             except Exception:
                 return  # a bad setting or STT: transcribe at release as before
         self.early.feed(payload, self.audio)
+
+    def _on_ptt_partial(self, text: str, epoch: int) -> None:
+        """Streaming decoder callback: coalesce partials onto one async task."""
+        if epoch != self._ptt_partial_epoch or self.live is not None:
+            return
+        text = clean_transcript(text)
+        if not text or text == self._ptt_partial_sent or text == self._ptt_partial_text:
+            return
+        self._ptt_partial_text = text
+        task = self._ptt_partial_task
+        if task is None or task.done():
+            try:
+                loop = asyncio.get_running_loop()
+            except RuntimeError:
+                return
+            self._ptt_partial_task = loop.create_task(self._flush_ptt_partial(epoch))
+
+    async def _flush_ptt_partial(self, epoch: int) -> None:
+        try:
+            while epoch == self._ptt_partial_epoch and self.live is None:
+                text = self._ptt_partial_text
+                if not text or text == self._ptt_partial_sent:
+                    return
+                self._ptt_partial_sent = text
+                await self.emit("live.transcript", role="user", text=text, final=False)
+                await asyncio.sleep(0.08)
+        finally:
+            if self._ptt_partial_task is asyncio.current_task():
+                self._ptt_partial_task = None
+
+    async def _emit_ptt_final(self, text: str) -> None:
+        """Promote the streamed utterance to final; no partial follows it."""
+        self._ptt_partial_epoch += 1
+        task = self._ptt_partial_task
+        if task is not None and not task.done():
+            with suppress(asyncio.CancelledError):
+                await task
+        text = clean_transcript(text)
+        if not text:
+            return
+        self._ptt_partial_sent = text
+        await self.emit("live.transcript", role="user", text=text, final=True)
 
     async def transcribe(self, pcm: bytes) -> str:
         """The configured speech-to-text. When it cannot transcribe (no key,
@@ -681,6 +779,10 @@ class Session:
             # Speech-to-text writes noise as tags ("[BLANK_AUDIO]", "(coughing)"):
             # those are not a request, so nothing is planned for them.
             text = clean_transcript(text)
+            if text and early is not None and getattr(early, "streamed_events", False):
+                # Promote the live partials to the final transcript before any
+                # task/stop/error event; the UI replaces the partial line.
+                await self._emit_ptt_final(text)
             if not text:
                 await self.emit("error", code="audio", message="No speech heard")
                 return
@@ -733,6 +835,10 @@ class Session:
                 f"{type(exc).__name__}: {exc}"[:300],
                 fallback=failure is None,  # only when transcription itself failed
             )
+        finally:
+            if early is not None and getattr(early, "streamed_events", False):
+                # No stale partial may outlive this utterance (error or empty).
+                self._ptt_partial_epoch += 1
 
     async def audio_error(self, short: str, detail: str, fallback: bool = False) -> None:
         """A push-to-talk failure: `short` is the whole line the app's overlay
@@ -1740,6 +1846,15 @@ class Session:
                 self.warming.cancel()  # a half-started app-server is closed by shared_client
                 with suppress(asyncio.CancelledError):
                     await self.warming
+            if self.speech_warming and not self.speech_warming.done():
+                self.speech_warming.cancel()
+                with suppress(asyncio.CancelledError):
+                    await self.speech_warming
+            self._ptt_partial_epoch += 1
+            if self._ptt_partial_task and not self._ptt_partial_task.done():
+                self._ptt_partial_task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await self._ptt_partial_task
             await self.stop(False)
 
     async def call(self, op, **args):

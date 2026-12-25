@@ -33,6 +33,7 @@ import inspect
 import os
 import pathlib
 import sys
+import threading
 import time
 from collections import deque
 from dataclasses import dataclass, field
@@ -216,11 +217,49 @@ def discover_sherpa_model(model_dir: str | os.PathLike | None = None, *, extra_r
     return None
 
 
+_SHERPA_RECOGNIZERS: dict[tuple, Any] = {}
+_SHERPA_RECOGNIZERS_LOCK = threading.Lock()
+
+
+def _recognizer_for(files: dict[str, str], *, num_threads: int, provider: str,
+                    sample_rate: int, greedy: bool):
+    """Load one OnlineRecognizer per model/config and share it across streams.
+
+    Recognizer construction (reading the ONNX weights) is the slow part (~1 s);
+    each utterance/consumer still gets its own ``OnlineStream``. Sharing the
+    recognizer lets a background warm-up make the first push-to-talk quick.
+    """
+    key = (files["dir"], int(num_threads), str(provider), int(sample_rate), bool(greedy))
+    with _SHERPA_RECOGNIZERS_LOCK:
+        recognizer = _SHERPA_RECOGNIZERS.get(key)
+        if recognizer is None:
+            import sherpa_onnx
+
+            recognizer = sherpa_onnx.OnlineRecognizer.from_transducer(
+                tokens=files["tokens"],
+                encoder=files["encoder"],
+                decoder=files["decoder"],
+                joiner=files["joiner"],
+                num_threads=max(1, int(num_threads)),
+                sample_rate=int(sample_rate),
+                feature_dim=80,
+                decoding_method="greedy_search" if greedy else "modified_beam_search",
+                provider=str(provider),
+            )
+            _SHERPA_RECOGNIZERS[key] = recognizer
+        return recognizer
+
+
 class SherpaOnnxStreamingASR:
     """Local CPU streaming ASR via sherpa-onnx OnlineRecognizer (2.0.4).
 
     The adapter keeps one online stream per utterance and decodes only newly
-    appended PCM; ``StreamingVoicePipeline`` resets it on ``speech_started``.
+    appended PCM. Two incremental APIs exist:
+
+    - ``accept(cumulative_pcm)`` for ``StreamingVoicePipeline`` (prefix grows);
+    - ``feed(chunk)`` + ``finish()`` for push to talk, where each 20 ms chunk
+      is resampled on its own instead of re-resampling the whole recording.
+
     Model/runtime license: Apache-2.0; provenance and SHA-256 of the downloaded
     model are recorded outside the repo (``D:\\tools\\sherpa-onnx\\PROVENANCE.json``).
     No raw audio is persisted by this adapter.
@@ -230,7 +269,7 @@ class SherpaOnnxStreamingASR:
                  num_threads: int = 2, provider: str = "cpu",
                  sample_rate: int = STREAM_RATE, greedy: bool = True):
         try:
-            import sherpa_onnx
+            import sherpa_onnx  # noqa: F401
         except Exception as exc:  # noqa: BLE001
             raise RuntimeError("sherpa-onnx is not installed in this interpreter") from exc
         files = discover_sherpa_model(model_dir)
@@ -238,16 +277,12 @@ class SherpaOnnxStreamingASR:
             raise RuntimeError("sherpa-onnx bilingual streaming model was not found")
         self.model = files
         self.sample_rate = int(sample_rate)
-        self._recognizer = sherpa_onnx.OnlineRecognizer.from_transducer(
-            tokens=files["tokens"],
-            encoder=files["encoder"],
-            decoder=files["decoder"],
-            joiner=files["joiner"],
-            num_threads=max(1, int(num_threads)),
+        self._recognizer = _recognizer_for(
+            files,
+            num_threads=num_threads,
+            provider=provider,
             sample_rate=self.sample_rate,
-            feature_dim=80,
-            decoding_method="greedy_search" if greedy else "modified_beam_search",
-            provider=str(provider),
+            greedy=greedy,
         )
         self._stream = None
         self._last_pcm = b""
@@ -292,8 +327,153 @@ class SherpaOnnxStreamingASR:
             self.decode_calls += 1
         return clean_transcript(str(self._recognizer.get_result(stream) or ""))
 
+    def feed(self, chunk: bytes, rate: int = STREAM_RATE) -> str:
+        """Incremental utterance API: accept only the next PCM16 chunk.
+
+        Call after ``reset()`` (or on a fresh adapter); do not mix with
+        ``accept()`` on the same utterance. Chunks from the app are 20 ms
+        (480 samples at 24 kHz), which resample exactly one chunk at a time.
+        """
+        if not chunk:
+            return self.result()
+        rate = int(rate or self.sample_rate)
+        if rate != self.sample_rate:
+            chunk = resample(chunk, rate, self.sample_rate)
+        stream = self._ensure_stream()
+        arr = array.array("h")
+        arr.frombytes(chunk[: len(chunk) // 2 * 2])
+        if arr:
+            stream.accept_waveform(self.sample_rate, [v / 32768.0 for v in arr])
+        while self._recognizer.is_ready(stream):
+            self._recognizer.decode_stream(stream)
+            self.decode_calls += 1
+        return self.result()
+
+    def result(self) -> str:
+        stream = self._stream
+        if stream is None:
+            return ""
+        return clean_transcript(str(self._recognizer.get_result(stream) or ""))
+
+    def finish(self) -> str:
+        """Flush remaining frames of the incremental utterance and return text."""
+        stream = self._stream
+        if stream is None:
+            return ""
+        try:
+            stream.input_finished()
+        except Exception:  # noqa: BLE001 - older runtimes without input_finished
+            pass
+        while self._recognizer.is_ready(stream):
+            self._recognizer.decode_stream(stream)
+            self.decode_calls += 1
+        text = self.result()
+        self._stream = None
+        self._last_pcm = b""
+        return text
+
+    def transcribe_fresh(self, pcm: bytes, rate: int = STREAM_RATE) -> str:
+        """One self-contained transcription: fresh stream, flushed tail."""
+        self.reset()
+        text = self.feed(pcm, rate)
+        return self.finish() or text
+
     async def transcribe(self, pcm: bytes, rate: int) -> str:
         return self.accept(pcm, rate)
+
+
+def warm_sherpa_asr(model_dir: str | os.PathLike | None = None, *, num_threads: int = 2) -> bool:
+    """Load the sherpa-onnx model/recognizer cache off the audio path.
+
+    Returns False instead of raising when the runtime or model is missing, so a
+    session can warm in the background and let push to talk report the real
+    error when the user actually speaks.
+    """
+    try:
+        SherpaOnnxStreamingASR(model_dir, num_threads=num_threads)
+        return True
+    except Exception:  # noqa: BLE001
+        return False
+
+
+@dataclass
+class PttStreamStats:
+    """Small EarlyStats-compatible surface for Session telemetry/tests."""
+
+    started: int = 1
+    used: int = 0
+    wait_ms: float = 0.0
+
+
+class SherpaPttTranscriber:
+    """Streaming push-to-talk helper around ``SherpaOnnxStreamingASR``.
+
+    ``feed(chunk)`` decodes incrementally and calls ``on_partial(text)`` when
+    the text changes (at most once per ``min_interval_ms``); ``take()`` flushes
+    the last frames and returns the final text, or None when nothing was heard
+    so the caller can run its normal fallback path. It mirrors the small
+    EarlyTranscriber surface Session already uses (feed/take/cancel/stats) and
+    never persists audio.
+    """
+
+    def __init__(self, asr: SherpaOnnxStreamingASR, rate: int = 24000, *,
+                 on_partial: Callable[[str], None] | None = None,
+                 min_interval_ms: int = 80,
+                 clock: Callable[[], float] = time.monotonic):
+        self.asr = asr
+        self.rate = int(rate)
+        self.on_partial = on_partial
+        self.min_interval_ms = max(0, int(min_interval_ms))
+        self.clock = clock
+        self.stats = PttStreamStats()
+        self.partial_events = 0
+        self._text = ""
+        self._last_emitted = ""
+        self._last_emit_at = -1e9
+        self._closed = False
+        self._lock = threading.Lock()
+        asr.reset()
+
+    @property
+    def streamed_events(self) -> bool:
+        return True
+
+    def feed(self, chunk: bytes, audio: bytes | bytearray | Callable[[], bytes] | None = None) -> None:
+        if self._closed:
+            return
+        with self._lock:
+            if self._closed:
+                return
+            text = self.asr.feed(chunk, self.rate)
+        self._text = text
+        now = self.clock() * 1000.0
+        if text and text != self._last_emitted and now - self._last_emit_at >= self.min_interval_ms:
+            self._last_emitted = text
+            self._last_emit_at = now
+            self.partial_events += 1
+            if self.on_partial is not None:
+                self.on_partial(text)
+
+    async def take(self) -> str | None:
+        with self._lock:
+            if self._closed:
+                return None
+            self._closed = True
+            t0 = time.perf_counter()
+            text = self.asr.finish() or self._text
+            self.stats.wait_ms = (time.perf_counter() - t0) * 1000.0
+        text = clean_transcript(text)
+        if not text:
+            return None
+        self.stats.used += 1
+        return text
+
+    def cancel(self) -> None:
+        with self._lock:
+            if self._closed:
+                return
+            self._closed = True
+            self.asr.reset()
 
 
 def local_asr_capabilities() -> dict[str, Any]:
@@ -922,9 +1102,12 @@ __all__ = [
     "SpeechEvent",
     "SpeechEventBus",
     "SherpaOnnxStreamingASR",
+    "SherpaPttTranscriber",
+    "PttStreamStats",
     "SttAdapter",
     "STREAM_RATE",
     "discover_sherpa_model",
     "StreamingVoicePipeline",
     "local_asr_capabilities",
+    "warm_sherpa_asr",
 ]

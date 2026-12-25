@@ -5,6 +5,8 @@
   gemini:<model>          Google Gemini generateContent with inline WAV audio
   whisper-local[:<model>] a Whisper server on this Mac (whisper.cpp or faster-whisper),
                           loopback only: the audio never leaves the machine (README: Voice that stays on your Mac)
+  sherpa[:<model dir>]    local streaming ASR via sherpa-onnx (bilingual zh-en Zipformer, CPU);
+                          audio stays on this device and push to talk emits partials live
   openai-compatible:<model> a local or self-hosted server; the key is optional
   deepseek:asr            DeepSeek /v1/tools/asr (one model, up to 120 s / 8 MiB per
                           request; only when DeepSeek is the model, see cli.serve_notes)
@@ -19,11 +21,13 @@ means the service detects it.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import io
 import ipaddress
 import math
 import re
+import threading
 import time
 import wave
 from typing import Protocol
@@ -35,6 +39,7 @@ from ..providers._http import _safe_error_text, client
 from .local_speech import LocalSpeechError, LocalTranscription, is_local
 
 LOCAL_VENDOR = "whisper-local"
+SHERPA_VENDOR = "sherpa"
 LOCAL_RATE = 16000  # what Whisper models take; resampling here keeps the server simple
 LOCAL_DEFAULT_MODEL = "whisper-1"  # whisper.cpp ignores the name; faster-whisper servers want a real one
 
@@ -477,11 +482,55 @@ class FakeSTT:
         return " ".join(words[:n])
 
 
+class SherpaTranscription:
+    """Local streaming ASR (sherpa-onnx) as an STT for push to talk.
+
+    ``sherpa`` uses the packaged/developer bilingual zh-en Zipformer model
+    (``sherpa:<dir>`` selects a model directory explicitly). The audio never
+    leaves this device. A cached recognizer keeps model loading to one time per
+    process; each transcription gets its own online stream and runs off the
+    event loop. Push-to-talk partials use ``SherpaPttTranscriber`` in the
+    session instead of calling this method per chunk.
+    """
+
+    name = SHERPA_VENDOR
+
+    def __init__(self, model_dir: str = "", *, num_threads: int = 2):
+        self.model_dir = (model_dir or "").strip()
+        self.num_threads = max(1, int(num_threads))
+        self._asr = None
+        self._lock = threading.Lock()
+
+    def _ensure(self):
+        from .streaming import SherpaOnnxStreamingASR
+
+        try:
+            return SherpaOnnxStreamingASR(self.model_dir or None, num_threads=self.num_threads)
+        except RuntimeError as exc:
+            detail = str(exc)
+            if "not installed" in detail:
+                raise LocalSpeechError(
+                    "Local speech runtime missing.", f"sherpa-onnx is not installed: {detail}"
+                ) from exc
+            raise LocalSpeechError("Local speech model missing.", f"sherpa-onnx model not found: {detail}") from exc
+
+    async def transcribe(self, pcm: bytes, rate: int) -> str:
+        def work() -> str:
+            with self._lock:
+                if self._asr is None:
+                    self._asr = self._ensure()
+                return self._asr.transcribe_fresh(pcm, rate)
+
+        return await asyncio.to_thread(work)
+
+
 def voice_stays_local(config: Config) -> bool:
-    """True when speech-to-text is the loopback Whisper server or a speech
-    model the brain runs itself ("Voice stays on this Mac"). Live mode, which
-    streams the mic to its model, is refused then."""
-    return split_spec(config.stt)[0] == LOCAL_VENDOR or is_local(config.stt)
+    """True when speech-to-text is the loopback Whisper server, the local
+    sherpa-onnx streaming model, or a speech model the brain runs itself
+    ("Voice stays on this Mac"). Live mode, which streams the mic to its
+    model, is refused then."""
+    vendor = split_spec(config.stt)[0]
+    return vendor in {LOCAL_VENDOR, SHERPA_VENDOR} or is_local(config.stt)
 
 
 def make_stt(spec: str, config: Config) -> STT:
@@ -491,6 +540,8 @@ def make_stt(spec: str, config: Config) -> STT:
         return FakeSTT(model)
     if vendor == "off":
         return OffSTT()
+    if vendor == SHERPA_VENDOR:
+        return SherpaTranscription(model)
     if vendor == LOCAL_VENDOR:
         return LocalWhisper(model, config.base_url_unchecked(LOCAL_VENDOR), language)
     if vendor in {"openai", "groq", "openai-compatible"}:

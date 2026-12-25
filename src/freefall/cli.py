@@ -127,6 +127,7 @@ def _key_vendor(spec: str) -> str | None:
         "vllm",
         "openai-compatible",
         "whisper-local",
+        "sherpa",
         "chatgpt",
         "codex",
         "parakeet",
@@ -668,9 +669,9 @@ LOCAL_STT_START = (
 def voice_check(cfg: Config, probe=None) -> tuple[str, str | None]:
     """(status line, fix or None) for speech-to-text. Sends no audio."""
     from .audio import local_speech
-    from .audio.stt import LOCAL_VENDOR, language_name, probe_local
+    from .audio.stt import LOCAL_VENDOR, SHERPA_VENDOR, language_name, probe_local
 
-    vendor, _ = split_spec(cfg.stt)
+    vendor, model = split_spec(cfg.stt)
     lang = f", language {language_name(cfg.stt_language)}" if cfg.stt_language else ", language auto"
     if vendor == "fake":
         return f"{cfg.stt} (scripted, no audio is sent anywhere){lang}", None
@@ -681,6 +682,24 @@ def voice_check(cfg: Config, probe=None) -> tuple[str, str | None]:
             "or Settings > Voice, or set stt to choose a hosted one)",
             None,
         )
+    if vendor == SHERPA_VENDOR:
+        from .audio.streaming import discover_sherpa_model, local_asr_capabilities
+
+        caps = local_asr_capabilities()
+        if not caps.get("sherpa_onnx_installed"):
+            return (
+                f"{cfg.stt}, local streaming on this device: runtime missing{lang}",
+                "Local streaming speech (sherpa-onnx) is not installed in this brain. Install the "
+                "sherpa-onnx Python package (and optionally the bilingual streaming model), or pick "
+                "another speech model in Settings > Voice.",
+            )
+        if discover_sherpa_model(model or None) is None:
+            return (
+                f"{cfg.stt}, local streaming on this device: model missing{lang}",
+                "The sherpa-onnx bilingual streaming model was not found. Set AIVELA_SHERPA_MODEL_DIR "
+                "(or FREEFALL_SHERPA_MODEL_DIR) to the model folder, or pick another speech model.",
+            )
+        return f"{cfg.stt}, audio stays on this device: ready (local streaming){lang}", None
     if local_speech.is_local(cfg.stt):
         # Built-in on-device model: check the runtime and the weights, nothing is sent.
         issue = local_speech.problem(cfg.stt)
@@ -1753,7 +1772,7 @@ def serve_notes(cfg: Config) -> list[str]:
         supplied = set(filter(None, (from_app or "").split(",")))
         where = "from Freefall.app (Keychain)" if src in supplied else "from this environment"
         notes.append(f"model {cfg.provider} uses {src}, {where}")
-    from .audio.stt import LOCAL_VENDOR, LocalURLError, language_name, loopback_url
+    from .audio.stt import LOCAL_VENDOR, SHERPA_VENDOR, LocalURLError, language_name, loopback_url
 
     if split_spec(cfg.stt)[0] == LOCAL_VENDOR:
         try:
@@ -1763,6 +1782,18 @@ def serve_notes(cfg: Config) -> list[str]:
             )
         except LocalURLError as exc:
             notes.append(f"speech-to-text {cfg.stt} is refused: {exc}")
+    elif split_spec(cfg.stt)[0] == SHERPA_VENDOR:
+        from .audio.streaming import discover_sherpa_model, local_asr_capabilities
+
+        caps = local_asr_capabilities()
+        model = split_spec(cfg.stt)[1] or None
+        if caps.get("sherpa_onnx_installed") and discover_sherpa_model(model) is not None:
+            notes.append(f"speech-to-text {cfg.stt}: local streaming on this device (sherpa-onnx), partials live")
+        else:
+            notes.append(
+                f"speech-to-text {cfg.stt}: not ready (sherpa-onnx runtime or bilingual streaming model missing); "
+                "push to talk will report what is missing"
+            )
     if cfg.stt_language:
         notes.append(f"spoken language: {language_name(cfg.stt_language)} ({cfg.stt_language})")
     return notes
