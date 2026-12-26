@@ -10,6 +10,7 @@ from io import BytesIO
 from PIL import Image
 from .. import draw
 from ..act.quartz import DryRunBackend
+from ..act.events import sync_held
 from ..act.executor import Executor, ExecResult
 from ..brain.loop import STOPPED_BEFORE_SEND, Brain
 from ..clock import ActionTiming
@@ -118,6 +119,21 @@ def _reported_name(name: str) -> str:
     return _unside(normalize_key(k) or k)
 
 
+def _approval_binding(session, cmd):
+    """Identity of this one request, never copied to logs or task receipts."""
+    return (
+        session.cmd_id,
+        session.mode,
+        getattr(session, "current", None),
+        getattr(session, "capture_mode", None),
+        getattr(session, "target_app", None),
+        cmd.verb,
+        cmd.raw,
+        cmd.args.get("table"),
+        cmd.args.get("el"),
+    )
+
+
 class WireGate(SafetyGate):
     def __init__(self, session, decider):
         self.s = session
@@ -168,6 +184,8 @@ class WireGate(SafetyGate):
     async def ask(self, cmd, verdict):
         s = self.s
         key = uuid.uuid4().hex
+        s._wire_approval = None
+        binding = _approval_binding(s, cmd)
         await s.label("Waiting for you")
         # A floor on the target names what the line lands on: `press space
         # (button "Delete selected")`, `press #2 (button "OK" in dialog ...)`.
@@ -177,17 +195,24 @@ class WireGate(SafetyGate):
             else (verdict.reason if verdict.reason.startswith("the focused element") else "")
         )
         what = f"{cmd.raw} ({target})" if target else describe_command(cmd)
+        # Credentials, a signature, a payment or a second send: say which, it
+        # asks even with confirmations off.
+        if verdict.force and verdict.reason != target:
+            what += f" ({verdict.reason})"
         approved = await s.request(
             key,
             "confirm.request",
             60,
             confirm_id=key,
-            cmd_id=s.cmd_id,
+            cmd_id=binding[0],
             summary=what + (" (held: " + ", ".join(sorted(self.held)) + ")" if self.held else ""),
             countdown_s=60,
         )
         await s.label("Working")
-        return approved is True
+        if approved is not True or binding != _approval_binding(s, cmd):
+            return False
+        s._wire_approval = binding
+        return True
 
     async def finalize(self, cmd, v):
         v = self.ordered_verdict(cmd, v)
@@ -272,6 +297,10 @@ class WireSink(Executor):
 
     async def execute(self, cmd, frame):
         s = self.s
+        # A command argument alone is not evidence of a user's decision.
+        # Consume the session-local decision on this attempt, even on failure.
+        grant = getattr(s, "_wire_approval", None)
+        s._wire_approval = None
         if self.scripted and not s.scripted_ok(s.mode):
             return ExecResult(cmd, error="dry_run_only")
         if s.mode == "guide" and cmd.verb not in GUIDE_VERBS:
@@ -317,6 +346,10 @@ class WireSink(Executor):
                 # The line took the gate's fast path: no click or keys at the
                 # element's centre if AX focus fails (ax_focus_failed).
                 item["ax_only"] = True
+        if cmd.args.get("confirmed"):
+            if grant is None or grant != _approval_binding(s, cmd):
+                return ExecResult(cmd, error="missing_or_stale_user_confirmation")
+            item["confirmed"] = True
         decided = s.clock.now()
         await s.label("Working")
         if self.stopping():
@@ -326,6 +359,8 @@ class WireSink(Executor):
             # A hold can arrive during the gate, confirmation or label. Even
             # after recovery this line still belongs to its pre-hold frame.
             return ExecResult(cmd, error=s.held_message())
+        if item.get("confirmed") and grant != _approval_binding(s, cmd):
+            return ExecResult(cmd, error="missing_or_stale_user_confirmation")
         s.sent_cmd_id = s.cmd_id
         reply = await s.request(s.cmd_id, "computer.commands", 30, cmds=[item])
         if not reply or reply.get("ok") is not True:
@@ -380,8 +415,9 @@ RECOVERY_HINTS = {
     "element_disabled": "that element is disabled right now. Look at the screenshot for what must happen first.",
     "off_target_element": "that element is not in the app you are working in. Use the elements listed this turn.",
     "background_focus": "focusing that element would bring its app to the front, which Background mode never "
-    "does. Click it by its position, or type into it with type #N; if it really needs focus, say so with say "
-    "and ask the user to switch to Drive mode.",
+    "does. Click it by its position, or type into it with type #N; for a password field, click it, then type "
+    '(type "text", not type #N); if it really needs focus, say so with say and ask the user to switch to Drive '
+    "mode.",
 }
 MAX_RECOVERIES = 2  # refusals in a row before the task stops
 FOCUS_REPORT_LAG_S = 1.2  # a client.state this long after a focus move reflects it
@@ -520,7 +556,8 @@ class SessionBrain(Brain):
         if self.refuses_long_type(cmd, timing, assessment):
             return  # too long for Windows Drive: no command id, the model splits it next turn
         if not s.local:
-            self.executor.held.keys = list(s.state.get("held", []))
+            sync_held(self.executor.held, s.state.get("held", []))
+        s._wire_approval = None
         s.serial += 1
         s.cmd_id = f"c_{s.serial:012d}"
         # Where the line will act, so the overlay can fly there while the gate
@@ -535,6 +572,7 @@ class SessionBrain(Brain):
         try:
             await super()._dispatch(cmd, timing, frame, assessment, plan)
         finally:
+            s._wire_approval = None
             if preview and s.sent_cmd_id != cmd_id:
                 # It showed where it would act but never went out (blocked,
                 # declined, stale target, repeat guard, stopped): the client
@@ -569,7 +607,7 @@ class SessionBrain(Brain):
                 self._recoveries += 1
                 self.feedback.append(f"{cmd.raw} did not run ({error.split(':')[0]}): {hint}")
             else:
-                self.killswitch.trigger("command failed or denied")
+                self.killswitch.trigger(timing.extra.get("stop_reason") or "command failed or denied")
         elif cmd.verb == "note":
             await s.publish_tasks()
         elif cmd.verb in MUTATING:
@@ -664,6 +702,9 @@ class SessionBrain(Brain):
         if any(not isinstance(c, Command) or "\n" in line or "\r" in line for c, line in zip(commands, lines)):
             raise ValueError("invalid command batch")
         self.task = "Direct commands"
+        # The gate names what a pixel click lands on from this table (a
+        # password field, a Pay button), as in a model turn.
+        self.table, self._table_for = table, frame.seq
         # Keys an earlier act holds down turn these lines into chords, as in a turn.
         self._planned_held = set(self.gate.held)
         with self.acting():
@@ -679,6 +720,7 @@ class SessionBrain(Brain):
                         # the batch may have opened a dialog.
                         newest = self.ring.newest() or frame
                         self.table = await self.elements.wait_for(newest.seq, frame.width, frame.height)
+                        self._table_for = newest.seq
                     t = self.clock.now()
                     await self._dispatch(cmd, ActionTiming(1, i, cmd.raw, frame.t, t, t, t, t), frame)
                     last = self.timings[-1].extra
@@ -698,6 +740,7 @@ class SessionBrain(Brain):
         frame = self.ring.newest()
         if s.local or frame is None:
             return
+        s._wire_approval = None
         s.serial += 1
         s.cmd_id = f"c_{s.serial:012d}"
         item = dict(cmd_id=s.cmd_id, line="release mouse", seq=frame.seq, frame_seq=frame.seq, mode=s.mode)

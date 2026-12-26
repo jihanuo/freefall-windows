@@ -164,6 +164,7 @@ fn client_payloads_round_trip_with_every_field() {
     check::<SessionCreate>(&s, "SessionCreate");
     check::<Display>(&s, "Display");
     check::<InputTextAppend>(&s, "InputTextAppend");
+    check::<InputTaskEnqueue>(&s, "ExplicitEnqueue");
     check::<Empty>(&s, "Empty");
     check::<CommandResults>(&s, "CommandResults");
     check::<CommandResult>(&s, "CommandResult");

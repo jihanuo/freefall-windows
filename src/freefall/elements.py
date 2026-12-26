@@ -39,7 +39,9 @@ TEXT_KEYS = ("title", "label", "placeholder", "id", "value", "help", "ancestor",
 # client lists those elements first; the prompt marks them, so the model
 # targets what is on top instead of a control behind it with the same name.
 LAYERS = ("menu", "popover", "sheet", "dialog")
+SECURE_ROLES = {"AXSecureTextField", "password text", "password"}
 ACTIONABLE = {
+    "AXSecureTextField",
     "AXButton",
     "AXCheckBox",
     "AXRadioButton",
@@ -175,7 +177,7 @@ def parse_table(data: dict) -> ElementTable:
         if ew <= 0 or eh <= 0 or not (0 <= x + ew // 2 < w and 0 <= y + eh // 2 < h):
             continue  # not on the frame: the model cannot see it, so it does not get it
         el: dict[str, Any] = {"role": role[:64], "x": x, "y": y, "w": ew, "h": eh}
-        for k in TEXT_KEYS:
+        for k in () if role in SECURE_ROLES else TEXT_KEYS:
             v = _clean_text(e.get(k))
             if v:
                 el[k] = v

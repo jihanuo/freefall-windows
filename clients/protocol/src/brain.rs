@@ -76,6 +76,16 @@ pub struct SessionCreate {
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
+pub struct InputTaskEnqueue {
+    pub text: String,
+    pub command_id: String,
+    pub scope: String,
+    pub mode: String,
+    pub replay: bool,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
 pub struct InputTextAppend {
     pub text: String,
     /// A History replay: the task starts with origin model, never remembered.
@@ -265,6 +275,10 @@ pub struct AxElements {
     pub truncated: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unchanged: Option<bool>,
+    /// Elements out of view, unnumbered: for the brain's safety gate only
+    /// (`privacy::gate_table`), never a target. Sent with `elements`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub offscreen: Option<Vec<AxElement>>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -374,7 +388,9 @@ pub struct WindowDirty {
 pub enum ClientEvent {
     SessionCreate(SessionCreate),
     InputTextAppend(InputTextAppend),
+    InputTaskEnqueue(InputTaskEnqueue),
     InputAudioEnd,
+    InputAudioCancel,
     CommandResults(CommandResults),
     InputNack(InputNack),
     TaskActivate(TaskAction),
@@ -412,7 +428,9 @@ impl ClientEvent {
         }
         Ok(match kind {
             ev::SESSION_CREATE => ClientEvent::SessionCreate(d(kind, data)?),
+            ev::INPUT_TASK_ENQUEUE => ClientEvent::InputTaskEnqueue(d(kind, data)?),
             ev::INPUT_TEXT_APPEND => ClientEvent::InputTextAppend(d(kind, data)?),
+            ev::INPUT_AUDIO_CANCEL => d::<Empty>(kind, data).map(|_| ClientEvent::InputAudioCancel)?,
             ev::INPUT_AUDIO_END => d::<Empty>(kind, data).map(|_| ClientEvent::InputAudioEnd)?,
             ev::COMMAND_RESULTS => ClientEvent::CommandResults(d(kind, data)?),
             ev::INPUT_NACK => ClientEvent::InputNack(d(kind, data)?),
@@ -440,7 +458,9 @@ impl ClientEvent {
     pub fn kind(&self) -> &'static str {
         match self {
             ClientEvent::SessionCreate(_) => ev::SESSION_CREATE,
+            ClientEvent::InputTaskEnqueue(_) => ev::INPUT_TASK_ENQUEUE,
             ClientEvent::InputTextAppend(_) => ev::INPUT_TEXT_APPEND,
+            ClientEvent::InputAudioCancel => ev::INPUT_AUDIO_CANCEL,
             ClientEvent::InputAudioEnd => ev::INPUT_AUDIO_END,
             ClientEvent::CommandResults(_) => ev::COMMAND_RESULTS,
             ClientEvent::InputNack(_) => ev::INPUT_NACK,

@@ -17,10 +17,12 @@ use crate::lines::{self, Line};
 use crate::media::{self, MediaKind};
 use crate::owner;
 use crate::plan::{self, Mapping};
-use crate::privacy::{self, CaptureScope, FrameGuard, TargetBinding};
+use crate::privacy::{self, AxNode, CaptureScope, FrameGuard, TargetBinding};
+use crate::protocol::brain::AxFocus;
 use crate::protocol::*;
 use crate::safety::{self, ConfirmPolicy, Decision, InputArbiter, UserEvent};
 use crate::transport::{Incoming, Transport};
+use crate::typed::without_typed_text;
 
 #[derive(Debug, Clone)]
 pub struct ClientConfig {
@@ -40,6 +42,9 @@ pub struct ClientConfig {
     /// Extra `capabilities` for `session.create` beyond `ax.query` and
     /// `ax.elements` (for example `voice.out` and `live` from the desktop app).
     pub extra_capabilities: Vec<String>,
+    /// Black out password manager windows in every frame (on by default;
+    /// `--show-password-managers` turns it off).
+    pub hide_password_managers: bool,
 }
 
 impl ClientConfig {
@@ -53,6 +58,7 @@ impl ClientConfig {
             platform: platform_of(client_name).map(str::to_string),
             owner_token: None,
             extra_capabilities: Vec::new(),
+            hide_password_managers: true,
         }
     }
 }
@@ -90,8 +96,56 @@ fn another_freefall(error: String) -> String {
 /// Drains the user's input since the last call (the OS monitor).
 pub type UserMonitor = Box<dyn FnMut() -> Vec<UserEvent>>;
 
+/// A key name as the planner reads it: Return or Space, under any alias.
+fn submit_key(key: &str) -> Option<&'static str> {
+    match key {
+        "return" | "enter" | "ret" | "↩" => Some("return"),
+        "space" | "spacebar" => Some("space"),
+        _ => None,
+    }
+}
+
+/// Lines whose keys go into the focused field: typing, Return with any
+/// modifiers (Ctrl+Return can submit a form), Space with Shift at most
+/// (Ctrl+Space and Win+Space are shortcuts), pressed or held.
+fn into_focused_field(line: &Line) -> bool {
+    match line {
+        Line::Type { .. } => true,
+        Line::Press { keys } => {
+            keys.iter().any(|k| submit_key(k) == Some("return"))
+                || (keys.iter().any(|k| submit_key(k) == Some("space"))
+                    && keys.iter().all(|k| submit_key(k) == Some("space") || k == "shift"))
+        }
+        Line::Hold { key } => submit_key(key).is_some(),
+        _ => false,
+    }
+}
+
+/// Typed text that leaves the field (Tab, backtab, Escape or another control
+/// character but a line break) and then types or presses more.
+fn leaves_field_then_types(line: &Line) -> bool {
+    let Line::Type { text } = line else {
+        return false;
+    };
+    let breaks = ['\n', '\r'];
+    match text
+        .char_indices()
+        .find(|(_, ch)| ch.is_control() && !breaks.contains(ch))
+    {
+        Some((i, ch)) => text[i + ch.len_utf8()..]
+            .chars()
+            .any(|c| breaks.contains(&c) || !c.is_control()),
+        None => false,
+    }
+}
+
 const KEEP_FRAMES: usize = 16;
 const KEEP_TABLES: usize = 8;
+/// How long after a command a focus read is sent again: the brain counts a
+/// `client.state` focus only once it arrives 1.2 s after a line that may
+/// have moved focus (`FOCUS_REPORT_LAG_S` in server/dispatch.py), plus room
+/// for the result to reach it.
+pub const FOCUS_SETTLE: Duration = Duration::from_millis(1500);
 
 /// A burst of UI events is merged for this long before the tree is re-read,
 /// so ten events in a row cause one refresh (guide §5.1).
@@ -178,6 +232,20 @@ fn refusal_hint(events: &[plan::PlannedEvent]) -> Option<&'static str> {
     }
 }
 
+/// Local, one-use evidence of a user decision. No typed text is retained.
+struct UserDecision {
+    cmd_id: String,
+    scope: CaptureScope,
+    mode: Mode,
+    expires: Instant,
+}
+
+impl UserDecision {
+    fn current(&self, cfg: &ClientConfig) -> bool {
+        Instant::now() < self.expires && self.scope == cfg.scope && self.mode == cfg.mode
+    }
+}
+
 pub struct Client<T: Transport> {
     pub cfg: ClientConfig,
     t: T,
@@ -189,11 +257,15 @@ pub struct Client<T: Transport> {
     frames: VecDeque<(u32, Mapping)>,
     guard: FrameGuard,
     tables: VecDeque<(String, Vec<AxElement>)>,
-    last_table: Option<(Vec<AxElement>, [u32; 2])>,
+    /// The last table sent, its gate-only rows (`privacy::gate_table`), and
+    /// the frame size: the same again goes out as `unchanged`.
+    last_table: Option<(Vec<AxElement>, Vec<AxElement>, [u32; 2])>,
     table_serial: u32,
     arbiter: InputArbiter,
     /// Platform launcher for `open "Name"` (set by the embedding client).
     opener: Option<Box<dyn Fn(&str) -> Result<(), String>>>,
+    /// Successful Background actions not yet answered with a fresh frame (public #549).
+    background_actions: u8,
     /// Commands not finished yet, the running one first.
     queue: VecDeque<WireCommand>,
     /// When the `wait` at the front of the queue is over.
@@ -205,6 +277,12 @@ pub struct Client<T: Transport> {
     /// brain messages and before every command, so takeover and Esc twice
     /// fire while a batch runs.
     monitor: Option<UserMonitor>,
+    /// The last pixel click this client posted, with the frame it was in:
+    /// a password field under it has focus for the `type` after it.
+    clicked: Option<((i64, i64), Mapping)>,
+    /// The last element line acted on a password field (`focus #N`,
+    /// `press #N`, a confirmed `type #N`).
+    secure_focus: bool,
     /// Local-only notes (never sent to the brain or a model).
     pub log: Vec<String>,
     pub said: Vec<String>,
@@ -212,6 +290,8 @@ pub struct Client<T: Transport> {
     pub results: Vec<CommandResult>,
     /// `confirm.request`s waiting for a UI answer (`ConfirmPolicy::Ask`).
     pending_confirms: Vec<ConfirmRequest>,
+    decision_contexts: std::collections::HashMap<String, UserDecision>,
+    granted: Option<UserDecision>,
     /// PCM16 audio frames the brain sent for the agent's voice (`voice_out`).
     voice_out: VecDeque<Vec<u8>>,
     /// Bumped by every `live.activity interrupted`: a caller that drained
@@ -238,7 +318,23 @@ pub struct Client<T: Transport> {
     pub last_table_at: Option<f64>,
     /// Optional observer called after each event-driven refresh.
     refresh_observer: Option<RefreshObserver>,
+    /// The id of the last command this client ran (`ax_focus.after_cmd`).
+    last_ran: Option<String>,
+    /// When it ran, and whether the focus read since was sent once that long
+    /// ago that the brain counts it (`FOCUS_SETTLE`).
+    last_ran_at: Option<Instant>,
+    focus_settled: bool,
+    /// The `ax_focus` of the last `client.state` sent (None: none, as before
+    /// the first report).
+    reported_focus: Option<AxFocus>,
+    /// What [`Client::keep_alive`] read and did not act on, oldest first;
+    /// `pump` hands it over before reading the socket again.
+    unread: VecDeque<Result<Incoming, String>>,
 }
+
+/// Messages `keep_alive` holds at most; past that it stops reading (TCP holds
+/// the brain back) until `pump` catches up.
+const KEEP_UNREAD: usize = 256;
 
 impl<T: Transport> Client<T> {
     pub fn new(cfg: ClientConfig, t: T, b: Backends) -> Self {
@@ -258,16 +354,21 @@ impl<T: Transport> Client<T> {
             last_table: None,
             table_serial: 0,
             arbiter: InputArbiter::new(),
+            background_actions: 0,
             queue: VecDeque::new(),
             wake: None,
             finished: Vec::new(),
             stopped: false,
             monitor: None,
+            clicked: None,
+            secure_focus: false,
             log: Vec::new(),
             said: Vec::new(),
             labels: Vec::new(),
             results: Vec::new(),
             pending_confirms: Vec::new(),
+            decision_contexts: std::collections::HashMap::new(),
+            granted: None,
             voice_out: VecDeque::new(),
             voice_generation: 0,
             voice_drop_before: None,
@@ -278,6 +379,28 @@ impl<T: Transport> Client<T> {
             refresh_samples: Vec::new(),
             last_table_at: None,
             refresh_observer: None,
+            last_ran: None,
+            last_ran_at: None,
+            focus_settled: true,
+            reported_focus: None,
+            unread: VecDeque::new(),
+        }
+    }
+
+    /// Read the brain socket for up to `timeout` without acting on anything:
+    /// reading is what answers the brain's keepalive pings (the WebSocket
+    /// library sends the pong on its next read). What arrives is held for
+    /// `pump`, so a wait outside the session loop (the consent question) keeps
+    /// the session open and acts on nothing before the user said yes. Stops
+    /// reading once the brain closed or the socket failed.
+    pub fn keep_alive(&mut self, timeout: Duration) {
+        if self.unread.len() >= KEEP_UNREAD || matches!(self.unread.back(), Some(Ok(Incoming::Closed)) | Some(Err(_))) {
+            return;
+        }
+        match self.t.recv(timeout) {
+            Ok(None) => {}
+            Ok(Some(m)) => self.unread.push_back(Ok(m)),
+            Err(e) => self.unread.push_back(Err(e)),
         }
     }
 
@@ -287,6 +410,18 @@ impl<T: Transport> Client<T> {
 
     pub fn stopped(&self) -> bool {
         self.stopped
+    }
+
+    fn record_action(&mut self) {
+        if self.cfg.mode == Mode::Background {
+            self.background_actions = self.background_actions.saturating_add(1);
+        }
+    }
+
+    /// Successful Background actions since the last call, including those
+    /// before a refusal (public #549: each gets a fresh frame).
+    pub(crate) fn take_background_actions(&mut self) -> u8 {
+        std::mem::take(&mut self.background_actions)
     }
 
     fn send(&mut self, kind: &str, data: &impl Serialize) -> Result<(), String> {
@@ -392,6 +527,46 @@ impl<T: Transport> Client<T> {
         self.send(ev::INPUT_TEXT_APPEND, &json!({ "text": text }))
     }
 
+    /// Drop the pending PTT buffer without finalizing or submitting it.
+    pub fn cancel_audio(&mut self) -> Result<(), String> {
+        self.send(ev::INPUT_AUDIO_CANCEL, &json!({}))
+    }
+
+    /// Explicit task submission is capability-gated by the desktop host.
+    /// Never downgrade to input.text.append: that route can interpret text as
+    /// a change to an already running task.
+    pub fn send_explicit_task(
+        &mut self,
+        text: &str,
+        command_id: &str,
+        scope: &str,
+        mode: &str,
+        replay: bool,
+    ) -> Result<(), String> {
+        let bound_scope = match &self.cfg.scope {
+            CaptureScope::Private { name, .. } => name.as_str(),
+            CaptureScope::FullScreen { .. } => "",
+        };
+        if self.stopped
+            || scope != bound_scope
+            || command_id.is_empty()
+            || command_id.len() > 96
+            || !command_id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b))
+            || text.trim().is_empty()
+            || text.chars().count() > 4000
+            || scope.chars().count() > 512
+            || mode != self.cfg.mode.as_str()
+        {
+            return Err("invalid explicit task".into());
+        }
+        self.send(
+            ev::INPUT_TASK_ENQUEUE,
+            &json!({"text": text, "command_id": command_id, "scope": scope, "mode": mode, "replay": replay}),
+        )
+    }
+
     /// Capture and send one frame if the scope allows it, then the target's
     /// element table (Private mode). Returns whether a frame was sent.
     pub fn capture_once(&mut self) -> Result<bool, String> {
@@ -404,13 +579,21 @@ impl<T: Transport> Client<T> {
         let display = self.cfg.scope.display();
         let bounds = self.b.capture.display_bounds(display).ok_or("unknown display")?;
         let windows = self.b.capture.windows();
-        let plan = match privacy::plan_capture(&self.cfg.scope, bounds, &windows) {
+        let mut plan = match privacy::plan_capture(&self.cfg.scope, bounds, &windows) {
             Ok(p) => p,
             Err(why) => {
                 self.log.push(format!("no frame: {why:?}"));
                 return Ok(false);
             }
         };
+        if self.cfg.hide_password_managers {
+            // Read before the grab; the backend reads again after it (CapturePlan::hidden_after_grab).
+            plan.hide = privacy::hidden_rects(
+                &self.b.capture.password_manager_windows_for(plan.target_pid),
+                plan.region,
+            );
+            plan.hide_password_managers = true;
+        }
         // Commands run in this same loop, so every input acknowledged so far
         // was posted before this instant and none during the grab.
         let captured = self.now();
@@ -481,7 +664,10 @@ impl<T: Transport> Client<T> {
             let age = Duration::from_millis(clock::process_ms().saturating_sub(mark.at_ms));
             let event_at = self.now() - age.as_secs_f64().min(self.now());
             self.refresh_burst = Some(match self.refresh_burst {
-                Some(b) => RefreshBurst { marks: b.marks + mark.marks, ..b },
+                Some(b) => RefreshBurst {
+                    marks: b.marks + mark.marks,
+                    ..b
+                },
                 None => RefreshBurst {
                     started: Instant::now(),
                     event_at,
@@ -489,11 +675,7 @@ impl<T: Transport> Client<T> {
                 },
             });
         }
-        if !refresh_due(
-            self.refresh_burst.map(|b| b.started),
-            self.last_refresh,
-            Instant::now(),
-        ) {
+        if !refresh_due(self.refresh_burst.map(|b| b.started), self.last_refresh, Instant::now()) {
             return Ok(false);
         }
         let burst = self.refresh_burst.take();
@@ -539,10 +721,19 @@ impl<T: Transport> Client<T> {
         }
     }
 
-    fn send_table(&mut self, target: TargetBinding, seq: u32, region: [f64; 4], size: [u32; 2], observed_at: f64) -> Result<(), String> {
+    fn send_table(
+        &mut self,
+        target: TargetBinding,
+        seq: u32,
+        region: [f64; 4],
+        size: [u32; 2],
+        observed_at: f64,
+    ) -> Result<(), String> {
         let tree = self.b.ax.tree(target, region, size)?;
+        self.report_focus(&tree, target)?;
         let (elements, truncated) = privacy::element_table(&tree, target, size);
-        if self.last_table.as_ref() == Some(&(elements.clone(), size))
+        let offscreen = privacy::gate_table(&tree, target, size, &elements);
+        if self.last_table.as_ref() == Some(&(elements.clone(), offscreen.clone(), size))
             && let Some((table, _)) = self.tables.back()
         {
             let table = table.clone();
@@ -555,6 +746,7 @@ impl<T: Transport> Client<T> {
                     elements: None,
                     truncated: None,
                     unchanged: Some(true),
+                    offscreen: None,
                 },
             );
             if sent.is_ok() {
@@ -569,7 +761,7 @@ impl<T: Transport> Client<T> {
         while self.tables.len() > KEEP_TABLES {
             self.tables.pop_front();
         }
-        self.last_table = Some((elements.clone(), size));
+        self.last_table = Some((elements.clone(), offscreen.clone(), size));
         let sent = self.send(
             ev::AX_ELEMENTS,
             &AxElements {
@@ -579,6 +771,7 @@ impl<T: Transport> Client<T> {
                 elements: Some(elements),
                 truncated: truncated.then_some(true),
                 unchanged: None,
+                offscreen: (!offscreen.is_empty()).then_some(offscreen),
             },
         );
         if sent.is_ok() {
@@ -593,7 +786,11 @@ impl<T: Transport> Client<T> {
     pub fn pump(&mut self, timeout: Duration) -> Result<Option<BrainEvent>, String> {
         let left = |t: Instant| t.saturating_duration_since(Instant::now());
         let timeout = self.wake.map_or(timeout, |t| timeout.min(left(t)));
-        let text = match self.t.recv(timeout)? {
+        let incoming = match self.unread.pop_front() {
+            Some(unread) => Some(unread?),
+            None => self.t.recv(timeout)?,
+        };
+        let text = match incoming {
             // Only when nothing has arrived: a stop already sent comes first.
             None => return self.run_queue().map(|_| None),
             Some(Incoming::Binary(bytes)) => {
@@ -612,7 +809,13 @@ impl<T: Transport> Client<T> {
             Some(Incoming::Closed) => return Err(closed(self.t.close_reason())),
             Some(Incoming::Text(t)) => t,
         };
-        let (event, ts) = BrainEvent::parse_with_ts(&text)?;
+        let (mut event, ts) = BrainEvent::parse_with_ts(&text)?;
+        if let BrainEvent::ConfirmRequest(request) = &mut event {
+            // Keep the value out of the pending UI, including on an expired
+            // confirmation. Clamp timers before the native host uses them.
+            request.countdown_s = request.countdown_s.clamp(0.0, 60.0);
+            request.summary = without_typed_text(&request.summary);
+        }
         self.handle_at(&event, ts)?;
         Ok(Some(event))
     }
@@ -624,11 +827,15 @@ impl<T: Transport> Client<T> {
     /// `handle`, with the brain clock of the envelope the event came in.
     fn handle_at(&mut self, event: &BrainEvent, ts: f64) -> Result<(), String> {
         match event {
-            BrainEvent::SessionCreated(c) => self.session = Some(c.session.clone()),
+            BrainEvent::SessionCreated(c) => {
+                self.revoke_decisions();
+                self.session = Some(c.session.clone());
+            }
             BrainEvent::Label(l) => {
                 if matches!(l.label.as_str(), "Paused" | "Listening") {
                     // The task ended. As on macOS, what is left never runs and
                     // nothing stays held; the brain forgets its holds here too.
+                    self.revoke_decisions();
                     self.queue.clear();
                     self.wake = None;
                     self.release_input();
@@ -636,7 +843,9 @@ impl<T: Transport> Client<T> {
                 self.labels.push(l.label.clone());
             }
             BrainEvent::Say(s) => self.said.push(s.text.clone()),
-            BrainEvent::Error(e) => self.log.push(format!("brain error {}: {}", e.code, e.message)),
+            BrainEvent::Error(e) => self
+                .log
+                .push(without_typed_text(&format!("brain error {}: {}", e.code, e.message))),
             BrainEvent::Commands(c) => {
                 self.queue.extend(c.cmds.iter().cloned());
                 self.run_queue()?;
@@ -645,12 +854,27 @@ impl<T: Transport> Client<T> {
                 ConfirmPolicy::Ask if !self.stopped => {
                     // Surfaced to the UI; answered later with `answer_confirm`.
                     // Never approved here: only the user's explicit answer is.
-                    self.log.push(format!("confirm asked: {}", r.summary));
+                    self.log
+                        .push(without_typed_text(&format!("confirm asked: {}", r.summary)));
+                    self.granted = None;
+                    if self.pending_confirms.iter().any(|p| p.confirm_id == r.confirm_id) {
+                        return Err("duplicate confirmation request".into());
+                    }
+                    self.decision_contexts.insert(
+                        r.confirm_id.clone(),
+                        UserDecision {
+                            cmd_id: r.cmd_id.clone().unwrap_or_default(),
+                            scope: self.cfg.scope.clone(),
+                            mode: self.cfg.mode,
+                            expires: Instant::now() + Duration::from_secs_f64(r.countdown_s),
+                        },
+                    );
                     self.pending_confirms.push(r.clone());
                 }
                 policy => {
                     let approved = policy == ConfirmPolicy::Approve && !self.stopped;
-                    self.log.push(format!("confirm {:?}: {}", approved, r.summary));
+                    self.log
+                        .push(without_typed_text(&format!("confirm {:?}: {}", approved, r.summary)));
                     self.send(
                         ev::CONFIRM_REPLY,
                         &ConfirmReply {
@@ -750,7 +974,16 @@ impl<T: Transport> Client<T> {
     }
 
     fn execute(&mut self, c: &WireCommand) -> CommandResult {
-        let outcome = self.run(c);
+        // Consume on every attempt, including a mismatch or a failed action.
+        // A remote "confirmed" flag alone is never a local user's decision.
+        let user_approved = self
+            .granted
+            .take()
+            .is_some_and(|v| c.confirmed == Some(true) && v.cmd_id == c.cmd_id && v.current(&self.cfg));
+        let outcome = self.run(c, user_approved);
+        self.last_ran = Some(c.cmd_id.clone());
+        self.last_ran_at = Some(Instant::now());
+        self.focus_settled = false;
         let at = self.now();
         match outcome {
             Ok(observed) => CommandResult {
@@ -770,7 +1003,7 @@ impl<T: Transport> Client<T> {
         }
     }
 
-    fn run(&mut self, c: &WireCommand) -> Result<Value, String> {
+    fn run(&mut self, c: &WireCommand, user_approved: bool) -> Result<Value, String> {
         if self.stopped {
             return Err("bad_command: stopped by the user".into());
         }
@@ -781,7 +1014,7 @@ impl<T: Transport> Client<T> {
         let target = self.binding();
         safety::check_mode(self.cfg.mode, c.mode, self.cfg.drive_consent, target.is_some())?;
         if line.is_element() {
-            return self.run_element(c, &line);
+            return self.run_element(c, &line, user_approved);
         }
         if matches!(&line, Line::Release { key } if key == "all") {
             if self.cfg.mode == Mode::DryRun {
@@ -794,38 +1027,121 @@ impl<T: Transport> Client<T> {
         if let Line::Open { target } = &line {
             return self.open(target);
         }
-        let seq = c.frame_seq.or(c.seq).ok_or("no_frame_mapping")?;
-        let mapping = self
-            .frames
-            .iter()
-            .find(|(s, _)| *s == seq)
-            .map(|(_, m)| *m)
-            .ok_or("no_frame_mapping")?;
-        let events = plan::plan(&line, &mapping)?;
+        let mapping = if plan::needs_mapping(&line) {
+            let seq = c.frame_seq.or(c.seq).ok_or("no_frame_mapping")?;
+            let mapping = self
+                .frames
+                .iter()
+                .find(|(s, _)| *s == seq)
+                .map(|(_, m)| *m)
+                .ok_or("no_frame_mapping")?;
+            Some(mapping)
+        } else {
+            None
+        };
+        let events = match mapping {
+            Some(mapping) => plan::plan(&line, &mapping)?,
+            None => plan::plan_unmapped(&line)?,
+        };
         if self.cfg.mode == Mode::DryRun {
             let planned: Vec<String> = events.iter().map(ToString::to_string).collect();
             return Ok(json!({ "via": "dry-run", "planned": planned }));
         }
-        match self.b.input.post(&events, self.cfg.mode, target) {
-            Ok(via) => Ok(json!({ "via": via })),
+        // Fail closed: typing into a password field needs the user's yes on
+        // this very line, whatever the brain could name. Nothing is typed;
+        // the brain asks and sends the line again with `confirmed`.
+        // Return submits the field and Space presses what has focus, so they
+        // need the yes too; text that leaves the field with Tab and goes on
+        // lands in a field this read never saw, so it needs one whatever the
+        // focus (found in review).
+        // On a frame this client no longer holds (or none named), those
+        // lines stay refused even with the yes, as before keys and text ran
+        // without their frame: credentials are only typed against the frame
+        // the user saw. Keys and text into any other field still run.
+        let frame_retained = c
+            .frame_seq
+            .or(c.seq)
+            .is_some_and(|seq| self.frames.iter().any(|(s, _)| *s == seq));
+        if mapping.is_none()
+            && !frame_retained
+            && (leaves_field_then_types(&line) || (into_focused_field(&line) && self.types_into_secure()))
+        {
+            return Err("no_frame_mapping".into());
+        }
+        if !user_approved && (leaves_field_then_types(&line) || (into_focused_field(&line) && self.types_into_secure()))
+        {
+            return Err(privacy::SECURE_FIELD.into());
+        }
+        let via = self.post(&c.cmd_id, &events, target)?;
+        if !matches!(
+            line,
+            Line::Move { .. } | Line::Release { .. } | Line::Scroll { dx: 0, dy: 0, .. }
+        ) {
+            self.record_action();
+        }
+        match line {
+            Line::Click { x, y, .. } | Line::Double { x, y } => {
+                self.clicked = Some(((x, y), mapping.expect("click requires a frame mapping")));
+                self.secure_focus = false;
+            }
+            _ => {}
+        }
+        Ok(json!({ "via": via }))
+    }
+
+    fn post(
+        &mut self,
+        cmd_id: &str,
+        events: &[plan::PlannedEvent],
+        target: Option<TargetBinding>,
+    ) -> Result<&'static str, String> {
+        self.b.input.post(events, self.cfg.mode, target).inspect_err(|e| {
+            // Part of the events may have gone out: let go of anything
+            // the agent still holds before reporting the failure.
+            let released = self.release_input();
+            if !released.is_empty() {
+                self.log.push(format!("released after a failed post: {released:?}"));
+            }
+            if self.cfg.platform.as_deref() == Some("windows")
+                && self.cfg.mode == Mode::Background
+                && e == "off_target_window"
+                && let Some(hint) = refusal_hint(events)
+            {
+                self.refusals.push(InputRefusal {
+                    cmd_id: cmd_id.to_string(),
+                    hint,
+                });
+            }
+        })
+    }
+
+    /// Whether keys would land in a password field of the bound target: the
+    /// last element line focused one, it has keyboard focus, or the last
+    /// click landed in one. Reads roles, frames and focus only (no value).
+    /// Fails closed: a read that fails (a timeout, a dead bus) or no frame
+    /// to read it for counts as a password field. Without a target nothing
+    /// is read (no other app's tree). Full-screen Drive needs a fresh
+    /// explicit user decision before issuing potentially sensitive input.
+    fn types_into_secure(&mut self) -> bool {
+        if self.secure_focus {
+            return true;
+        }
+        let Some(target) = self.binding() else {
+            return true;
+        };
+        let (clicked, m) = match self.clicked {
+            Some((p, m)) => (Some(p), m),
+            None => match self.frames.back() {
+                Some((_, m)) => (None, *m),
+                None => return true,
+            },
+        };
+        match self.b.ax.tree(target, m.region, m.frame) {
+            Ok(tree) => privacy::types_into_secure(&tree, target, clicked),
             Err(e) => {
-                // Part of the events may have gone out: let go of anything
-                // the agent still holds before reporting the failure.
-                let released = self.release_input();
-                if !released.is_empty() {
-                    self.log.push(format!("released after a failed post: {released:?}"));
-                }
-                if self.cfg.platform.as_deref() == Some("windows")
-                    && self.cfg.mode == Mode::Background
-                    && e == "off_target_window"
-                    && let Some(hint) = refusal_hint(&events)
-                {
-                    self.refusals.push(InputRefusal {
-                        cmd_id: c.cmd_id.clone(),
-                        hint,
-                    });
-                }
-                Err(e)
+                self.log
+                    .push(format!("focus read failed, counted as a password field: {e}"));
+                true
             }
         }
     }
@@ -905,7 +1221,7 @@ impl<T: Transport> Client<T> {
         Err("bad_command: this client cannot open apps or folders yet".into())
     }
 
-    fn run_element(&mut self, c: &WireCommand, line: &Line) -> Result<Value, String> {
+    fn run_element(&mut self, c: &WireCommand, line: &Line, user_approved: bool) -> Result<Value, String> {
         let target = self.binding().ok_or("no_target_app")?;
         let r = c.element.as_ref().ok_or("bad_command: element line without a table")?;
         let n = match line {
@@ -953,6 +1269,14 @@ impl<T: Transport> Client<T> {
         // action (or Press on a text field, which focuses) is refused
         // recoverably so the planner can use coordinates or ask for Drive.
         // Dry-run above already planned it without posting anything.
+        // A password row: every element line on it would focus it (`type #N`
+        // focuses it before the keys), so in Background it is refused here,
+        // before the `secure_field` check, whether or not the line carries the
+        // yes: the user is never asked for a line that cannot run.
+        let secure_row = current.role == privacy::SECURE_ROLE;
+        if self.cfg.mode == Mode::Background && secure_row {
+            return Err(privacy::SECURE_BACKGROUND_FOCUS.into());
+        }
         if self.cfg.mode == Mode::Background
             && (matches!(action, AxAction::Focus)
                 || (matches!(action, AxAction::Press)
@@ -972,7 +1296,26 @@ impl<T: Transport> Client<T> {
             };
             return Ok(json!({ "via": "dry-run", "planned": [format!("ax {verb} #{n}")], "element": read_back }));
         }
+        // Focus moves to this element (or stays where it was if acting fails).
+        self.clicked = None;
+        let secure = current.role == privacy::SECURE_ROLE;
+        if secure && let AxAction::Insert(text) = &action {
+            // Never typed into without the user's yes on this line. With it:
+            // AX focus, then the keys (a password field's value is never read
+            // or set through accessibility).
+            if !user_approved {
+                return Err(privacy::SECURE_FIELD.into());
+            }
+            self.b.ax.act(target, &current, &AxAction::Focus)?;
+            self.secure_focus = true;
+            let events = plan::plan(&Line::Type { text: text.clone() }, &m)?;
+            let via = self.post(&c.cmd_id, &events, Some(target))?;
+            self.record_action();
+            return Ok(json!({ "via": via, "element": read_back }));
+        }
         let via = self.b.ax.act(target, &current, &action)?;
+        self.secure_focus = secure;
+        self.record_action();
         Ok(json!({ "via": via, "element": read_back }))
     }
 
@@ -995,6 +1338,7 @@ impl<T: Transport> Client<T> {
                 NackScope::Escape
             }
         };
+        self.revoke_decisions();
         let released = self.release_input();
         self.wake = None;
         let cmd_ids: Vec<String> = self.queue.drain(..).map(|c| c.cmd_id).collect();
@@ -1040,6 +1384,7 @@ impl<T: Transport> Client<T> {
             frontmost_app: privacy::frontmost_for_wire(frontmost, &self.cfg.scope),
             pointer,
             drive_consent: (self.cfg.mode == Mode::Drive).then_some(self.cfg.drive_consent),
+            ax_focus: self.reported_focus.clone(),
         };
         self.send(ev::CLIENT_STATE, &state)
     }
@@ -1056,6 +1401,12 @@ impl<T: Transport> Client<T> {
         &self.pending_confirms
     }
 
+    fn revoke_decisions(&mut self) {
+        self.granted = None;
+        self.decision_contexts.clear();
+        self.pending_confirms.clear();
+    }
+
     /// The user's explicit answer to a surfaced confirmation. Refused when
     /// no such confirmation is waiting. Never approves a stopped session.
     pub fn answer_confirm(&mut self, confirm_id: &str, approved: bool) -> Result<(), String> {
@@ -1063,7 +1414,9 @@ impl<T: Transport> Client<T> {
             return Err("no such pending confirmation".into());
         };
         self.pending_confirms.remove(pos);
-        let approved = approved && !self.stopped;
+        let context = self.decision_contexts.remove(confirm_id);
+        let approved = approved && !self.stopped && context.as_ref().is_some_and(|v| v.current(&self.cfg));
+        self.granted = None;
         self.log.push(format!("confirm {:?}: {confirm_id}", approved));
         self.send(
             ev::CONFIRM_REPLY,
@@ -1071,7 +1424,11 @@ impl<T: Transport> Client<T> {
                 confirm_id: confirm_id.to_string(),
                 approved,
             },
-        )
+        )?;
+        if approved {
+            self.granted = context.filter(|v| !v.cmd_id.is_empty());
+        }
+        Ok(())
     }
 
     /// Stream one PCM16 24 kHz mono microphone chunk (`AudioIn` media frame).
@@ -1120,6 +1477,7 @@ impl<T: Transport> Client<T> {
             return Ok(());
         }
         self.stopped = true;
+        self.revoke_decisions();
         let released = self.release_input();
         self.wake = None;
         let cmd_ids: Vec<String> = self.queue.drain(..).map(|c| c.cmd_id).collect();
@@ -1138,6 +1496,38 @@ impl<T: Transport> Client<T> {
         };
         self.send(ev::INPUT_NACK, &nack)?;
         self.send_results()
+    }
+
+    /// Tell the brain what has keyboard focus in the bound target, read from
+    /// the tree of the frame just captured: `client.state` `ax_focus` with the
+    /// element's role and name, never its value, and `after_cmd`, the last
+    /// command run before the read (the brain ignores a report older than a
+    /// line that may have moved focus). Sent when it changed, and once more
+    /// on the first frame `FOCUS_SETTLE` after the last command: the brain
+    /// does not count a report that arrives sooner after a line that may have
+    /// moved focus, and would never get a later one. Without it the
+    /// gate cannot tell what Space or Return would press, so every typed
+    /// space asked and a headless client refused it (public #3003, #1966).
+    /// A report without `ax_focus` (nothing of the target has focus) clears
+    /// the brain's last one. The pointer is not tracked here: it is sent as
+    /// (0, 0), which the brain does not read (a request's pointer comes with
+    /// the request).
+    fn report_focus(&mut self, tree: &[AxNode], target: TargetBinding) -> Result<(), String> {
+        let focus = privacy::focused_element(tree, target).map(|(role, title)| AxFocus {
+            role,
+            title,
+            context: None,
+            after_cmd: self.last_ran.clone(),
+        });
+        let settled = self.last_ran_at.is_none_or(|t| t.elapsed() >= FOCUS_SETTLE);
+        let resend = !self.focus_settled && settled && focus.is_some();
+        if self.reported_focus == focus && !resend {
+            return Ok(());
+        }
+        self.reported_focus = focus;
+        self.focus_settled = settled;
+        let held = self.b.input.held();
+        self.send_state(held, Point { x: 0.0, y: 0.0 }, None)
     }
 
     /// The CLI prints these once at exit, after releasing input.

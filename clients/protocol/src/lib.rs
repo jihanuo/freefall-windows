@@ -18,7 +18,9 @@ pub const DEFAULT_BRAIN_URL: &str = "ws://127.0.0.1:8765/v1/session";
 pub mod ev {
     // client -> brain
     pub const SESSION_CREATE: &str = "session.create";
+    pub const INPUT_TASK_ENQUEUE: &str = "input.task.enqueue";
     pub const INPUT_TEXT_APPEND: &str = "input.text.append";
+    pub const INPUT_AUDIO_CANCEL: &str = "input.audio.cancel";
     pub const INPUT_AUDIO_END: &str = "input.audio.end";
     pub const COMMAND_RESULTS: &str = "computer.command.results";
     pub const INPUT_NACK: &str = "computer.input.nack";
@@ -60,10 +62,12 @@ pub mod ev {
     pub const RUNTIME_STOPPED: &str = "runtime.stopped";
 }
 
-pub const CLIENT_TO_BRAIN: [&str; 20] = [
+pub const CLIENT_TO_BRAIN: [&str; 22] = [
     ev::SESSION_CREATE,
     ev::INPUT_TEXT_APPEND,
+    ev::INPUT_TASK_ENQUEUE,
     ev::INPUT_AUDIO_END,
+    ev::INPUT_AUDIO_CANCEL,
     ev::COMMAND_RESULTS,
     ev::INPUT_NACK,
     ev::TASK_ACTIVATE,
@@ -278,6 +282,10 @@ pub struct ClientState {
     pub pointer: Point,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub drive_consent: Option<bool>,
+    /// The bound target's focused element: role, name and `after_cmd`, never
+    /// a value, never another app's. Absent: nothing focused, or unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ax_focus: Option<brain::AxFocus>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
@@ -320,6 +328,10 @@ pub struct AxElements {
     pub truncated: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub unchanged: Option<bool>,
+    /// Elements out of view, unnumbered: for the brain's safety gate only
+    /// (`privacy::gate_table`), never a target. Sent with `elements`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub offscreen: Option<Vec<AxElement>>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -389,6 +401,10 @@ pub struct WireCommand {
     pub target: Option<Target>,
     #[serde(default)]
     pub element: Option<ElementRef>,
+    /// The user said yes to this line (the brain asked first). The client
+    /// types into a password field only with it (`secure_field` otherwise).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confirmed: Option<bool>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]

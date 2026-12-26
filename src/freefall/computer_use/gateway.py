@@ -96,6 +96,8 @@ class TaskContext:
     origin: str | None = None
     attempt_id: str | None = None
     scope_generation: int | None = None
+    # Computed from the trusted task's title/revision, never a model option.
+    commit_intent: bool = False
 
 
 @dataclass(frozen=True)
@@ -187,6 +189,10 @@ def _sensitive_window_action(action: str, args: dict) -> tuple[str, str] | None:
         return None
     keyset = set(keys)
     label = "+".join(keys)
+    if ("shift" in keyset and keyset & {"delete", "del"}) or (
+        keyset & {"ctrl", "control", "cmd", "command"} and keyset & {"enter", "return"}
+    ):
+        return STATUS_NEEDS_CONFIRMATION, "this shortcut can submit or permanently delete content"
     if keyset & {"win", "windows", "meta", "super", "cmd", "command"}:
         return STATUS_NEEDS_CONFIRMATION, f"system shortcut '{label}' needs explicit confirmation"
     if {"alt", "f4"} <= keyset:
@@ -320,6 +326,8 @@ class ComputerUseGateway:
         self.confirmation_timeout_s = max(1.0, float(confirmation_timeout_s))
         self._confirmations: dict[str, PendingConfirmation] = {}
         self._confirm_cancels: dict[str, asyncio.Event] = {}
+        self._typed_tasks: set[str] = set()
+        self._unresolved_commits: set[str] = set()
         self._stopped_reason: str | None = None
         self._started = False
         self._closed = False
@@ -680,6 +688,8 @@ class ComputerUseGateway:
             if sub.get("task_id") != task_id
         }
         self.cancel_task_confirmations(task_id)
+        self._typed_tasks.discard(task_id)
+        self._unresolved_commits.discard(task_id)
         try:
             self.presentation.drop_task(task_id)
         except Exception:  # noqa: BLE001
@@ -778,7 +788,17 @@ class ComputerUseGateway:
         summary: str | None = None,
     ) -> tuple[str | None, str | None]:
         """Ask the owner UI for one action; never holds the machine lease."""
+        # One task has one trusted confirmation surface. A second request
+        # must not replace the cancellation event of an existing prompt.
+        if ctx.task_id in self._confirm_cancels:
+            return None, "another confirmation is pending"
+        if not self.dispatch_allowed(ctx):
+            return None, "the task changed before confirmation"
         summary = summary or self._confirmation_summary(action, rec, state)
+        if ctx.task_id in self._unresolved_commits:
+            summary = "An earlier action is not verified. Check for duplicate effects. " + summary
+        elif "may submit" in why and "may submit" not in summary:
+            summary = "This may submit, send or pay. " + summary
         token = f"cfl_{secrets.token_hex(12)}"
         now = time.monotonic()
         timeout = self.confirmation_timeout_s
@@ -824,6 +844,11 @@ class ComputerUseGateway:
             await self._publish_presentation(event)
         except Exception:  # noqa: BLE001 - the confirmation card is the authority, not the overlay
             pass
+        if cancel.is_set() or not self.dispatch_allowed(ctx):
+            self._confirmations.pop(token, None)
+            if self._confirm_cancels.get(ctx.task_id) is cancel:
+                self._confirm_cancels.pop(ctx.task_id, None)
+            return None, "the task changed before confirmation"
         request = {
             "confirmation_id": token,
             "task_id": ctx.task_id,
@@ -957,9 +982,20 @@ class ComputerUseGateway:
                         )
                 await self._present_action_started(record, None, None)
                 try:
+                    # An emergency stop can arrive during the journal or UI
+                    # callback. The browser must obey the same final fence.
+                    self._dispatch_fence_checks += 1
+                    try:
+                        self._require(ctx, write=True)
+                    except Refused:
+                        self._dispatch_fence_refusals += 1
+                        raise
                     result = opener(target)
                     if isinstance(result, Awaitable):
                         result = await result
+                except asyncio.CancelledError:
+                    await self._finish_unknown(ctx, record, None, None, "cancelled after browser dispatch")
+                    raise
                 except (InvalidArguments, Refused) as exc:
                     record.update({"status": STATUS_REFUSED, "effect": "none", "reason": str(exc)[:200]})
                     await self._emit_action(record)
@@ -1514,6 +1550,32 @@ class ComputerUseGateway:
             return self._refusal(action_id, STATUS_NEEDS_CONFIRMATION,
                                  "the visual target looks like a sensitive field; it needs explicit confirmation",
                                  next="ask_user", error_kind="needs_confirmation")
+        # OCR labels and AI-generated icon captions are not trusted proof
+        # that a click is benign. Keep redacted fields on the stricter path
+        # above. An ordinary sensitive action still requires one owner grant.
+        confirmation_token = None
+        visual_args = {"mark_id": mark_id, "capture_revision": expected_capture_revision,
+                       "bbox": list(mark.bbox), "label": mark.label}
+        if not _allow_sensitive and (
+            sensitive_target(mark.label) or ctx.commit_intent or
+            not any(ch.isalnum() for ch in mark.label) or
+            (mark.kind == "icon" and (ctx.task_id in self._typed_tasks or
+                                      ctx.task_id in self._unresolved_commits))
+        ):
+            why = "visual click may submit, send or pay"
+            if self.request_confirmation is None:
+                return self._refusal(action_id, STATUS_NEEDS_CONFIRMATION, why, next="ask_user",
+                                     error_kind="needs_confirmation")
+            summary = sanitize_label(
+                f'Allow one click on "{mark.label[:40]}" in {state.app_name or "this window"}? '
+                "This may submit, send or pay.", 160)
+            confirmation_token, decline = await self._request_confirmation(
+                ctx, action_id=action_id, action="visual_click", rec=None, state=state, model_id=model_id,
+                args=visual_args, expected_state_revision=expected_capture_revision, verify=verify,
+                why=why, summary=summary,
+            )
+            if not confirmation_token:
+                return self._refusal(action_id, STATUS_REFUSED, decline or why, next="do_not_retry")
         record: dict[str, Any] = {
             "action_id": action_id,
             "task_id": ctx.task_id,
@@ -1564,12 +1626,22 @@ class ComputerUseGateway:
                                              "the window moved or resized since the visual capture; locate again",
                                              next="observe", error_kind="stale")
                     try:
-                        self.visual.validate_target(
+                        current_session, current_mark = self.visual.validate_target(
                             window_id=model_id, mark_id=mark_id, expected_revision=expected_capture_revision
                         )
+                        if current_mark != mark or current_session.window_key != state.key.key():
+                            return self._refusal(action_id, STATUS_STALE, "visual target changed", next="observe")
                     except VisualStaleError as exc:
                         return self._refusal(action_id, STATUS_STALE, str(exc)[:200], next="observe",
                                              error_kind="stale")
+                    if confirmation_token:
+                        if not self._consume_confirmation(
+                            confirmation_token, ctx, action="visual_click", rec=None, state=state,
+                            model_id=model_id, args=visual_args, expected_state_revision=expected_capture_revision,
+                            verify=verify,
+                        ):
+                            return self._refusal(action_id, STATUS_STALE, "approval expired", next="observe")
+                        record["confirmed"] = True
                     if self.on_prepare is not None:
                         try:
                             prepared = self.on_prepare(record)
@@ -1589,6 +1661,8 @@ class ComputerUseGateway:
                         await self._present_action_result(record, state, None)
                         return self._envelope(record, state, model_id, ctx)
                     try:
+                        if confirmation_token:
+                            self._unresolved_commits.add(ctx.task_id)
                         click_result = await asyncio.to_thread(
                             self.visual.click,
                             window_id=model_id,
@@ -1649,6 +1723,8 @@ class ComputerUseGateway:
                         "verification": verification,
                         "state_revision": state.state_revision,
                     })
+                    if confirmation_token and status == STATUS_VERIFIED:
+                        self._unresolved_commits.discard(ctx.task_id)
                     await self._emit_action(record)
                     await self._present_action_result(record, state, None)
                     envelope = self._envelope(record, state, model_id, ctx)
@@ -1830,6 +1906,7 @@ class ComputerUseGateway:
                         await self._present_action_result(record, state, None)
                         return self._envelope(record, state, model_id, ctx)
                     try:
+                        self._typed_tasks.add(ctx.task_id)
                         typed = await asyncio.to_thread(
                             self.visual.type_text,
                             window_id=model_id,
@@ -2142,11 +2219,32 @@ class ComputerUseGateway:
             return STATUS_REFUSED, why
         if not rec.element_token:
             return STATUS_STALE, "no current element token; observe first"
-        if not allow_sensitive and sensitive_target(rec.name):
+        if not allow_sensitive and (sensitive_target(rec.name) or sensitive_target(rec.automation_id)):
             return (
                 STATUS_NEEDS_CONFIRMATION,
                 f"'{rec.name}' looks like an irreversible action and needs explicit confirmation",
             )
+        return None
+
+    def _commit_risk(self, ctx, action, rec, args, state):
+        """Adapt upstream 855d3ee to UIA, browser and key-based operations.
+
+        A missing name, glyph-only button or generic label cannot establish
+        that the control is harmless. A context flag can only add checks.
+        """
+        typed = ctx.task_id in self._typed_tasks
+        unresolved = ctx.task_id in self._unresolved_commits
+        if action in ("invoke", "click") and rec is not None:
+            label = (rec.name or "").strip().casefold()
+            generic = label in {"button", "icon", "ok", "yes", "confirm", "continue",
+                                "确定", "确认", "继续", "按钮", "是"}
+            if not any(c.isalnum() for c in label) or (generic and (typed or ctx.commit_intent or unresolved)):
+                return "an unnamed or ambiguous control may submit, send or pay"
+        if action in ("hotkey", "press_key") and (typed or ctx.commit_intent or unresolved):
+            keys = args.get("keys", []) if action == "hotkey" else [args.get("key")]
+            if isinstance(keys, list) and any(str(k).strip().casefold() in {"return", "enter"} for k in keys):
+                if ctx.commit_intent or unresolved or getattr(getattr(state, "key", None), "platform", "") == "browser":
+                    return "this key may submit, send or pay"
         return None
 
     async def _finish_unknown(
@@ -2181,7 +2279,8 @@ class ComputerUseGateway:
             "state": self.env.project(window_id=model_id, task_id=ctx.task_id, task_revision=ctx.task_revision)
             if (state is not None and model_id is not None and model_id in self.env.windows)
             else None,
-            "next": "continue" if record.get("status") == STATUS_VERIFIED else "observe",
+            "next": ("continue" if record.get("status") == STATUS_VERIFIED else
+                     "do_not_retry" if record.get("status") == STATUS_UNKNOWN else "observe"),
         }
         if record.get("reason"):
             out["reason"] = record["reason"]
@@ -2259,6 +2358,10 @@ class ComputerUseGateway:
             problem = self._validate_entity_target(rec, action, _allow_sensitive)
         else:
             problem = _sensitive_window_action(action, args)
+        if problem is None and not _allow_sensitive:
+            risk = self._commit_risk(ctx, action, rec, args, state)
+            if risk:
+                problem = (STATUS_NEEDS_CONFIRMATION, risk)
         if problem is not None:
             status, why = problem
             if status == STATUS_NEEDS_CONFIRMATION and not _allow_sensitive:
@@ -2382,6 +2485,10 @@ class ComputerUseGateway:
                         problem = self._validate_entity_target(rec, action, confirmed)
                     else:
                         problem = _sensitive_window_action(action, args) if not confirmed else None
+                    if problem is None and not confirmed:
+                        risk = self._commit_risk(ctx, action, rec, args, state)
+                        if risk:
+                            problem = (STATUS_NEEDS_CONFIRMATION, risk)
                     if problem is not None:
                         status, why = problem
                         return self._refusal(
@@ -2436,6 +2543,10 @@ class ComputerUseGateway:
                         await self._present_action_result(record, state, rec)
                         return self._envelope(record, state, model_id, ctx)
                     try:
+                        if action in ("type_text", "set_value"):
+                            self._typed_tasks.add(ctx.task_id)
+                        if confirmed and action in ("click", "invoke", "press_key", "hotkey"):
+                            self._unresolved_commits.add(ctx.task_id)
                         result = await self.driver.invoke(
                             state.key if state is not None else None,
                             target,
@@ -2482,7 +2593,7 @@ class ComputerUseGateway:
                         record.update(
                             {
                                 "status": status,
-                                "effect": "none",
+                                "effect": "unconfirmed" if status == STATUS_UNKNOWN else "none",
                                 "reason": str(result.get("reason") or "the driver refused the action")[:200],
                                 "state_revision": state.state_revision if state is not None else None,
                             }
@@ -2516,6 +2627,8 @@ class ComputerUseGateway:
                             "refresh_status": refresh.get("status") if isinstance(refresh, dict) else None,
                         }
                     )
+                    if confirmed and status == STATUS_VERIFIED and action in ("click", "invoke", "press_key", "hotkey"):
+                        self._unresolved_commits.discard(ctx.task_id)
                     await self._emit_action(record)
                     await self._present_action_result(record, state, rec)
                     return self._envelope(record, state, model_id, ctx)
@@ -2955,7 +3068,7 @@ class ComputerUseGateway:
             reason = reason or f"step {step['id']} stopped with status {status}"
             continue_safe = (
                 not stop_on_failure
-                and status in (STATUS_FAILED, STATUS_REFUSED)
+                and status == STATUS_FAILED
                 and out.get("effect") == "none"
             )
             if not continue_safe:

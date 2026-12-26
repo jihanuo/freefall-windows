@@ -17,6 +17,7 @@ from io import BytesIO
 from PIL import Image
 
 from .. import draw, instant
+from ..act.events import sync_held
 from ..app_notes import AppNotes
 from ..audio import local_speech
 from ..audio.local_speech import LocalSpeechError, is_local
@@ -48,6 +49,8 @@ from ..safety import egress
 from ..safety.gate import TypedLine
 from ..tasks import TaskStore
 from ..tasks.routines import Recording
+from ..typed_text import remember as remember_typed
+from ..typed_text import scrub as scrub_typed
 from ..elements import ElementStore
 from ..types import Frame
 from .dispatch import DryRunOnly, MissingKey, SessionBrain, WireGate, WireSink, scripted
@@ -177,8 +180,9 @@ def _point(value):
 
 
 def log(line: str) -> None:
-    """One line on stderr: the app keeps the brain's stderr as brain.log."""
-    print(line, file=sys.stderr, flush=True)
+    """One line on stderr: the app keeps the brain's stderr as brain.log.
+    Typed values print as their length and kind only."""
+    print(scrub_typed(line), file=sys.stderr, flush=True)
 
 
 def slow_local_hint(cfg, platform) -> str:
@@ -233,9 +237,10 @@ def failure_message(result) -> str:
             "(for example a system shortcut, which Background and Private mode never send)"
         )
     elif result.status == "stuck":
-        # The repeat guard's reason quotes the repeated lines, which can hold
+        # The repeat guard's error quotes the repeated lines, which can hold
         # text the model typed: never echoed to the overlay, History or log.
-        text = "Stopped: the same actions kept repeating without progress"
+        # Its stuck_reason is plain words with no typed text.
+        text = "Stopped: " + (getattr(result, "stuck_reason", "") or "the same actions kept repeating without progress")
     elif result.status == "stopped":
         text = "Task stopped" + (f": {result.summary}" if result.summary and result.summary != "stopped" else "")
     else:
@@ -888,6 +893,33 @@ class Session:
                 # Readers wake on a push; this frame may only match now that
                 # its capture time is known (_settle, ring.shows_after).
                 self.ring.notify()
+            case "input.audio.cancel":
+                # Discard, never finalize an interrupted push-to-talk utterance.
+                if d:
+                    raise ValueError("unexpected cancellation fields")
+                self.drop_audio()
+                self.audio_overflow = False
+            case "input.task.enqueue":
+                # Explicit user selection. Never fall back to text classification,
+                # replay a routine or start the native planner on failure.
+                if set(d) != {"command_id", "text", "scope", "mode", "replay"}:
+                    raise ValueError("invalid task envelope")
+                cid, text, scope, mode = (d[k] for k in ("command_id", "text", "scope", "mode"))
+                if not (
+                    isinstance(cid, str) and cid.isascii() and 1 <= len(cid) <= 96
+                    and all(c.isalnum() or c in "_-." for c in cid)
+                    and isinstance(text, str) and text.strip() and len(text) <= 4000
+                    and isinstance(scope, str) and len(scope) <= 512 and scope == (self.target_app or "")
+                    and isinstance(mode, str) and mode == self.mode
+                    and isinstance(d["replay"], bool)
+                    and self.task_submitter is not None
+                ):
+                    raise ValueError("invalid or stale explicit task")
+                self.validate_mode(mode)
+                return await self.task_submitter(
+                    self, text.strip(), mode=mode, user=not d["replay"], intent="enqueue",
+                    command_id=cid, scope=scope,
+                )
             case "input.audio.end":
                 if self.audio_overflow:
                     self.audio_overflow = False
@@ -1126,7 +1158,7 @@ class Session:
             except Exception:
                 decision = None  # no key yet: the gate's offline checker answers
         sink = WireSink(self, scripted=planning and scripted(provider or cfg.provider))
-        sink.held.keys = list(self.state.get("held", []))
+        sync_held(sink.held, self.state.get("held", []))
         guide = self.mode == "guide"
         b = SessionBrain(
             provider=model or get_provider(provider or cfg.provider, cfg),
@@ -1257,6 +1289,9 @@ class Session:
                 text, last_scroll=self.last_scroll, now=self.clock.now(), platform=self.platform, app=app
             )
             if intent is not None:
+                if intent.kind == "type":
+                    # "type hunter2": the task title holds the value; it is stored as its length.
+                    remember_typed(intent.text)
                 return self.start_instant(text, intent, mode, decider, user=user)
         self.require_key(provider or self.cfg.provider)
         # A scripted planner (fake:demo and friends) replays fixed clicks and
@@ -1378,7 +1413,11 @@ class Session:
                             if self.guard_tripped() or self.stopping:
                                 raise ValueError("capture stopped")
                             hint = routines.handoff(b, routine)
-                            b = self.planning = self.brain(planning=True)
+                            replayed, b = b, self.brain(planning=True)
+                            self.planning = b
+                            # What the routine sent still counts: the planner
+                            # asks before sending again (public #95).
+                            b.carry_sends(replayed)
                             b.hints.append(hint)
                             b.private_hints.append(hint)
                             result = await b.run(routine.request)

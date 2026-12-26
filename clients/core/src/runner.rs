@@ -275,12 +275,7 @@ pub fn run_with_output(
     // for error paths; this one reports what was released).
     let released = c.release_input();
     for r in &c.results {
-        output(format!(
-            "{} ok={} {}",
-            r.cmd_id,
-            r.ok,
-            r.error.as_deref().unwrap_or_default()
-        ));
+        output(result_line(r));
     }
     for s in &c.said {
         output(format!("say: {s}"));
@@ -301,6 +296,24 @@ pub fn run_with_output(
         output(line);
     }
     outcome
+}
+
+/// What a dry-run result line says: the line was only planned.
+pub const DRY_RUN_NOTE: &str =
+    "dry run: nothing was typed, clicked or pressed (add --mode background --private APP to act)";
+
+/// One command's line for the terminal: its id, ok, and the error, or for a
+/// line dry-run only planned, that nothing reached the app. A bare `ok=true`
+/// read as typed when nothing was (public #3003, #2809).
+fn result_line(r: &crate::protocol::CommandResult) -> String {
+    let planned_only =
+        r.ok && r.observed.as_ref().and_then(|o| o.get("via")).and_then(|v| v.as_str()) == Some("dry-run");
+    let note = if planned_only {
+        DRY_RUN_NOTE
+    } else {
+        r.error.as_deref().unwrap_or_default()
+    };
+    format!("{} ok={} {}", r.cmd_id, r.ok, note)
 }
 
 /// Session log lines for the terminal, each with `prefix`. A run whose
@@ -331,9 +344,15 @@ fn wait_for_task<T: Transport>(
     budget: Duration,
     mut elapsed: impl FnMut() -> Duration,
 ) -> Result<(), String> {
+    // Allow one repaint at the 4 fps cadence of the Swift and Python clients.
+    const REPAINT: Duration = Duration::from_millis(250);
+    const PERIOD: Duration = Duration::from_secs(1);
+    let mut response: Option<Duration> = None;
+    let mut regular = PERIOD;
     let mut last_frame = Duration::ZERO;
     loop {
-        let remaining = budget.saturating_sub(elapsed());
+        let now = elapsed();
+        let remaining = budget.saturating_sub(now);
         if remaining.is_zero() {
             break;
         }
@@ -341,7 +360,16 @@ fn wait_for_task<T: Transport>(
         if c.stopped() {
             return Ok(());
         }
-        let event = c.pump(remaining.min(Duration::from_millis(100)))?;
+        // Coalesce a burst after its latest action. Let the regular check wait
+        // at most one repaint, and never capture two frames back to back.
+        let due = |response: Option<Duration>| {
+            response
+                .unwrap_or(regular)
+                .min(regular.saturating_add(REPAINT))
+                .max(last_frame.saturating_add(REPAINT))
+        };
+        let timeout = remaining.min(due(response).saturating_sub(now));
+        let event = c.pump(timeout.min(Duration::from_millis(100)))?;
         if c.stopped() {
             return Ok(()); // Esc twice while a batch ran
         }
@@ -362,9 +390,29 @@ fn wait_for_task<T: Transport>(
         if now >= budget {
             break;
         }
-        if now.saturating_sub(last_frame) >= Duration::from_secs(1) {
+        let actions = c.take_background_actions();
+        if actions != 0 {
+            // In a burst the first visible change can belong to the preceding
+            // command. Give the last one a second frame interval to show up.
+            let delay = if actions > 1 || response.is_some() {
+                REPAINT * 2
+            } else {
+                REPAINT
+            };
+            response = Some(now.saturating_add(delay));
+        }
+        if now >= due(response) {
+            c.poll_user()?;
+            if c.stopped() {
+                return Ok(());
+            }
             c.capture_once()?;
+            // A regular capture may have preceded the last action's repaint.
+            response = response.filter(|at| *at > now);
             last_frame = elapsed();
+            if now >= regular {
+                regular = last_frame.saturating_add(PERIOD);
+            }
         }
     }
     Err(TASK_TIMEOUT.into())

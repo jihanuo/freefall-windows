@@ -5,6 +5,8 @@ public enum EventType {
     // client -> brain
     public static let sessionCreate = "session.create"
     public static let inputTextAppend = "input.text.append"
+    public static let inputTaskEnqueue = "input.task.enqueue"
+    public static let inputAudioCancel = "input.audio.cancel"
     public static let inputAudioEnd = "input.audio.end"
     public static let commandResults = "computer.command.results"
     public static let inputNack = "computer.input.nack"

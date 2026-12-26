@@ -952,6 +952,7 @@ dependencies = [
 name = "freefall-client-core"
 version = "0.3.0"
 dependencies = [
+ "freefall-lines",
  "freefall-protocol",
  "getrandom",
  "serde",

@@ -387,6 +387,48 @@ def test_coordinate_gestures_record_the_element_without_repeating_pixels(tmp_pat
     asyncio.run(run())
 
 
+@pytest.mark.parametrize("approved", [True, False])
+def test_a_routine_send_still_counts_after_the_handoff_to_the_planner(tmp_path, monkeypatch, approved):
+    """The routine presses Send, then hands off: the planner's Send asks as a
+    second send (public #95), and a no stops with the reason, not "command
+    failed or denied"."""
+
+    async def run():
+        async with app(tmp_path, monkeypatch, mode="background") as client:
+            planner = FakeProvider(script=['press #3\ndone "sent"\n'])
+            monkeypatch.setattr("freefall.server.session.get_provider", lambda *_: planner)
+            plan = dict(
+                request="Send this",
+                target="FixtureApp",
+                steps=[
+                    dict(action="press", role="AXButton", label="Send"),
+                    dict(action="press", role="AXButton", label="Search"),
+                ],
+            )
+            await client.register(plan)
+            client.after = lambda app: app.frame(FIELD, dict(BUTTON, title="Find"), SEND)
+            answers = iter([True, approved])
+
+            async def send(message, _send=client.send):
+                event = json.loads(message)
+                if event["type"] == "confirm.request":
+                    client.approve = next(answers)
+                await _send(message)
+
+            client.send = send
+            done = await client.ask()
+            asks = client.data("confirm.request")
+            assert len(asks) == 2 and "sends again" in asks[1]["summary"]
+            if approved:
+                assert client.lines[:2] == ["press #3", "press #3"]
+            else:
+                assert done["state"] == "stopped" and client.lines == ["press #3"]
+                message = client.data("error")[-1]["message"]
+                assert "not sent again" in message and "command failed or denied" not in message
+
+    asyncio.run(run())
+
+
 HELD = "frame held: focused password field has no bounds"
 
 

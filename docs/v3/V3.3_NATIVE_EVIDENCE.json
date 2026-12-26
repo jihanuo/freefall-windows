@@ -1,0 +1,144 @@
+{
+  "date": "2026-12-26",
+  "os": "Windows",
+  "upstream": "855d3ee",
+  "upstream_base": "67d3757",
+  "products": {
+    "freefall-windows": {
+      "baseline": "be8c9bb",
+      "rust_selected": {
+        "core": {
+          "passed": 70,
+          "failed": 0,
+          "filtered": 12,
+          "duration_seconds": 0.04
+        },
+        "focus_report": {
+          "passed": 2,
+          "failed": 0,
+          "filtered": 0,
+          "duration_seconds": 1.9
+        },
+        "session_fake": {
+          "passed": 46,
+          "failed": 0,
+          "filtered": 0,
+          "duration_seconds": 0.83
+        },
+        "core_spec": {
+          "passed": 4,
+          "failed": 0,
+          "filtered": 0,
+          "duration_seconds": 0.01
+        },
+        "protocol": {
+          "passed": 3,
+          "failed": 0,
+          "filtered": 0,
+          "duration_seconds": 0.0
+        },
+        "protocol_spec": {
+          "passed": 5,
+          "failed": 0,
+          "filtered": 0,
+          "duration_seconds": 0.01
+        },
+        "windows": {
+          "passed": 132,
+          "failed": 0,
+          "filtered": 2,
+          "duration_seconds": 7.14
+        }
+      },
+      "win32_background_input": {
+        "background_typing_delivers_to_unfocused_child_controls_and_catches_drops": {
+          "passed": 1,
+          "failed": 0,
+          "filtered": 8,
+          "duration_seconds": 3.2
+        }
+      },
+      "pytest_selected": {
+        "passed": 494,
+        "duration_seconds": 41.0
+      },
+      "desktop_host": {
+        "freefall-app": {
+          "passed": 96,
+          "failed": 0,
+          "filtered": 0,
+          "duration_seconds": 3.22
+        }
+      }
+    },
+    "aivela": {
+      "baseline": "f0352c1",
+      "rust_selected": {
+        "core": {
+          "passed": 70,
+          "failed": 0,
+          "filtered": 12,
+          "duration_seconds": 0.07
+        },
+        "focus_report": {
+          "passed": 2,
+          "failed": 0,
+          "filtered": 0,
+          "duration_seconds": 1.91
+        },
+        "session_fake": {
+          "passed": 46,
+          "failed": 0,
+          "filtered": 0,
+          "duration_seconds": 0.63
+        },
+        "core_spec": {
+          "passed": 4,
+          "failed": 0,
+          "filtered": 0,
+          "duration_seconds": 0.01
+        },
+        "protocol": {
+          "passed": 3,
+          "failed": 0,
+          "filtered": 0,
+          "duration_seconds": 0.0
+        },
+        "protocol_spec": {
+          "passed": 5,
+          "failed": 0,
+          "filtered": 0,
+          "duration_seconds": 0.01
+        },
+        "windows": {
+          "passed": 132,
+          "failed": 0,
+          "filtered": 2,
+          "duration_seconds": 8.97
+        }
+      },
+      "win32_background_input": {
+        "background_typing_delivers_to_unfocused_child_controls_and_catches_drops": {
+          "passed": 1,
+          "failed": 0,
+          "filtered": 8,
+          "duration_seconds": 2.94
+        }
+      },
+      "pytest_selected": {
+        "passed": 494,
+        "duration_seconds": 43.33
+      }
+    }
+  },
+  "unfiltered_freefall_rust": {
+    "status": "failed",
+    "failed_targets": [
+      "freefall-client-core --lib",
+      "freefall-client-core --test transport_timeout",
+      "freefall-windows --lib",
+      "freefall-windows --test brain_connection_hint"
+    ],
+    "observation": "Native local TCP connections timed out, including a minimal std::net self-connection. No network settings changed."
+  }
+}

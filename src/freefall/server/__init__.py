@@ -179,6 +179,19 @@ class Hub:
         s = None
         ready_task = None
         ready_owner = False
+        submissions = set()
+        concurrent_input = False
+
+        async def submit(message):
+            try:
+                await s.receive(message)
+            except ConnectionClosed:
+                pass
+            except Exception:
+                # Never echo the request, credentials or backend error text.
+                with contextlib.suppress(ConnectionClosed):
+                    await s.emit("error", code="bad_event", message="Invalid event or busy session")
+
         try:
             if self.session_factory is not None:
                 s = self.session_factory(self.cfg, ws, task_ids=self.task_ids)
@@ -205,9 +218,28 @@ class Hub:
             self.sessions.add(s)
             if s.owner and self.session_hook is not None:
                 ready_owner = True
+                # Optional synchronous reservation. It installs a fail-closed
+                # router before even a pre-buffered first message can run.
+                prepare = getattr(self.session_hook, "prepare_session", None)
+                if callable(prepare):
+                    concurrent_input = prepare(s) is True
                 ready_task = asyncio.create_task(self._session_ready(s), name=f"runtime-ready-{getattr(s, 'id', '')}")
             async for msg in ws:
                 try:
+                    if concurrent_input and isinstance(msg, str):
+                        event = json.loads(msg)
+                        if isinstance(event, dict) and event.get("type") in ("input.text.append", "input.task.enqueue"):
+                            if len(submissions) >= 8:
+                                raise ValueError("too many pending submissions")
+                            # A model or a cold runtime may block. Keep reading
+                            # Stop, consent revocation and confirmations. Yield
+                            # once so admission captures the pre-Stop generation
+                            # even for messages already in the socket buffer.
+                            task = asyncio.create_task(submit(msg), name="owner-task-submit")
+                            submissions.add(task)
+                            task.add_done_callback(submissions.discard)
+                            await asyncio.sleep(0)
+                            continue
                     await s.receive(msg)
                 except DryRunOnly as exc:
                     await s.emit("error", code="dry_run_only", message=str(exc))
@@ -235,6 +267,10 @@ class Hub:
             pass
         finally:
             if s is not None:
+                for task in submissions:
+                    task.cancel()
+                if submissions:
+                    await asyncio.gather(*submissions, return_exceptions=True)
                 if ready_task is not None and not ready_task.done():
                     ready_task.cancel()
                     with contextlib.suppress(asyncio.CancelledError, Exception):

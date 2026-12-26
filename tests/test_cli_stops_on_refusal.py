@@ -343,7 +343,7 @@ def test_a_release_all_line_still_lets_go_where_the_pointer_is():
 
 
 def test_takeover_while_the_gate_decides_skips_the_typing_line():
-    # From dev #202 (Platform): the user takes over while the safety gate is
+    # The user takes over while the safety gate is
     # still judging a `type` line. Fake input and a fake decider only;
     # nothing reaches the OS.
     class TakeoverDuringRisk(FakeDecider):

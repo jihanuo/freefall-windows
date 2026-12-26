@@ -11,7 +11,9 @@ snapshot ids, element tokens); the gateway keeps those and projects opaque
 
 from __future__ import annotations
 
+import re
 import time
+import unicodedata
 from dataclasses import dataclass, field
 from typing import Any, Protocol, runtime_checkable
 
@@ -75,7 +77,19 @@ SENSITIVE_HINTS = (
     "付款",
     "提交",
     "转账",
+    "购买", "下单", "结账", "汇款", "捐款", "转发", "发布", "群发", "发帖", "投递",
+    "签名", "签署", "签约", "授权扣款", "确认订单", "清空", "永久移除", "回收站",
+    "付款码", "身份证号", "信用卡", "验证码", "密钥", "口令",
 )
+
+# Unicode word boundaries in Python include Chinese characters. Use Latin-only
+# guards for mixed-language labels, while avoiding matches like "design".
+_COMMIT_LABEL = re.compile(
+    r"(?<![a-z])(?:buy|order now|place order|donate|purchase|checkout|check out|subscribe|"
+    r"sign|sign up|signature|sign document|post|publish|reply|forward|trash|erase|discard|"
+    r"credit card|cvv|cvc|security code|passcode|private key|one[- ]time (?:code|password))(?![a-z])"
+)
+
 
 
 class ComputerUseError(RuntimeError):
@@ -296,8 +310,8 @@ def sensitive_target(name: str | None) -> bool:
     """True when a control's name reads like an irreversible action."""
     if not name:
         return False
-    low = name.lower()
-    return any(hint in low for hint in SENSITIVE_HINTS)
+    low = unicodedata.normalize("NFKC", name).casefold()
+    return any(hint in low for hint in SENSITIVE_HINTS) or bool(_COMMIT_LABEL.search(low))
 
 
 __all__ = [

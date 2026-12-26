@@ -57,6 +57,23 @@ pub fn loopback_addr(url: &str) -> Result<SocketAddr, String> {
     Ok(addr)
 }
 
+/// A plain HTTP answer means something else owns the port (Docker Desktop on
+/// 8765 in issue 1048): name that instead of a bare HTTP status.
+fn handshake_error<R: tungstenite::handshake::HandshakeRole>(
+    addr: SocketAddr,
+    error: tungstenite::HandshakeError<R>,
+) -> String {
+    match error {
+        tungstenite::HandshakeError::Failure(tungstenite::Error::Http(response)) => format!(
+            "something other than a Freefall brain answered on {addr} (HTTP {}). \
+             Another program may own that port: start the brain with --port and pass --brain with the same port.",
+            response.status().as_u16()
+        ),
+        tungstenite::HandshakeError::Failure(other) => format!("handshake failed: {other}"),
+        tungstenite::HandshakeError::Interrupted(_) => "handshake failed: interrupted".into(),
+    }
+}
+
 /// Chunks the reader thread may hand over before it waits for `recv` to catch
 /// up (at most 64 KiB each), so a busy brain is held back by TCP, not memory.
 const PIPE_CHUNKS: usize = 64;
@@ -221,17 +238,45 @@ pub struct WsTransport {
     close_reason: Option<String>,
 }
 
+/// A write that cannot finish for this long means the brain has stopped
+/// reading (a wedged planner, a full socket buffer). Long enough to ride out
+/// a slow planner turn, short enough that a wedged brain does not hang the
+/// client forever with nothing on screen and no way out but Ctrl-C.
+pub const WRITE_TIMEOUT: Duration = Duration::from_secs(30);
+
 impl WsTransport {
     pub fn connect(url: &str, timeout: Duration) -> Result<Self, String> {
+        Self::connect_with(url, timeout, WRITE_TIMEOUT)
+    }
+
+    /// `write_timeout` bounds one frame write; tests use a short one.
+    pub fn connect_with(url: &str, timeout: Duration, write_timeout: Duration) -> Result<Self, String> {
         let addr = loopback_addr(url)?;
         let stream = TcpStream::connect_timeout(&addr, timeout).map_err(|e| format!("cannot reach the brain: {e}"))?;
         stream.set_nodelay(true).ok();
+        // Writes stay blocking writes on the socket, bounded by SO_SNDTIMEO; a
+        // write that times out ends the session (see `send_error`). Reads never
+        // use a socket timeout: the reader thread in `Pipe` waits instead.
+        stream
+            .set_write_timeout(Some(write_timeout))
+            .map_err(|e| e.to_string())?;
         let mut pipe = Pipe::new(stream).map_err(|e| e.to_string())?;
         pipe.block_until = Some(deadline_after(timeout));
-        let (mut ws, _resp) = tungstenite::client::client(url, pipe).map_err(|e| format!("handshake failed: {e}"))?;
+        let (mut ws, _resp) = tungstenite::client::client(url, pipe).map_err(|e| handshake_error(addr, e))?;
         ws.get_mut().block_until = None;
         Ok(WsTransport { ws, close_reason: None })
     }
+}
+
+/// A write that timed out means the brain is not reading: say so, rather
+/// than the bare OS error, and end the session instead of hanging.
+fn send_error(e: tungstenite::Error) -> String {
+    if let tungstenite::Error::Io(io) = &e
+        && matches!(io.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut)
+    {
+        return "the brain stopped reading (write timed out)".into();
+    }
+    e.to_string()
 }
 
 #[cfg(test)]
@@ -243,10 +288,10 @@ impl WsTransport {
 
 impl Transport for WsTransport {
     fn send_text(&mut self, text: String) -> Result<(), String> {
-        self.ws.send(Message::text(text)).map_err(|e| e.to_string())
+        self.ws.send(Message::text(text)).map_err(send_error)
     }
     fn send_binary(&mut self, bytes: Vec<u8>) -> Result<(), String> {
-        self.ws.send(Message::binary(bytes)).map_err(|e| e.to_string())
+        self.ws.send(Message::binary(bytes)).map_err(send_error)
     }
     fn recv(&mut self, timeout: Duration) -> Result<Option<Incoming>, String> {
         // At least 1 ms, as when recv waited with SO_RCVTIMEO: bytes the brain
@@ -326,6 +371,27 @@ mod tests {
         assert!(loopback_addr("ws://127.0.0.1:8765/other").is_err());
         let with_credentials = format!("ws://user{}127.0.0.1:8765/v1/session", '@');
         assert!(loopback_addr(&with_credentials).is_err());
+    }
+
+    #[test]
+    fn a_plain_http_answer_names_the_likely_port_owner() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 1024];
+            let _ = stream.read(&mut buf);
+            let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n");
+        });
+        let url = format!("ws://127.0.0.1:{port}/v1/session");
+        let error = match WsTransport::connect(&url, Duration::from_secs(5)) {
+            Ok(_) => panic!("a plain HTTP answer is not a brain"),
+            Err(e) => e,
+        };
+        server.join().unwrap();
+        assert!(error.contains("something other than a Freefall brain"), "{error}");
+        assert!(error.contains("404"), "{error}");
+        assert!(error.contains("--port"), "{error}");
     }
 
     /// A pipe whose reader thread is replaced by `feed`: what it sends is what

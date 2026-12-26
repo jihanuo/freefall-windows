@@ -1249,6 +1249,11 @@ async def _voice_start(args, cfg: Config, decider, brain, out):
 
 
 def cmd_run(args) -> int:
+    from .typed_text import scrub_console
+
+    # Output is often kept (a redirect, a terminal's scrollback file): a typed
+    # value prints as its length and kind only, like in the run log.
+    scrub_console()
     cfg = _config_from_args(args)
     # A blank path is falsy below and would quietly fall back to the mic or --text.
     if args.voice_file is not None and not args.voice_file.strip():
@@ -1856,7 +1861,11 @@ def _load_runtime_hook(spec, cfg, host, port):
 
 def cmd_serve(args):
     from .server import serve
+    from .typed_text import scrub_console
 
+    # The app keeps this process's output as brain.log: a typed value in any
+    # line (an error, a traceback) prints as its length and kind only.
+    scrub_console()
     cfg = _config_from_args(args)
     if getattr(args, "runs_dir", None):
         cfg.log_sessions = True
