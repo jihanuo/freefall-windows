@@ -356,6 +356,14 @@ class LiveAgent:
         # Set by a spoken "stop" until the user speaks again: the agent's
         # voice is dropped and its tool calls (duplex ones come late) refused.
         self.heard_stop = False
+        self._drop_reply = False
+
+    def local_barge_in(self) -> None:
+        """A trusted microphone onset invalidates the rest of this response."""
+        self._drop_reply = self.s.clock.now() < self.playing_until + PLAYBACK_SLACK_S or bool(self.agent_text)
+        self.agent_text = ""
+        self.playing_until = NOT_PLAYING
+        self.cancel_tools()
 
     # ---------------------------------------------------------------- lifecycle
     async def start(self) -> None:
@@ -492,6 +500,12 @@ class LiveAgent:
 
     async def _on_event(self, ev: LiveEvent) -> None:
         s = self.s
+        if self.closed or (getattr(s, "voice_turns", None) and s.live is not self):
+            return
+        if self._drop_reply and ev.kind in ("audio_out", "transcript_out"):
+            return
+        if ev.kind == "turn_complete":
+            self._drop_reply = False
         if ev.kind == "tool_call":
             if ev.call_id and (ev.call_id in self._tool_tasks or ev.call_id in self._answered):
                 # The same call again (a reconnect that resends it): never a
@@ -532,7 +546,7 @@ class LiveAgent:
             self.user_text = (self.user_text + ev.text) if not ev.final else ev.text
             self.trace.append({"t": round(s.clock.now(), 3), "user": self.user_text[-200:]})
             await s.emit("live.transcript", role="user", text=self.user_text[-400:], final=ev.final)
-            if ev.final and self.duplex and is_stop(ev.text):
+            if ev.final and self.duplex and is_stop(ev.text) and getattr(s, "task_submitter", None) is None:
                 await self._spoken_stop()
         elif ev.kind == "transcript_out":
             if self.heard_stop:
@@ -712,6 +726,8 @@ class LiveAgent:
         return resolved, None
 
     async def tool_act(self, lines: list[str] | str = ()) -> dict:
+        if getattr(self.s, "task_submitter", None) is not None:
+            return {"ok": False, "error": "Live is read-only. Use bound push to talk or text to act."}
         if isinstance(lines, str):
             lines = [l for l in lines.splitlines() if l.strip()]
         if not lines:
@@ -806,6 +822,8 @@ class LiveAgent:
         return {"ok": True}
 
     async def tool_task(self, op: str = "status", text: str = "") -> dict:
+        if getattr(self.s, "task_submitter", None) is not None and op != "status":
+            return {"ok": False, "error": "Live cannot modify or stop an owner task."}
         d = self.delegate
         if op == "delegate":
             if not text.strip():

@@ -304,6 +304,12 @@ pub struct Client<T: Transport> {
     voice_drop_before: Option<f64>,
     /// Sequence number of the next `AudioIn` media frame.
     audio_seq: u32,
+    bound_audio: Option<String>,
+    transcribing: bool,
+    external_input: Option<(String, u64, u64)>,
+    takeover: bool,
+    input_frozen: bool,
+    local_escape: bool,
     /// Local Windows diagnostics, kept separate from the session log and wire results.
     refusals: Vec<InputRefusal>,
     /// The UI-event burst being merged, if one has been marked and not read.
@@ -373,6 +379,12 @@ impl<T: Transport> Client<T> {
             voice_generation: 0,
             voice_drop_before: None,
             audio_seq: 0,
+            bound_audio: None,
+            transcribing: false,
+            external_input: None,
+            takeover: false,
+            input_frozen: false,
+            local_escape: false,
             refusals: Vec::new(),
             refresh_burst: None,
             last_refresh: None,
@@ -525,6 +537,90 @@ impl<T: Transport> Client<T> {
 
     pub fn send_text(&mut self, text: &str) -> Result<(), String> {
         self.send(ev::INPUT_TEXT_APPEND, &json!({ "text": text }))
+    }
+
+    /// Arm takeover only for a task on a negotiated write-hold endpoint.
+    pub fn watch_external_input(&mut self, task: Option<(String, u64, u64)>) {
+        self.external_input = task;
+    }
+
+    pub fn input_taken_over(&self) -> bool {
+        self.takeover
+    }
+
+    pub fn take_recording_escape(&mut self) -> bool {
+        std::mem::take(&mut self.local_escape)
+    }
+
+    /// Called only after a trusted controller publishes a released fence.
+    pub fn release_fence(&mut self) {
+        if self.bound_audio.is_none() {
+            self.takeover = false;
+            self.input_frozen = false;
+        }
+    }
+
+    pub fn freeze_input(&mut self) {
+        self.input_frozen = true;
+        self.revoke_decisions();
+        self.release_input();
+        self.wake = None;
+    }
+
+    /// Register the stream before PCM. The media sequence is independent of video.
+    pub fn start_bound_audio(&mut self, mut data: Value) -> Result<(), String> {
+        let id = data["utterance_id"].as_str().unwrap_or_default().to_owned();
+        let app = match &self.cfg.scope {
+            CaptureScope::Private { name, .. } => name.as_str(),
+            CaptureScope::FullScreen { .. } => "",
+        };
+        if self.stopped
+            || self.bound_audio.is_some()
+            || !data.is_object()
+            || id.is_empty()
+            || id.len() > 96
+            || data["mode"] != self.cfg.mode.as_str()
+            || data["scope"] != app
+        {
+            return Err("invalid_voice_binding".into());
+        }
+        data["audio_seq_begin"] = json!(self.audio_seq.wrapping_add(1));
+        let _: crate::protocol::brain::TurnBegin =
+            serde_json::from_value(data.clone()).map_err(|_| "invalid_voice_binding")?;
+        self.freeze_input();
+        self.send(ev::INPUT_TURN_BEGIN, &data)?;
+        self.bound_audio = Some(id);
+        self.transcribing = false;
+        self.local_escape = false;
+        Ok(())
+    }
+
+    pub fn finish_bound_audio(&mut self, id: &str, cancel: bool) -> Result<(), String> {
+        if self.bound_audio.as_deref() != Some(id) {
+            return Err("stale_voice_binding".into());
+        }
+        if self.transcribing && !cancel {
+            return Err("turn_already_ended".into());
+        }
+        self.transcribing = !cancel;
+        if cancel {
+            self.bound_audio = None;
+        }
+        self.send(
+            if cancel {
+                ev::INPUT_TURN_CANCEL
+            } else {
+                ev::INPUT_TURN_END
+            },
+            &json!({"utterance_id":id}),
+        )
+    }
+
+    pub fn complete_bound_audio(&mut self, id: &str) {
+        if self.bound_audio.as_deref() == Some(id) {
+            self.bound_audio = None;
+            self.transcribing = false;
+        }
     }
 
     /// Drop the pending PTT buffer without finalizing or submitting it.
@@ -909,6 +1005,8 @@ impl<T: Transport> Client<T> {
             }
             BrainEvent::TaskUpdated(_)
             | BrainEvent::LiveState(_)
+            | BrainEvent::TurnHold(_)
+            | BrainEvent::TurnTranscript(_)
             | BrainEvent::LiveTranscript(_)
             | BrainEvent::InkDraw(_)
             | BrainEvent::RuntimeReady(_)
@@ -1008,6 +1106,9 @@ impl<T: Transport> Client<T> {
             return Err("bad_command: stopped by the user".into());
         }
         let line = lines::parse(&c.line).map_err(|e| format!("bad_command: {e}"))?;
+        if self.input_frozen && line.posts_input() && !matches!(line, Line::Release { .. }) {
+            return Err("input_frozen".into());
+        }
         if !line.posts_input() {
             return Ok(json!({ "via": "noop" }));
         }
@@ -1328,7 +1429,12 @@ impl<T: Transport> Client<T> {
     /// in every mode. Both let go of whatever the agent holds.
     pub fn on_user_event(&mut self, e: UserEvent) -> Result<Decision, String> {
         let interrupts = !matches!(self.cfg.mode, Mode::Background | Mode::Guide);
-        let busy = interrupts && (!self.queue.is_empty() || !self.b.input.held().is_empty());
+        let escape = matches!(e.kind, crate::safety::UserEventKind::KeyDown { escape: true });
+        let local_escape = escape && self.bound_audio.is_some() && e.tag != crate::safety::EVENT_TAG;
+        self.local_escape |= local_escape;
+        let busy = !local_escape
+            && (self.external_input.is_some()
+                || interrupts && (!self.queue.is_empty() || !self.b.input.held().is_empty()));
         let d = self.arbiter.observe(e, busy);
         let scope = match d {
             Decision::Ignore => return Ok(d),
@@ -1355,7 +1461,23 @@ impl<T: Transport> Client<T> {
             cmd_ids,
             released,
         };
-        self.send(ev::INPUT_NACK, &nack)?;
+        if d == Decision::Interrupt
+            && let Some((id, revision, generation)) = self.external_input.as_ref()
+        {
+            // A structured task can own a tool write without a local HID queue.
+            // A normal NACK would stop the whole task instead of pausing it.
+            self.input_frozen = true;
+            if !self.takeover {
+                self.takeover = true;
+                self.send(
+                    ev::INPUT_TAKEOVER,
+                    &json!({"task_id":id,"revision":revision,
+                    "session_generation":generation,"reason":"user_input"}),
+                )?;
+            }
+        } else {
+            self.send(ev::INPUT_NACK, &nack)?;
+        }
         self.send_results()?;
         Ok(d)
     }
@@ -1433,6 +1555,9 @@ impl<T: Transport> Client<T> {
 
     /// Stream one PCM16 24 kHz mono microphone chunk (`AudioIn` media frame).
     pub fn send_audio(&mut self, pcm: &[u8]) -> Result<(), String> {
+        if self.transcribing || self.stopped {
+            return Err("recording_closed".into());
+        }
         if pcm.is_empty() || pcm.len() % 2 != 0 {
             return Err("audio is PCM16: an even, non-zero length".into());
         }

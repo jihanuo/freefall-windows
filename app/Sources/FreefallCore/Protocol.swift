@@ -6,6 +6,10 @@ public enum EventType {
     public static let sessionCreate = "session.create"
     public static let inputTextAppend = "input.text.append"
     public static let inputTaskEnqueue = "input.task.enqueue"
+    public static let inputTurnBegin = "input.turn.begin"
+    public static let inputTurnEnd = "input.turn.end"
+    public static let inputTurnCancel = "input.turn.cancel"
+    public static let inputTakeover = "input.takeover"
     public static let inputAudioCancel = "input.audio.cancel"
     public static let inputAudioEnd = "input.audio.end"
     public static let commandResults = "computer.command.results"
@@ -30,6 +34,8 @@ public enum EventType {
     /// A coalesced WinEvent hint: a subscribed window of this pid may have changed.
     public static let windowDirty = "window.dirty"
     // brain -> client
+    public static let turnHold = "turn.hold"
+    public static let turnTranscript = "turn.transcript"
     public static let liveState = "live.state"
     public static let liveTranscript = "live.transcript"
     public static let liveActivity = "live.activity"

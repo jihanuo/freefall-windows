@@ -31,6 +31,27 @@ CHECKS = {
     "windows": g.windows_deny,
     "windows_ask": g.windows_asks,
 }
+
+
+def test_fast_normalization_preserves_all_shell_readings():
+    """Compare the optimization with all seven original parser passes."""
+
+    def reference(text):
+        return dict.fromkeys(
+            [g.ansi_c_strings_v1(text)]
+            + [
+                g.ansi_c_strings(text, quoted, cut, legacy)
+                for quoted, legacy in ((True, False), (True, True), (False, False))
+                for cut in (True, False)
+            ]
+        )
+
+    for prefix in DATA["prefixes"] + ['$"', "a$'\\0", "$'\0", "中", "`", "echo <<EOF\n"]:
+        for unit in DATA["units"] + ["'", "'a'", "$'a\\x00b'", "$'a\0b'", '"x"', "\\'"]:
+            text = prefix + unit * 3
+            assert list(dict.fromkeys(g._ansi_readings(text))) == list(reference(text)), repr(text)
+
+
 # Below this a timing is mostly noise, so growth is not judged on it.
 FLOOR_MS = 0.5
 # Linear growth doubles the time when the input doubles; quadratic is 4x.

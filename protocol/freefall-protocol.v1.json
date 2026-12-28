@@ -71,6 +71,7 @@
       "additionalProperties": false,
       "properties": {
         "type": {"enum": [
+          "input.turn.begin", "input.turn.end", "input.turn.cancel", "input.takeover", "turn.hold", "turn.transcript",
           "session.create", "input.text.append", "input.task.enqueue", "input.audio.cancel", "input.audio.end", "computer.command.results", "computer.input.nack",
           "task.activate", "task.dismiss", "task.finish", "confirm.reply", "client.state", "window.dirty", "media.frame.meta",
           "live.start", "live.stop", "ax.result", "ax.elements", "memory.set", "answer.insert", "draw.event", "routines.set",
@@ -84,6 +85,11 @@
         "data": {"type": "object"}
       },
       "allOf": [
+        {"if": {"properties": {"type": {"enum": ["input.turn.begin"]}}}, "then": {"properties": {"data": {"$ref": "#/$defs/TurnBegin"}}}},
+        {"if": {"properties": {"type": {"enum": ["input.turn.end", "input.turn.cancel"]}}}, "then": {"properties": {"data": {"$ref": "#/$defs/TurnBoundary"}}}},
+        {"if": {"properties": {"type": {"enum": ["input.takeover"]}}}, "then": {"properties": {"data": {"$ref": "#/$defs/Takeover"}}}},
+        {"if": {"properties": {"type": {"enum": ["turn.hold"]}}}, "then": {"properties": {"data": {"$ref": "#/$defs/TurnHold"}}, "$ref": "#/$defs/BrainEnvelope"}},
+        {"if": {"properties": {"type": {"enum": ["turn.transcript"]}}}, "then": {"properties": {"data": {"$ref": "#/$defs/TurnTranscript"}}, "$ref": "#/$defs/BrainEnvelope"}},
         {"if": {"properties": {"type": {"const": "session.create"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/SessionCreate"}}}},
         {"if": {"properties": {"type": {"const": "input.text.append"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/InputTextAppend"}}}},
         {"if": {"properties": {"type": {"const": "input.task.enqueue"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/ExplicitEnqueue"}}}},
@@ -172,6 +178,314 @@
         "origin": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2}
       },
       "examples": [{"id": 1, "width_pt": 1920, "height_pt": 1080, "scale": 1.25, "origin": [-1920, 0]}]
+    },
+    "TurnBegin": {
+      "x-events": [
+        "input.turn.begin"
+      ],
+      "x-direction": "client-to-brain",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "utterance_id": {
+          "type": "string",
+          "maxLength": 96,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_.-]+$"
+        },
+        "task_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "revision": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "source": {
+          "enum": [
+            "ptt"
+          ]
+        },
+        "command_id": {
+          "type": "string",
+          "maxLength": 96,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_.-]+$"
+        },
+        "session_generation": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "mode": {
+          "type": "string"
+        },
+        "scope": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "intent": {
+          "enum": [
+            "revise",
+            "enqueue"
+          ]
+        },
+        "draft": {
+          "type": "boolean"
+        },
+        "audio_seq_begin": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "pointer_xy": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "started_ms": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "anchor_id": {
+          "type": "string",
+          "maxLength": 96,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_.-]+$"
+        }
+      },
+      "required": [
+        "utterance_id",
+        "task_id",
+        "revision",
+        "command_id",
+        "source",
+        "intent",
+        "mode",
+        "scope",
+        "draft",
+        "session_generation",
+        "audio_seq_begin"
+      ],
+      "examples": [
+        {
+          "utterance_id": "u.4",
+          "task_id": "t1",
+          "revision": 3,
+          "command_id": "v.4",
+          "source": "ptt",
+          "intent": "revise",
+          "mode": "dry-run",
+          "scope": "",
+          "draft": false,
+          "session_generation": 1,
+          "audio_seq_begin": 1
+        }
+      ]
+    },
+    "TurnBoundary": {
+      "x-events": [
+        "input.turn.end",
+        "input.turn.cancel"
+      ],
+      "x-direction": "client-to-brain",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "utterance_id": {
+          "type": "string",
+          "maxLength": 96,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_.-]+$"
+        }
+      },
+      "required": [
+        "utterance_id"
+      ],
+      "examples": [
+        {
+          "utterance_id": "u.4"
+        }
+      ]
+    },
+    "Takeover": {
+      "x-events": [
+        "input.takeover"
+      ],
+      "x-direction": "client-to-brain",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "task_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "revision": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "session_generation": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "task_id",
+        "revision",
+        "session_generation",
+        "reason"
+      ],
+      "examples": [
+        {
+          "task_id": "t1",
+          "revision": 3,
+          "session_generation": 1,
+          "reason": "user_input"
+        }
+      ]
+    },
+    "TurnHold": {
+      "x-events": [
+        "turn.hold"
+      ],
+      "x-direction": "brain-to-client",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "utterance_id": {
+          "type": "string",
+          "maxLength": 96,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_.-]+$"
+        },
+        "task_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "revision": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "dispatch_blocked": {
+          "type": "boolean"
+        },
+        "writer_in_flight": {
+          "type": "boolean"
+        },
+        "pause_reasons": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "error": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "utterance_id",
+        "dispatch_blocked",
+        "writer_in_flight"
+      ],
+      "examples": [
+        {
+          "utterance_id": "u.4",
+          "dispatch_blocked": true,
+          "writer_in_flight": false
+        }
+      ]
+    },
+    "TurnTranscript": {
+      "x-events": [
+        "turn.transcript"
+      ],
+      "x-direction": "brain-to-client",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "utterance_id": {
+          "type": "string",
+          "maxLength": 96,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_.-]+$"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "kind": {
+          "enum": [
+            "partial",
+            "final",
+            "error"
+          ]
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "outcome": {
+          "type": "string"
+        },
+        "error": {
+          "type": "string"
+        },
+        "command_id": {
+          "type": "string",
+          "maxLength": 96,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_.-]+$"
+        },
+        "intent": {
+          "type": "string"
+        },
+        "task_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "revision": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        }
+      },
+      "required": [
+        "utterance_id",
+        "seq",
+        "kind",
+        "text"
+      ],
+      "examples": [
+        {
+          "utterance_id": "u.4",
+          "seq": 1,
+          "kind": "partial",
+          "text": "fixture"
+        }
+      ]
     },
     "ExplicitEnqueue": {
       "x-events": ["input.task.enqueue"], "x-direction": "client-to-brain",

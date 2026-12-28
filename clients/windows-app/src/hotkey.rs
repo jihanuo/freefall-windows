@@ -73,11 +73,9 @@ impl Hotkey {
         Ok(hk)
     }
 
-    /// Whether the modifier state matches this chord (exactly the named
-    /// modifiers may be held; extras are allowed or not? Held extras are
-    /// tolerated so that e.g. Ctrl+Alt+Shift+Space still talks).
+    /// A talk command requires exactly the selected modifiers.
     fn held(&self, mods: Mods) -> bool {
-        (!self.ctrl || mods.ctrl) && (!self.alt || mods.alt) && (!self.shift || mods.shift) && (!self.win || mods.win)
+        self.ctrl == mods.ctrl && self.alt == mods.alt && self.shift == mods.shift && self.win == mods.win
     }
 
     /// A readable label like the settings box shows.
@@ -194,7 +192,7 @@ unsafe extern "system" fn keyboard(code: i32, wparam: WPARAM, lparam: LPARAM) ->
         let down = msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN;
         let up = msg == WM_KEYUP || msg == WM_SYSKEYUP;
         let vk = k.vkCode;
-        if down || up {
+        if (down || up) && k.dwExtraInfo as i64 != freefall_client_core::safety::EVENT_TAG {
             let mods_cell = MODS.get_or_init(|| Mutex::new(Mods::default()));
             let mut mods = mods_cell.lock().unwrap_or_else(|e| e.into_inner());
             mods.apply(vk, down);
@@ -282,12 +280,20 @@ impl HotkeyMonitor {
         let thread = ready_rx
             .recv_timeout(Duration::from_secs(5))
             .map_err(|_| "hotkey: hook thread did not start")??;
+        freefall_windows::win::monitor::configure_talk_key(
+            hotkey.vk,
+            hotkey.ctrl,
+            hotkey.alt,
+            hotkey.shift,
+            hotkey.win,
+        );
         Ok(HotkeyMonitor { thread })
     }
 }
 
 impl Drop for HotkeyMonitor {
     fn drop(&mut self) {
+        freefall_windows::win::monitor::configure_talk_key(0, false, false, false, false);
         if let Some(sink) = SINK.get()
             && let Ok(mut g) = sink.lock()
         {

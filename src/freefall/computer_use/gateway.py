@@ -2299,6 +2299,7 @@ class ComputerUseGateway:
         expected_state_revision: int | None = None,
         verify: Any = None,
         _allow_sensitive: bool = False,
+        _dispatch_guard=None,
     ) -> dict:
         self._require(ctx, write=True)
         if not isinstance(action, str) or action not in ACTIONS:
@@ -2531,6 +2532,13 @@ class ComputerUseGateway:
                     self._dispatch_fence_checks += 1
                     try:
                         self._require(ctx, write=True)
+                        if _dispatch_guard is not None:
+                            try:
+                                valid = _dispatch_guard() is True
+                            except Exception:
+                                valid = False
+                            if not valid:
+                                raise Refused("local action authorization expired")
                     except Refused as exc:
                         self._dispatch_fence_refusals += 1
                         record.update({

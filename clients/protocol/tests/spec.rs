@@ -165,6 +165,9 @@ fn client_payloads_round_trip_with_every_field() {
     check::<Display>(&s, "Display");
     check::<InputTextAppend>(&s, "InputTextAppend");
     check::<InputTaskEnqueue>(&s, "ExplicitEnqueue");
+    check::<TurnBegin>(&s, "TurnBegin");
+    check::<TurnBoundary>(&s, "TurnBoundary");
+    check::<Takeover>(&s, "Takeover");
     check::<Empty>(&s, "Empty");
     check::<CommandResults>(&s, "CommandResults");
     check::<CommandResult>(&s, "CommandResult");

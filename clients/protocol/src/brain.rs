@@ -76,6 +76,43 @@ pub struct SessionCreate {
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
+pub struct TurnBegin {
+    pub utterance_id: String,
+    pub command_id: String,
+    pub task_id: Option<String>,
+    pub revision: Option<u64>,
+    pub mode: String,
+    pub scope: String,
+    pub source: String,
+    pub intent: String,
+    pub draft: bool,
+    pub audio_seq_begin: u64,
+    pub session_generation: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pointer_xy: Option<[f64; 2]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub anchor_id: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct TurnBoundary {
+    pub utterance_id: String,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Takeover {
+    pub task_id: Option<String>,
+    pub revision: Option<u64>,
+    pub session_generation: u64,
+    pub reason: String,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
 pub struct InputTaskEnqueue {
     pub text: String,
     pub command_id: String,
@@ -388,6 +425,10 @@ pub struct WindowDirty {
 pub enum ClientEvent {
     SessionCreate(SessionCreate),
     InputTextAppend(InputTextAppend),
+    InputTurnBegin(TurnBegin),
+    InputTurnEnd(TurnBoundary),
+    InputTurnCancel(TurnBoundary),
+    InputTakeover(Takeover),
     InputTaskEnqueue(InputTaskEnqueue),
     InputAudioEnd,
     InputAudioCancel,
@@ -428,6 +469,10 @@ impl ClientEvent {
         }
         Ok(match kind {
             ev::SESSION_CREATE => ClientEvent::SessionCreate(d(kind, data)?),
+            ev::INPUT_TURN_BEGIN => ClientEvent::InputTurnBegin(d(kind, data)?),
+            ev::INPUT_TURN_END => ClientEvent::InputTurnEnd(d(kind, data)?),
+            ev::INPUT_TURN_CANCEL => ClientEvent::InputTurnCancel(d(kind, data)?),
+            ev::INPUT_TAKEOVER => ClientEvent::InputTakeover(d(kind, data)?),
             ev::INPUT_TASK_ENQUEUE => ClientEvent::InputTaskEnqueue(d(kind, data)?),
             ev::INPUT_TEXT_APPEND => ClientEvent::InputTextAppend(d(kind, data)?),
             ev::INPUT_AUDIO_CANCEL => d::<Empty>(kind, data).map(|_| ClientEvent::InputAudioCancel)?,
@@ -458,6 +503,10 @@ impl ClientEvent {
     pub fn kind(&self) -> &'static str {
         match self {
             ClientEvent::SessionCreate(_) => ev::SESSION_CREATE,
+            ClientEvent::InputTurnBegin(_) => ev::INPUT_TURN_BEGIN,
+            ClientEvent::InputTurnEnd(_) => ev::INPUT_TURN_END,
+            ClientEvent::InputTurnCancel(_) => ev::INPUT_TURN_CANCEL,
+            ClientEvent::InputTakeover(_) => ev::INPUT_TAKEOVER,
             ClientEvent::InputTaskEnqueue(_) => ev::INPUT_TASK_ENQUEUE,
             ClientEvent::InputTextAppend(_) => ev::INPUT_TEXT_APPEND,
             ClientEvent::InputAudioCancel => ev::INPUT_AUDIO_CANCEL,

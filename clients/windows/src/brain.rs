@@ -113,7 +113,8 @@ impl StartedBrain {
             if start.elapsed() >= wait {
                 brain.stop();
                 return Err(format!(
-                    "the brain did not listen on {addr} within {} s, so it was stopped.{}",
+                    "the brain did not listen or could not be reached on {addr} within {} s, so it was stopped. \
+                     Check local TCP access for the bundled python.exe on 127.0.0.1.{}",
                     wait.as_secs(),
                     brain.printed()
                 ));

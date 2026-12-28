@@ -5,7 +5,7 @@
 //! chunks from the brain are played as they arrive.
 
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 /// Smoothing of the microphone level tap: the fraction of the previous
@@ -107,7 +107,8 @@ fn input_handler<T>(
     rate: u32,
     channels: usize,
     recording: Arc<AtomicBool>,
-    mut on_chunk: impl FnMut(Vec<u8>) + Send + 'static,
+    epoch: Arc<AtomicU64>,
+    mut on_chunk: impl FnMut(u64, Vec<u8>) + Send + 'static,
     mut on_level: impl FnMut(f32) + Send + 'static,
 ) -> impl FnMut(&[T]) + Send + 'static
 where
@@ -115,6 +116,7 @@ where
     f32: FromSample<T>,
 {
     let mut resampler = Resampler::new(rate, BRAIN_RATE);
+    let mut current = 0;
     let mut pending: Vec<f32> = Vec::with_capacity(CHUNK_SAMPLES * 2);
     let mut mono = Vec::new();
     let mut out = Vec::new();
@@ -123,6 +125,13 @@ where
     move |data: &[T]| {
         if !recording.load(Ordering::Relaxed) || data.is_empty() {
             return;
+        }
+        let generation = epoch.load(Ordering::Acquire);
+        if current != generation {
+            current = generation;
+            pending.clear();
+            resampler.reset();
+            level = 0.0;
         }
         mono.clear();
         out.clear();
@@ -139,7 +148,12 @@ where
                 bytes.extend_from_slice(&clamp_i16(v).to_le_bytes());
             }
             let raw = rms(&chunk);
-            on_chunk(bytes);
+            if !recording.load(Ordering::Acquire) || epoch.load(Ordering::Acquire) != generation {
+                return;
+            }
+            if generation != 0 {
+                on_chunk(generation, bytes);
+            }
             level = smooth_level(level, raw);
             on_level(level);
         }
@@ -149,13 +163,14 @@ where
 fn build_input<T>(
     device: &cpal::Device,
     config: &StreamConfig,
+    failed: Arc<AtomicBool>,
     handler: impl FnMut(&[T]) + Send + 'static,
 ) -> Result<cpal::Stream, String>
 where
     T: SizedSample + Send + 'static,
     f32: FromSample<T>,
 {
-    let err_fn = |e: cpal::Error| eprintln!("microphone stream error: {e}");
+    let err_fn = move |_: cpal::Error| failed.store(true, Ordering::Release);
     let mut handler = handler;
     device
         .build_input_stream::<T, _, _>(
@@ -170,26 +185,48 @@ where
 /// The default microphone. The stream is built once and stays paused between
 /// push-to-talk holds (`start` plays, `stop` pauses), so a hold starts at once.
 pub struct Mic {
+    failed: Arc<AtomicBool>,
     stream: cpal::Stream,
     recording: Arc<AtomicBool>,
+    epoch: Arc<AtomicU64>,
 }
 
 impl Mic {
-    /// Build the default microphone stream, paused. `on_chunk` gets 20 ms
-    /// PCM16 24 kHz mono chunks, little-endian.
     pub fn new<F>(on_chunk: F) -> Result<Mic, String>
     where
         F: FnMut(Vec<u8>) + Send + 'static,
     {
         Mic::new_with_level(on_chunk, |_| {})
     }
-
-    /// As [`Mic::new`], plus `on_level`: a smoothed RMS level (0..1) called
-    /// once per 20 ms chunk, from the audio callback thread. The callback must
-    /// not block; it is called after `on_chunk` for the same chunk.
-    pub fn new_with_level<F, L>(on_chunk: F, on_level: L) -> Result<Mic, String>
+    pub fn new_with_level<F, L>(mut on_chunk: F, on_level: L) -> Result<Mic, String>
     where
         F: FnMut(Vec<u8>) + Send + 'static,
+        L: FnMut(f32) + Send + 'static,
+    {
+        Mic::open("default", move |_, b| on_chunk(b), on_level)
+    }
+
+    /// The UI receives an opaque process-local selection key, never the WASAPI path.
+    pub fn devices() -> Vec<(String, String)> {
+        let mut out = vec![("default".to_owned(), "System default".to_owned())];
+        if let Ok(inputs) = cpal::default_host().input_devices() {
+            for d in inputs {
+                if let (Some(id), Ok(desc)) = (Self::key(&d), d.description()) {
+                    out.push((id, desc.name().chars().filter(|c| !c.is_control()).take(96).collect()));
+                }
+            }
+        }
+        out
+    }
+    fn key(d: &cpal::Device) -> Option<String> {
+        use std::hash::{BuildHasher, RandomState};
+        static SALT: std::sync::OnceLock<RandomState> = std::sync::OnceLock::new();
+        let raw = d.id().ok()?.to_string();
+        Some(format!("mic-{:016x}", SALT.get_or_init(RandomState::new).hash_one(raw)))
+    }
+    pub fn open<F, L>(selection: &str, on_chunk: F, on_level: L) -> Result<Mic, String>
+    where
+        F: FnMut(u64, Vec<u8>) + Send + 'static,
         L: FnMut(f32) + Send + 'static,
     {
         let mut on_chunk = Some(on_chunk);
@@ -199,24 +236,33 @@ impl Mic {
         let take = |c: &mut Option<F>| c.take().expect("microphone callback taken once");
         let take_l = |l: &mut Option<L>| l.take().expect("microphone level callback taken once");
         let host = cpal::default_host();
-        let device = host
-            .default_input_device()
-            .ok_or("no microphone found: connect one and restart Freefall")?;
+        let device = if selection == "default" {
+            host.default_input_device()
+        } else {
+            host.input_devices()
+                .ok()
+                .and_then(|mut devices| devices.find(|d| Self::key(d).as_deref() == Some(selection)))
+        }
+        .ok_or("microphone_unavailable")?;
         let supported = device.default_input_config().map_err(|e| format!("microphone: {e}"))?;
         let format = supported.sample_format();
         let config: StreamConfig = supported.config();
         let channels = config.channels as usize;
         let rate = config.sample_rate;
         let recording = Arc::new(AtomicBool::new(false));
+        let failed = Arc::new(AtomicBool::new(false));
+        let epoch = Arc::new(AtomicU64::new(0));
 
         let stream = match format {
             SampleFormat::I16 => build_input::<i16>(
                 &device,
                 &config,
+                failed.clone(),
                 input_handler::<i16>(
                     rate,
                     channels,
                     recording.clone(),
+                    epoch.clone(),
                     take(&mut on_chunk),
                     take_l(&mut on_level),
                 ),
@@ -224,10 +270,12 @@ impl Mic {
             SampleFormat::F32 => build_input::<f32>(
                 &device,
                 &config,
+                failed.clone(),
                 input_handler::<f32>(
                     rate,
                     channels,
                     recording.clone(),
+                    epoch.clone(),
                     take(&mut on_chunk),
                     take_l(&mut on_level),
                 ),
@@ -235,10 +283,12 @@ impl Mic {
             SampleFormat::U16 => build_input::<u16>(
                 &device,
                 &config,
+                failed.clone(),
                 input_handler::<u16>(
                     rate,
                     channels,
                     recording.clone(),
+                    epoch.clone(),
                     take(&mut on_chunk),
                     take_l(&mut on_level),
                 ),
@@ -246,10 +296,12 @@ impl Mic {
             SampleFormat::I32 => build_input::<i32>(
                 &device,
                 &config,
+                failed.clone(),
                 input_handler::<i32>(
                     rate,
                     channels,
                     recording.clone(),
+                    epoch.clone(),
                     take(&mut on_chunk),
                     take_l(&mut on_level),
                 ),
@@ -257,23 +309,43 @@ impl Mic {
             SampleFormat::U32 => build_input::<u32>(
                 &device,
                 &config,
+                failed.clone(),
                 input_handler::<u32>(
                     rate,
                     channels,
                     recording.clone(),
+                    epoch.clone(),
                     take(&mut on_chunk),
                     take_l(&mut on_level),
                 ),
             )?,
             other => return Err(format!("microphone sample format {other:?} is not supported")),
         };
-        Ok(Mic { stream, recording })
+        Ok(Mic {
+            stream,
+            recording,
+            epoch,
+            failed,
+        })
     }
 
     /// Begin capturing (PTT held / Live on).
     pub fn start(&self) {
+        let _ = self.begin(u64::MAX);
+    }
+    pub fn failed(&self) -> bool {
+        self.failed.load(Ordering::Acquire)
+    }
+    /// Generation 0 is local level test only. It cannot forward PCM.
+    pub fn begin(&self, generation: u64) -> bool {
+        self.epoch.store(generation, Ordering::Release);
         self.recording.store(true, Ordering::SeqCst);
-        let _ = self.stream.play();
+        if self.failed() || self.stream.play().is_err() {
+            self.recording.store(false, Ordering::Release);
+            self.failed.store(true, Ordering::Release);
+            return false;
+        }
+        true
     }
 
     /// Stop capturing; in-flight chunks are dropped by the callback.
@@ -761,6 +833,28 @@ mod tests {
     }
 
     #[test]
+    fn audio_tail_never_crosses_a_turn_or_local_test() {
+        let epoch = Arc::new(AtomicU64::new(0));
+        let chunks = Arc::new(Mutex::new(vec![]));
+        let c = chunks.clone();
+        let mut handler = input_handler::<f32>(
+            24_000,
+            1,
+            Arc::new(AtomicBool::new(true)),
+            epoch.clone(),
+            move |id, b| c.lock().unwrap().push((id, b)),
+            |_| {},
+        );
+        handler(&vec![0.8; 1024]);
+        assert!(chunks.lock().unwrap().is_empty());
+        epoch.store(1, Ordering::Release);
+        handler(&vec![0.5; 470]);
+        epoch.store(2, Ordering::Release);
+        handler(&vec![0.0; 500]);
+        assert_eq!(chunks.lock().unwrap().as_slice(), &[(2, vec![0; 960])]);
+    }
+
+    #[test]
     fn input_handler_emits_one_level_per_chunk() {
         // 24 kHz f32 mono in: 1440 input samples = two full 20 ms chunks
         // (the resampler keeps one sample of overlap for interpolation).
@@ -773,7 +867,8 @@ mod tests {
             24_000,
             1,
             recording.clone(),
-            move |b| c.lock().unwrap().push(b),
+            Arc::new(AtomicU64::new(1)),
+            move |_, b| c.lock().unwrap().push(b),
             move |v| l.lock().unwrap().push(v),
         );
         let data = vec![0.25f32; 1440];

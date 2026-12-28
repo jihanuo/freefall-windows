@@ -335,6 +335,7 @@ class Session:
         # user's task, or None to keep the native planner. Never set by
         # Freefall itself; the public brain has no product dependency.
         self.task_submitter = None
+        self.voice_turns = None
         # Optional embedding hook (Aivela's production runtime): called with
         # the bound target app's pid on a coalesced WinEvent dirty hint.
         self.window_dirty_hook = None
@@ -432,7 +433,7 @@ class Session:
 
             self.telemetry = Telemetry(cfg.runs_dir, self.clock, session_id=self.id)
 
-    async def emit(self, kind, **data):
+    async def emit(self, kind, /, **data):
         if self.ws is not None:
             await self.ws.send(
                 json.dumps(
@@ -586,9 +587,19 @@ class Session:
         if kind == 2 and self.live is not None:
             if len(payload) % 2:
                 raise ValueError("invalid PCM16")
+            turns = getattr(self, "voice_turns", None)
+            if turns and turns.live_source is not None:
+                # Once a trusted source is attached, never forward the raw
+                # playback mix, even if verification or sequence checks fail.
+                payload = turns.feed_live(seq, payload)
+                if payload is None:
+                    return
             self.live.feed_audio(payload)
             return
         if kind == 2:
+            turns = getattr(self, "voice_turns", None)
+            if turns and turns.bound_media and not turns.accept_frame(seq, payload):
+                return
             if len(payload) % 2:
                 self.drop_audio()
                 raise ValueError("invalid PCM16")
@@ -721,7 +732,11 @@ class Session:
                 if not text or text == self._ptt_partial_sent:
                     return
                 self._ptt_partial_sent = text
-                await self.emit("live.transcript", role="user", text=text, final=False)
+                turns = getattr(self, "voice_turns", None)
+                if turns and turns.bound_media:
+                    await turns.partial(text)
+                else:
+                    await self.emit("live.transcript", role="user", text=text, final=False)
                 await asyncio.sleep(0.08)
         finally:
             if self._ptt_partial_task is asyncio.current_task():
@@ -792,6 +807,10 @@ class Session:
                 await self.emit("error", code="audio", message="No speech heard")
                 return
             failure = "Speech recognized. Task did not start."
+            turns = getattr(self, "voice_turns", None)
+            if turns and (turns.bound_media or turns.router.busy()):
+                await self.emit("error", code="audio", message="Use bound push to talk or text for this task")
+                return
             if is_stop(text):
                 # "stop", "arrête", "توقف" ...: stop like Esc twice, even while
                 # a task runs (a new task would only be refused as busy).
@@ -863,7 +882,14 @@ class Session:
         d = event["data"]
         if not isinstance(d, dict):
             raise ValueError("invalid event data")
+        turns = getattr(self, "voice_turns", None)
+        if turns and turns.bound_media and event["type"] in ("input.audio.end", "input.audio.cancel"):
+            raise ValueError("expected a bound turn end or cancellation")
         match event["type"]:
+            case "input.turn.begin" | "input.turn.end" | "input.turn.cancel" | "input.takeover":
+                if turns is None:
+                    raise ValueError("bound voice unavailable")
+                return await turns.receive(event["type"], d)
             case "media.frame.meta":
                 if type(d["seq"]) is not int or (
                     "display" in d and (type(d["display"]) is not int or not 0 <= d["display"] <= 0xFFFFFFFF)
@@ -1624,10 +1650,23 @@ class Session:
 
         if self.live is not None or self.guard_tripped():
             return
+        turns = getattr(self, "voice_turns", None)
+        if turns and (turns.current or self.audio or (self.transcription and not self.transcription.done())):
+            await self.emit("live.state", on=False, error="Finish push to talk before starting Live")
+            return
         self.live_starts += 1  # before any await or refusal: this attempt reports for itself
         cfg = self.cfg
         if provider is not None and not isinstance(provider, str):
             raise ValueError("invalid live provider")
+        start_bound = getattr(turns, "start_bound", None)
+        if start_bound or (provider or "").startswith("aivela-local:"):
+            generation = (provider or "").removeprefix("aivela-local:")
+            if (not start_bound or speak or not (provider or "").startswith("aivela-local:")
+                    or not generation.isascii() or not generation.isdecimal() or len(generation) > 20):
+                await self.emit("live.state", on=False, error="Bound local Live required")
+                return
+            await start_bound(turns, int(generation))
+            return
         spec = provider or cfg.live_provider
         # The app that started the brain sends the user's Live choice; any
         # other client picks only what the brain's config allows (#957/#958).
@@ -1705,6 +1744,9 @@ class Session:
             await self.label("Listening")
 
     async def live_stop(self, notify=True, *, disconnected=False):
+        turns = getattr(self, "voice_turns", None)
+        if turns:
+            turns.reset_live()
         agent, self.live = self.live, None
         if agent is None:
             return
@@ -1779,6 +1821,8 @@ class Session:
         click is in flight: both share `cmd_id`, the first acknowledgement is
         dropped, and the model retries an action that already ran.
         """
+        if getattr(self, "task_submitter", None) is not None:
+            return ["denied: Live cannot bypass task controls"]
         with self.live_turn() as held:
             if not held:
                 return ["busy: another action is running (task stop to cancel it)"]
@@ -1838,6 +1882,8 @@ class Session:
     async def stop(self, notify=True):
         self.stopping = True
         try:
+            if getattr(self, "voice_turns", None):
+                self.voice_turns.abort()
             cancelled = []
             tools = []
             self.drop_audio()

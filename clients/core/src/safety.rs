@@ -8,11 +8,17 @@ use crate::protocol::Mode;
 /// input from the user's. Same value as the Python core and the Swift client.
 pub const EVENT_TAG: i64 = 0x05C7_D1FE;
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct KillSwitch {
     window_s: f64,
     last_escape: Option<f64>,
     reason: Option<String>,
+}
+
+impl Default for KillSwitch {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl KillSwitch {

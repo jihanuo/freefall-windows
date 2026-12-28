@@ -152,6 +152,7 @@ pub enum UiCommand {
         speak: bool,
     },
     PttStart,
+    CancelRecording,
     AudioChunk(Vec<u8>),
     AudioEnd,
     ListApps,
@@ -774,7 +775,26 @@ impl Worker {
                     self.live_off();
                 }
             }
+            UiCommand::CancelRecording => {
+                if self.ptt {
+                    self.ptt = false;
+                    if let Some(run) = self.run.as_mut() {
+                        let _ = run.client.cancel_audio();
+                    }
+                    self.emit(SessionEvent::Ptt {
+                        recording: false,
+                        error: None,
+                    });
+                }
+            }
             UiCommand::PttStart => {
+                if self.active || self.live {
+                    self.emit(SessionEvent::Ptt {
+                        recording: false,
+                        error: Some("voice_unavailable".into()),
+                    });
+                    return;
+                }
                 if self.live {
                     self.live_off();
                 }
@@ -785,6 +805,16 @@ impl Worker {
                     });
                     return;
                 }
+                if !self.gate.pending(&self.recipients).is_empty() {
+                    self.emit(SessionEvent::ConsentNeeded {
+                        recipients: self.recipients.clone(),
+                    });
+                    self.emit(SessionEvent::Ptt {
+                        recording: false,
+                        error: Some("consent_required".into()),
+                    });
+                    return;
+                }
                 self.ptt = true;
                 self.emit(SessionEvent::Ptt {
                     recording: true,
@@ -792,6 +822,9 @@ impl Worker {
                 });
             }
             UiCommand::AudioChunk(bytes) => {
+                if !self.ptt && !self.live {
+                    return;
+                }
                 let mut err = None;
                 if let Some(run) = self.run.as_mut()
                     && let Err(e) = run.client.send_audio(&bytes)
@@ -803,6 +836,9 @@ impl Worker {
                 }
             }
             UiCommand::AudioEnd => {
+                if !self.ptt {
+                    return;
+                }
                 self.ptt = false;
                 if let Some(run) = self.run.as_mut() {
                     let pointer = cursor_pos();
@@ -1228,8 +1264,14 @@ impl Worker {
             BrainEvent::Commands(c) => {
                 let mut cmds = Vec::new();
                 for cmd in &c.cmds {
-                    self.cmd_lines.insert(cmd.cmd_id.clone(), cmd.line.clone());
-                    cmds.push((cmd.cmd_id.clone(), cmd.line.clone()));
+                    self.cmd_lines.insert(
+                        cmd.cmd_id.clone(),
+                        freefall_client_core::typed::without_typed_text(&cmd.line),
+                    );
+                    cmds.push((
+                        cmd.cmd_id.clone(),
+                        freefall_client_core::typed::without_typed_text(&cmd.line),
+                    ));
                     if let Some(mut d) = draw_from_line(&cmd.line) {
                         if let Some(m) = self.run.as_ref().and_then(|r| r.client.latest_mapping()) {
                             d["mapping"] = serde_json::json!({"region": m.0, "frame": m.1});
@@ -1327,6 +1369,8 @@ impl Worker {
             }
             BrainEvent::SessionCreated(_)
             | BrainEvent::AxQuery(_)
+            | BrainEvent::TurnHold(_)
+            | BrainEvent::TurnTranscript(_)
             | BrainEvent::RuntimeReady(_)
             | BrainEvent::RuntimeStopped(_)
             | BrainEvent::Other(_) => {}
@@ -1506,7 +1550,6 @@ fn notes_of(notes: Option<&Value>) -> Vec<String> {
         _ => Vec::new(),
     }
 }
-
 
 /// Launch an app, folder or URL for the brain's `open "Name"` line. Drive
 /// mode and a matching Background target reach here only after the session's

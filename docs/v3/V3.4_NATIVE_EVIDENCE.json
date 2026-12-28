@@ -1,0 +1,203 @@
+{
+  "date": "2026-12-27",
+  "platform": "Windows",
+  "products": {
+    "freefall-windows": {
+      "head": "a0d3ecc",
+      "rust_selected": {
+        "core": {
+          "passed": 70,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 12,
+          "seconds": 0.42
+        },
+        "focus_report": {
+          "passed": 2,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "seconds": 2.08
+        },
+        "session_fake": {
+          "passed": 49,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "seconds": 1.26
+        },
+        "core_spec": {
+          "passed": 4,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "seconds": 0.03
+        },
+        "protocol": {
+          "passed": 3,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "seconds": 0.04
+        },
+        "protocol_spec": {
+          "passed": 5,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "seconds": 0.06
+        },
+        "windows": {
+          "passed": 134,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 2,
+          "seconds": 10.52
+        }
+      },
+      "rust_desktop_host": {
+        "windows-app": {
+          "passed": 97,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "seconds": 5.51
+        }
+      },
+      "rust_win32_interactive": {
+        "background_typing_delivers_to_unfocused_child_controls_and_catches_drops": {
+          "passed": 0,
+          "failed": 1,
+          "ignored": 0,
+          "filtered": 8,
+          "seconds": 0.43
+        }
+      },
+      "rust_win32_recheck": {
+        "background_typing_delivers_to_unfocused_child_controls_and_catches_drops": {
+          "passed": 0,
+          "failed": 1,
+          "ignored": 0,
+          "filtered": 8,
+          "seconds": 0.28
+        }
+      },
+      "win32_diagnosis": {
+        "result": "blocked",
+        "failure": "off_target_window",
+        "foreground": "LockApp",
+        "synthetic_target_hit_test": "LockScreenBackstopFrame",
+        "observation": "A diagnostic rerun returned a non-target window at the expected click point. The Windows session was locked. No unlock or policy change attempted."
+      },
+      "pytest_protocol": {
+        "passed": 10,
+        "seconds": 4.97
+      }
+    },
+    "aivela": {
+      "head": "535da4e",
+      "rust_selected": {
+        "core": {
+          "passed": 70,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 12,
+          "seconds": 0.02
+        },
+        "focus_report": {
+          "passed": 2,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "seconds": 1.91
+        },
+        "session_fake": {
+          "passed": 49,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "seconds": 0.62
+        },
+        "core_spec": {
+          "passed": 4,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "seconds": 0.01
+        },
+        "protocol": {
+          "passed": 3,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "seconds": 0.0
+        },
+        "protocol_spec": {
+          "passed": 5,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 0,
+          "seconds": 0.01
+        },
+        "windows": {
+          "passed": 134,
+          "failed": 0,
+          "ignored": 0,
+          "filtered": 2,
+          "seconds": 7.58
+        }
+      },
+      "rust_desktop_host": {
+        "windows-app": {
+          "passed": 153,
+          "failed": 0,
+          "ignored": 1,
+          "filtered": 2,
+          "seconds": 2.15
+        }
+      },
+      "rust_win32_interactive": {
+        "background_typing_delivers_to_unfocused_child_controls_and_catches_drops": {
+          "passed": 0,
+          "failed": 1,
+          "ignored": 0,
+          "filtered": 8,
+          "seconds": 0.3
+        }
+      },
+      "rust_win32_recheck": {
+        "background_typing_delivers_to_unfocused_child_controls_and_catches_drops": {
+          "passed": 0,
+          "failed": 1,
+          "ignored": 0,
+          "filtered": 8,
+          "seconds": 0.58
+        }
+      },
+      "win32_diagnosis": {
+        "result": "blocked",
+        "failure": "off_target_window",
+        "foreground": "LockApp",
+        "synthetic_target_hit_test": "LockScreenBackstopFrame",
+        "observation": "A diagnostic rerun returned a non-target window at the expected click point. The Windows session was locked. No unlock or policy change attempted."
+      },
+      "pytest_protocol": {
+        "passed": 10,
+        "seconds": 4.45
+      },
+      "earlier_unfiltered_desktop_run": {
+        "windows-app": {
+          "passed": 151,
+          "failed": 2,
+          "ignored": 1,
+          "filtered": 0,
+          "seconds": 5.02
+        }
+      },
+      "filtered_bridge_tests": [
+        "control_bridge::tests::bridge_events_snapshot_delta_resync_and_endpoint_replacement",
+        "control_bridge::tests::bridge_events_fail_closed_on_malformed_and_out_of_order_answers"
+      ]
+    }
+  }
+}

@@ -1376,6 +1376,25 @@ def join_continuations(text: str) -> str:
     return _CONTINUATION.sub("", re.sub(r"\\\r\n", "", text))
 
 
+def _ansi_readings(text: str) -> list[str]:
+    # The quote-aware parser copies every character except in $"..." and
+    # closed $'...' strings. Even a nested context cannot close a string
+    # without a later apostrophe. Keep the ordinary dequoting below.
+    start = text.find("$'")
+    if '$"' not in text and (start < 0 or "'" not in text[start + 2 :]):
+        return [text]
+    # Only literal NUL, control escapes, octal 0/400 or a hexadecimal
+    # escape beginning with zero can produce NUL in _ansi_c_body. Check
+    # a superset, including escaped backslashes and incomplete escapes.
+    may_cut = "\0" in text or re.search(r"\\(?:c|[04]|[xuU]0)", text)
+    cuts = (True, False) if may_cut else (True,)
+    return [ansi_c_strings_v1(text)] + [
+        ansi_c_strings(text, quotes, cut, legacy)
+        for quotes, legacy in ((True, False), (True, True), (False, False))
+        for cut in cuts
+    ]
+
+
 def normalize_for_deny(text: str) -> str:
     """Undo shell obfuscation for the deny check only; the typed text is unchanged."""
     out = re.sub(r"\$\{IFS\}|\$IFS", " ", text)
@@ -1394,20 +1413,7 @@ def normalize_for_deny(text: str) -> str:
     # reading it another way can only add a deny.
     # main's reading before #340 (ansi_c_strings_v1) comes first and as it
     # was, so this is never laxer than main.
-    readings = dict.fromkeys(
-        [ansi_c_strings_v1(out)]
-        + [
-            ansi_c_strings(out, q, c, legacy)
-            for q, c, legacy in (
-                (True, True, False),
-                (True, False, False),
-                (True, True, True),
-                (True, False, True),
-                (False, True, False),
-                (False, False, False),
-            )
-        ]
-    )
+    readings = dict.fromkeys(_ansi_readings(out))
     done = []
     for r in readings:
         r = re.sub(r"""(['"])([\w./-]*)\1""", r"\2", r)

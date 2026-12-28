@@ -134,11 +134,7 @@ fn apply_effects(
                         instruction: instruction.unwrap_or_default(),
                     },
                 };
-                let _ = session_tx.send(UiCommand::TaskControl {
-                    task_id,
-                    revision,
-                    op,
-                });
+                let _ = session_tx.send(UiCommand::TaskControl { task_id, revision, op });
             }
             Effect::Refresh => {
                 if let Some(f) = floating {
@@ -570,8 +566,10 @@ fn fit_overlay_to_target(
     *ov = next;
     overlay_window.set_outer_position(PhysicalPosition::new(b.x, b.y));
     overlay_window.set_inner_size(tao::dpi::PhysicalSize::new(b.w.max(1) as u32, b.h.max(1) as u32));
-    let _ = overlay_webview
-        .evaluate_script(&format!("window.__overlay && window.__overlay.setOrigin([{},{}]);", b.x, b.y));
+    let _ = overlay_webview.evaluate_script(&format!(
+        "window.__overlay && window.__overlay.setOrigin([{},{}]);",
+        b.x, b.y
+    ));
 }
 
 /// The physical rectangles of every monitor (`rcMonitor` and `rcWork`) plus
@@ -581,8 +579,8 @@ fn fit_overlay_to_target(
 fn monitor_infos(window: &tao::window::Window) -> Vec<placement::MonitorInfo> {
     use windows::Win32::Foundation::RECT;
     use windows::Win32::Graphics::Gdi::{
-        EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITORINFO,
-        MonitorFromPoint, MonitorFromWindow,
+        EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint,
+        MonitorFromWindow,
     };
     use windows::Win32::UI::HiDpi::GetDpiForMonitor;
     use windows::Win32::UI::WindowsAndMessaging::MONITORINFOF_PRIMARY;
@@ -604,14 +602,25 @@ fn monitor_infos(window: &tao::window::Window) -> Vec<placement::MonitorInfo> {
         let mut dpi_x = 96u32;
         let mut dpi_y = 96u32;
         // SAFETY: valid handle and out-parameters; MDT_EFFECTIVE_DPI = 0.
-        let _ = unsafe { GetDpiForMonitor(mon, windows::Win32::UI::HiDpi::MDT_EFFECTIVE_DPI, &mut dpi_x, &mut dpi_y) };
+        let _ = unsafe {
+            GetDpiForMonitor(
+                mon,
+                windows::Win32::UI::HiDpi::MDT_EFFECTIVE_DPI,
+                &mut dpi_x,
+                &mut dpi_y,
+            )
+        };
         let rect = |r: RECT| placement::Rect::new(r.left, r.top, r.right - r.left, r.bottom - r.top);
         Some(placement::MonitorInfo {
             // The bounds are stable for a given display arrangement and need
             // no wide-string conversion of MONITORINFOEXW.
-            id: format!("{},{},{}x{}", mi.rcMonitor.left, mi.rcMonitor.top,
-                        mi.rcMonitor.right - mi.rcMonitor.left,
-                        mi.rcMonitor.bottom - mi.rcMonitor.top),
+            id: format!(
+                "{},{},{}x{}",
+                mi.rcMonitor.left,
+                mi.rcMonitor.top,
+                mi.rcMonitor.right - mi.rcMonitor.left,
+                mi.rcMonitor.bottom - mi.rcMonitor.top
+            ),
             work: rect(mi.rcWork),
             scale: (dpi_x as f64 / 96.0).clamp(0.5, 4.0),
             primary: primary_hint || (mi.dwFlags & MONITORINFOF_PRIMARY) != 0,
@@ -621,7 +630,12 @@ fn monitor_infos(window: &tao::window::Window) -> Vec<placement::MonitorInfo> {
 
     let mut out: Vec<placement::MonitorInfo> = Vec::new();
     // SAFETY: the callback only pushes owned data; lparam points at `out`.
-    unsafe extern "system" fn cb(mon: HMONITOR, _dc: HDC, _r: *mut RECT, data: windows::Win32::Foundation::LPARAM) -> windows::core::BOOL {
+    unsafe extern "system" fn cb(
+        mon: HMONITOR,
+        _dc: HDC,
+        _r: *mut RECT,
+        data: windows::Win32::Foundation::LPARAM,
+    ) -> windows::core::BOOL {
         let out = unsafe { &mut *(data.0 as *mut Vec<placement::MonitorInfo>) };
         if let Some(m) = info_of(mon, false) {
             out.push(m);
@@ -630,13 +644,20 @@ fn monitor_infos(window: &tao::window::Window) -> Vec<placement::MonitorInfo> {
     }
     // SAFETY: `out` outlives the enumeration; the closure type matches.
     unsafe {
-        let _ = EnumDisplayMonitors(None, None, Some(cb), windows::Win32::Foundation::LPARAM(&mut out as *mut _ as isize));
+        let _ = EnumDisplayMonitors(
+            None,
+            None,
+            Some(cb),
+            windows::Win32::Foundation::LPARAM(&mut out as *mut _ as isize),
+        );
     }
     if out.is_empty() {
         // Fall back to the window's own monitor, then the primary.
         // SAFETY: valid window handle; MONITOR_DEFAULTTONEAREST returns the
         // nearest monitor even for an off-screen window.
-        let hwnd = windows::Win32::Foundation::HWND(tao::platform::windows::WindowExtWindows::hwnd(window) as *mut core::ffi::c_void);
+        let hwnd = windows::Win32::Foundation::HWND(
+            tao::platform::windows::WindowExtWindows::hwnd(window) as *mut core::ffi::c_void
+        );
         let mon = unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) };
         if let Some(m) = info_of(mon, true) {
             out.push(m);
@@ -1025,6 +1046,7 @@ fn main() {
     let mut confirm_ready = false;
     let mut last_json = String::new();
     let mut ptt_active = false;
+    let mut ptt_start = Instant::now();
     let mut live_on = false;
     let mut speaker: Option<tts::Speaker> = None;
     let mut overlay_ready = false;
@@ -1057,7 +1079,8 @@ fn main() {
                         // reducer also no-ops if no deadline is due.
                         let current = TICK_SCHEDULER.get().map(|s| s.current()).unwrap_or(gen_id);
                         if gen_id == current {
-                            let reduction = interaction.reduce_at(InteractionEvent::Tick(Instant::now()), Instant::now());
+                            let reduction =
+                                interaction.reduce_at(InteractionEvent::Tick(Instant::now()), Instant::now());
                             apply_effects(
                                 &mut interaction,
                                 reduction.effects,
@@ -1090,6 +1113,16 @@ fn main() {
                         state.session_detail = "Brain not available".into();
                     }
                     MainMsg::Watch => {
+                        if ptt_active
+                            && (ptt_start.elapsed() >= Duration::from_secs(120)
+                                || mic.as_ref().is_some_and(Mic::failed))
+                        {
+                            ptt_active = false;
+                            if let Some(m) = &mic {
+                                m.stop();
+                            }
+                            let _ = session_tx.send(UiCommand::CancelRecording);
+                        }
                         let mut stopped = None;
                         if let Some(slot) = brain.as_ref()
                             && let Ok(mut b) = slot.lock()
@@ -1354,11 +1387,16 @@ fn main() {
                         // V1.2 desktop interaction: live facts, each reduced into
                         // the one floating-state snapshot (contract section 4).
                         SessionEvent::MicLevel(level) => {
-                            {
-                                let reduction = interaction.reduce_at(InteractionEvent::Level(level), Instant::now());
-                                apply_effects(&mut interaction, reduction.effects, &floating, &main_window, &session_tx, &speaker);
-                                schedule_tick(&interaction);
-                            }
+                            let reduction = interaction.reduce_at(InteractionEvent::Level(level), Instant::now());
+                            apply_effects(
+                                &mut interaction,
+                                reduction.effects,
+                                &floating,
+                                &main_window,
+                                &session_tx,
+                                &speaker,
+                            );
+                            schedule_tick(&interaction);
                         }
                         SessionEvent::SpeechState { playing, interrupted } => {
                             let speech = if playing {
@@ -1370,25 +1408,40 @@ fn main() {
                             };
                             {
                                 let reduction = interaction.reduce_at(InteractionEvent::Speech(speech), Instant::now());
-                                apply_effects(&mut interaction, reduction.effects, &floating, &main_window, &session_tx, &speaker);
+                                apply_effects(
+                                    &mut interaction,
+                                    reduction.effects,
+                                    &floating,
+                                    &main_window,
+                                    &session_tx,
+                                    &speaker,
+                                );
                                 schedule_tick(&interaction);
                             }
                         }
                         SessionEvent::CaptureState { streaming, scope } => {
-                            {
-                                let reduction = interaction.reduce_at(InteractionEvent::Screen {
-                                state: if streaming {
-                                    interaction::Screen::Streaming
-                                } else if scope.is_some() {
-                                    interaction::Screen::Authorized
-                                } else {
-                                    interaction::Screen::Off
+                            let reduction = interaction.reduce_at(
+                                InteractionEvent::Screen {
+                                    state: if streaming {
+                                        interaction::Screen::Streaming
+                                    } else if scope.is_some() {
+                                        interaction::Screen::Authorized
+                                    } else {
+                                        interaction::Screen::Off
+                                    },
+                                    scope_label: scope.clone(),
                                 },
-                                scope_label: scope.clone(),
-                            }, Instant::now());
-                                apply_effects(&mut interaction, reduction.effects, &floating, &main_window, &session_tx, &speaker);
-                                schedule_tick(&interaction);
-                            }
+                                Instant::now(),
+                            );
+                            apply_effects(
+                                &mut interaction,
+                                reduction.effects,
+                                &floating,
+                                &main_window,
+                                &session_tx,
+                                &speaker,
+                            );
+                            schedule_tick(&interaction);
                         }
                         SessionEvent::TaskState {
                             id,
@@ -1401,27 +1454,47 @@ fn main() {
                             let mapped = interaction::phase_from_str(&phase);
                             if mapped == TaskPhase::Idle && matches!(phase.as_str(), "stopped" | "cancelled") {
                                 {
-                                let reduction = interaction.reduce_at(InteractionEvent::TaskClosed {
-                                    id: id.clone(),
-                                    phase: TaskPhase::Idle,
-                                }, Instant::now());
-                                apply_effects(&mut interaction, reduction.effects, &floating, &main_window, &session_tx, &speaker);
-                                schedule_tick(&interaction);
-                            }
+                                    let reduction = interaction.reduce_at(
+                                        InteractionEvent::TaskClosed {
+                                            id: id.clone(),
+                                            phase: TaskPhase::Idle,
+                                        },
+                                        Instant::now(),
+                                    );
+                                    apply_effects(
+                                        &mut interaction,
+                                        reduction.effects,
+                                        &floating,
+                                        &main_window,
+                                        &session_tx,
+                                        &speaker,
+                                    );
+                                    schedule_tick(&interaction);
+                                }
                             } else {
                                 {
-                                let reduction = interaction.reduce_at(InteractionEvent::Task(TaskView {
-                                    id,
-                                    revision: Some(revision),
-                                    phase: mapped,
-                                    title,
-                                    verified_count,
-                                    total,
-                                    source: interaction::TaskSource::Session,
-                                }), Instant::now());
-                                apply_effects(&mut interaction, reduction.effects, &floating, &main_window, &session_tx, &speaker);
-                                schedule_tick(&interaction);
-                            }
+                                    let reduction = interaction.reduce_at(
+                                        InteractionEvent::Task(TaskView {
+                                            id,
+                                            revision: Some(revision),
+                                            phase: mapped,
+                                            title,
+                                            verified_count,
+                                            total,
+                                            source: interaction::TaskSource::Session,
+                                        }),
+                                        Instant::now(),
+                                    );
+                                    apply_effects(
+                                        &mut interaction,
+                                        reduction.effects,
+                                        &floating,
+                                        &main_window,
+                                        &session_tx,
+                                        &speaker,
+                                    );
+                                    schedule_tick(&interaction);
+                                }
                             }
                         }
                         SessionEvent::TaskControl {
@@ -1441,16 +1514,26 @@ fn main() {
                             };
                             if let Some(kind) = kind {
                                 {
-                                let reduction = interaction.reduce_at(InteractionEvent::ControlAck {
-                                    task_id,
-                                    revision,
-                                    kind,
-                                    accepted,
-                                    error,
-                                }, Instant::now());
-                                apply_effects(&mut interaction, reduction.effects, &floating, &main_window, &session_tx, &speaker);
-                                schedule_tick(&interaction);
-                            }
+                                    let reduction = interaction.reduce_at(
+                                        InteractionEvent::ControlAck {
+                                            task_id,
+                                            revision,
+                                            kind,
+                                            accepted,
+                                            error,
+                                        },
+                                        Instant::now(),
+                                    );
+                                    apply_effects(
+                                        &mut interaction,
+                                        reduction.effects,
+                                        &floating,
+                                        &main_window,
+                                        &session_tx,
+                                        &speaker,
+                                    );
+                                    schedule_tick(&interaction);
+                                }
                             }
                         }
                         SessionEvent::Capabilities {
@@ -1485,9 +1568,7 @@ fn main() {
                                 use session::OverlayCommand as Oc;
                                 let value = match cmd {
                                     Oc::Upsert(v) => Some(v),
-                                    Oc::Remove(id) => {
-                                        Some(json!({"op": "remove", "annotation_id": id}))
-                                    }
+                                    Oc::Remove(id) => Some(json!({"op": "remove", "annotation_id": id})),
                                     Oc::Clear { generation, seq } => {
                                         Some(json!({"op": "clear", "generation": generation, "seq": seq}))
                                     }
@@ -1496,7 +1577,13 @@ fn main() {
                                     && overlay_ready
                                     && overlay_safe
                                 {
-                                    fit_overlay_to_target(&value, &main_window, &overlay_window, &overlay_webview, &mut ov);
+                                    fit_overlay_to_target(
+                                        &value,
+                                        &main_window,
+                                        &overlay_window,
+                                        &overlay_webview,
+                                        &mut ov,
+                                    );
                                     if let Some(obj) = value.as_object_mut() {
                                         obj.insert("origin".into(), json!([ov.0, ov.1]));
                                     }
@@ -1520,19 +1607,40 @@ fn main() {
                             // Quick input never needs the Manager: the small
                             // panel is raised next to the user's screen corner.
                             {
-                                let reduction = interaction.reduce_at(InteractionEvent::Open(Surface::QuickPanel), Instant::now());
-                                apply_effects(&mut interaction, reduction.effects, &floating, &main_window, &session_tx, &speaker);
+                                let reduction =
+                                    interaction.reduce_at(InteractionEvent::Open(Surface::QuickPanel), Instant::now());
+                                apply_effects(
+                                    &mut interaction,
+                                    reduction.effects,
+                                    &floating,
+                                    &main_window,
+                                    &session_tx,
+                                    &speaker,
+                                );
                                 schedule_tick(&interaction);
                             }
                             let q = place_quick_panel(&main_window);
                             if let Some(f) = &floating {
-                                f.position_quick(q.origin.0, q.origin.1, q.size.0.max(1) as u32, q.size.1.max(1) as u32);
+                                f.position_quick(
+                                    q.origin.0,
+                                    q.origin.1,
+                                    q.size.0.max(1) as u32,
+                                    q.size.1.max(1) as u32,
+                                );
                             }
                         }
                         TrayEvent::Stop => {
                             {
-                                let reduction = interaction.reduce_at(InteractionEvent::Close(Surface::QuickPanel), Instant::now());
-                                apply_effects(&mut interaction, reduction.effects, &floating, &main_window, &session_tx, &speaker);
+                                let reduction =
+                                    interaction.reduce_at(InteractionEvent::Close(Surface::QuickPanel), Instant::now());
+                                apply_effects(
+                                    &mut interaction,
+                                    reduction.effects,
+                                    &floating,
+                                    &main_window,
+                                    &session_tx,
+                                    &speaker,
+                                );
                                 schedule_tick(&interaction);
                             }
                             stop_now(
@@ -1556,6 +1664,7 @@ fn main() {
                                 if let Some(m) = &mic {
                                     m.start();
                                     ptt_active = true;
+                                    ptt_start = Instant::now();
                                     state.ptt = true;
                                     state.ptt_error = None;
                                     let _ = session_tx.send(UiCommand::PttStart);
@@ -1575,6 +1684,15 @@ fn main() {
                             }
                         }
                     },
+                    MainMsg::IpcFloating(v) | MainMsg::Ipc(v) if v["cmd"] == "ptt_cancel" => {
+                        if ptt_active {
+                            ptt_active = false;
+                            if let Some(m) = &mic {
+                                m.stop();
+                            }
+                            let _ = session_tx.send(UiCommand::CancelRecording);
+                        }
+                    }
                     MainMsg::IpcConfirm(v) => match v.get("cmd").and_then(Value::as_str) {
                         Some("confirm_ready") => {
                             confirm_ready = true;
@@ -1603,31 +1721,66 @@ fn main() {
                         }
                         "open_quick" => {
                             {
-                                let reduction = interaction.reduce_at(InteractionEvent::Open(Surface::QuickPanel), Instant::now());
-                                apply_effects(&mut interaction, reduction.effects, &floating, &main_window, &session_tx, &speaker);
+                                let reduction =
+                                    interaction.reduce_at(InteractionEvent::Open(Surface::QuickPanel), Instant::now());
+                                apply_effects(
+                                    &mut interaction,
+                                    reduction.effects,
+                                    &floating,
+                                    &main_window,
+                                    &session_tx,
+                                    &speaker,
+                                );
                                 schedule_tick(&interaction);
                             }
                             let q = place_quick_panel(&main_window);
                             if let Some(f) = &floating {
-                                f.position_quick(q.origin.0, q.origin.1, q.size.0.max(1) as u32, q.size.1.max(1) as u32);
+                                f.position_quick(
+                                    q.origin.0,
+                                    q.origin.1,
+                                    q.size.0.max(1) as u32,
+                                    q.size.1.max(1) as u32,
+                                );
                             }
                         }
                         "hide_quick" | "quick_closed" => {
-                            {
-                                let reduction = interaction.reduce_at(InteractionEvent::Close(Surface::QuickPanel), Instant::now());
-                                apply_effects(&mut interaction, reduction.effects, &floating, &main_window, &session_tx, &speaker);
-                                schedule_tick(&interaction);
-                            }
+                            let reduction =
+                                interaction.reduce_at(InteractionEvent::Close(Surface::QuickPanel), Instant::now());
+                            apply_effects(
+                                &mut interaction,
+                                reduction.effects,
+                                &floating,
+                                &main_window,
+                                &session_tx,
+                                &speaker,
+                            );
+                            schedule_tick(&interaction);
                         }
                         "open_manager" => {
                             {
-                                let reduction = interaction.reduce_at(InteractionEvent::Close(Surface::QuickPanel), Instant::now());
-                                apply_effects(&mut interaction, reduction.effects, &floating, &main_window, &session_tx, &speaker);
+                                let reduction =
+                                    interaction.reduce_at(InteractionEvent::Close(Surface::QuickPanel), Instant::now());
+                                apply_effects(
+                                    &mut interaction,
+                                    reduction.effects,
+                                    &floating,
+                                    &main_window,
+                                    &session_tx,
+                                    &speaker,
+                                );
                                 schedule_tick(&interaction);
                             }
                             {
-                                let reduction = interaction.reduce_at(InteractionEvent::Open(Surface::Manager), Instant::now());
-                                apply_effects(&mut interaction, reduction.effects, &floating, &main_window, &session_tx, &speaker);
+                                let reduction =
+                                    interaction.reduce_at(InteractionEvent::Open(Surface::Manager), Instant::now());
+                                apply_effects(
+                                    &mut interaction,
+                                    reduction.effects,
+                                    &floating,
+                                    &main_window,
+                                    &session_tx,
+                                    &speaker,
+                                );
                                 schedule_tick(&interaction);
                             }
                         }
@@ -1636,10 +1789,18 @@ fn main() {
                             if text.is_empty() || text.chars().count() > 4000 {
                                 let notice = Notice::error("That message is empty or too long.", None);
                                 {
-                                let reduction = interaction.reduce_at(InteractionEvent::Notice(notice), Instant::now());
-                                apply_effects(&mut interaction, reduction.effects, &floating, &main_window, &session_tx, &speaker);
-                                schedule_tick(&interaction);
-                            }
+                                    let reduction =
+                                        interaction.reduce_at(InteractionEvent::Notice(notice), Instant::now());
+                                    apply_effects(
+                                        &mut interaction,
+                                        reduction.effects,
+                                        &floating,
+                                        &main_window,
+                                        &session_tx,
+                                        &speaker,
+                                    );
+                                    schedule_tick(&interaction);
+                                }
                             } else {
                                 if let Some(sp) = &speaker {
                                     sp.stop();
@@ -1650,26 +1811,40 @@ fn main() {
                                 state.current_task = None;
                                 let _ = session_tx.send(UiCommand::Submit(text));
                                 {
-                                let reduction = interaction.reduce_at(InteractionEvent::Close(Surface::QuickPanel), Instant::now());
-                                apply_effects(&mut interaction, reduction.effects, &floating, &main_window, &session_tx, &speaker);
-                                schedule_tick(&interaction);
-                            }
+                                    let reduction = interaction
+                                        .reduce_at(InteractionEvent::Close(Surface::QuickPanel), Instant::now());
+                                    apply_effects(
+                                        &mut interaction,
+                                        reduction.effects,
+                                        &floating,
+                                        &main_window,
+                                        &session_tx,
+                                        &speaker,
+                                    );
+                                    schedule_tick(&interaction);
+                                }
                             }
                         }
                         "ptt_start" => {
-                            if !ptt_active
-                                && let Some(m) = &mic
-                            {
+                            if !ptt_active && let Some(m) = &mic {
                                 m.start();
                                 ptt_active = true;
+                                ptt_start = Instant::now();
                                 state.ptt = true;
                                 state.ptt_error = None;
                                 let _ = session_tx.send(UiCommand::PttStart);
                                 {
-                                let reduction = interaction.reduce_at(InteractionEvent::Ptt(true), Instant::now());
-                                apply_effects(&mut interaction, reduction.effects, &floating, &main_window, &session_tx, &speaker);
-                                schedule_tick(&interaction);
-                            }
+                                    let reduction = interaction.reduce_at(InteractionEvent::Ptt(true), Instant::now());
+                                    apply_effects(
+                                        &mut interaction,
+                                        reduction.effects,
+                                        &floating,
+                                        &main_window,
+                                        &session_tx,
+                                        &speaker,
+                                    );
+                                    schedule_tick(&interaction);
+                                }
                             }
                         }
                         "ptt_stop" => {
@@ -1681,10 +1856,17 @@ fn main() {
                                 }
                                 let _ = session_tx.send(UiCommand::AudioEnd);
                                 {
-                                let reduction = interaction.reduce_at(InteractionEvent::Ptt(false), Instant::now());
-                                apply_effects(&mut interaction, reduction.effects, &floating, &main_window, &session_tx, &speaker);
-                                schedule_tick(&interaction);
-                            }
+                                    let reduction = interaction.reduce_at(InteractionEvent::Ptt(false), Instant::now());
+                                    apply_effects(
+                                        &mut interaction,
+                                        reduction.effects,
+                                        &floating,
+                                        &main_window,
+                                        &session_tx,
+                                        &speaker,
+                                    );
+                                    schedule_tick(&interaction);
+                                }
                             }
                         }
                         "live" => {
@@ -1713,7 +1895,14 @@ fn main() {
                             }
                             {
                                 let reduction = interaction.reduce_at(InteractionEvent::Live(on), Instant::now());
-                                apply_effects(&mut interaction, reduction.effects, &floating, &main_window, &session_tx, &speaker);
+                                apply_effects(
+                                    &mut interaction,
+                                    reduction.effects,
+                                    &floating,
+                                    &main_window,
+                                    &session_tx,
+                                    &speaker,
+                                );
                                 schedule_tick(&interaction);
                             }
                         }
@@ -1729,8 +1918,7 @@ fn main() {
                                 _ => None,
                             };
                             if let Some(kind) = kind {
-                                let instruction =
-                                    v.get("instruction").and_then(Value::as_str).map(str::to_string);
+                                let instruction = v.get("instruction").and_then(Value::as_str).map(str::to_string);
                                 // Re-check capability, task id and revision before
                                 // anything reaches the worker (T07).
                                 let verdict = if kind == ControlKind::Revise {
@@ -1753,11 +1941,19 @@ fn main() {
                                         &speaker,
                                     ),
                                     Err(why) => {
-                                        {
-                                let reduction = interaction.reduce_at(InteractionEvent::Notice(Notice::error(why, None)), Instant::now());
-                                apply_effects(&mut interaction, reduction.effects, &floating, &main_window, &session_tx, &speaker);
-                                schedule_tick(&interaction);
-                            }
+                                        let reduction = interaction.reduce_at(
+                                            InteractionEvent::Notice(Notice::error(why, None)),
+                                            Instant::now(),
+                                        );
+                                        apply_effects(
+                                            &mut interaction,
+                                            reduction.effects,
+                                            &floating,
+                                            &main_window,
+                                            &session_tx,
+                                            &speaker,
+                                        );
+                                        schedule_tick(&interaction);
                                     }
                                 }
                             }
@@ -1800,8 +1996,10 @@ fn main() {
                     MainMsg::IpcOverlay(v) => match v.get("cmd").and_then(Value::as_str) {
                         Some("ready") => {
                             overlay_ready = true;
-                            let _ = overlay_webview
-                                .evaluate_script(&format!("window.__overlay && window.__overlay.setOrigin([{},{}]);", ov.0, ov.1));
+                            let _ = overlay_webview.evaluate_script(&format!(
+                                "window.__overlay && window.__overlay.setOrigin([{},{}]);",
+                                ov.0, ov.1
+                            ));
                             if overlay_safe && !overlay_queue.is_empty() {
                                 overlay_window.set_visible(true);
                                 overlay_visible = true;
@@ -1869,7 +2067,11 @@ fn main() {
                                     state.settings.mode = m.as_str().into();
                                 }
                                 let _ = state.settings.save();
-                                send_configure(&session_tx, &state.settings, brain.as_ref().and_then(|b| b.lock().ok()));
+                                send_configure(
+                                    &session_tx,
+                                    &state.settings,
+                                    brain.as_ref().and_then(|b| b.lock().ok()),
+                                );
                             }
                         }
                         "set_private" => {
@@ -1937,6 +2139,7 @@ fn main() {
                                 if let Some(m) = &mic {
                                     m.start();
                                     ptt_active = true;
+                                    ptt_start = Instant::now();
                                     state.ptt = true;
                                     state.ptt_error = None;
                                     let _ = session_tx.send(UiCommand::PttStart);
@@ -1979,9 +2182,18 @@ fn main() {
                                 // at once: no window is restarted for a theme or an
                                 // idle-visibility change.
                                 show_feedback = state.settings.show_screen_feedback;
-                                let prefs = presentation_settings::PresentationSettings::from_json(&settings_for_ui(&state.settings));
+                                let prefs = presentation_settings::PresentationSettings::from_json(&settings_for_ui(
+                                    &state.settings,
+                                ));
                                 let reduction = interaction.set_settings(prefs);
-                                apply_effects(&mut interaction, reduction.effects, &floating, &main_window, &session_tx, &speaker);
+                                apply_effects(
+                                    &mut interaction,
+                                    reduction.effects,
+                                    &floating,
+                                    &main_window,
+                                    &session_tx,
+                                    &speaker,
+                                );
                                 if let Err(e) = set_launch_at_login(state.settings.launch_at_login) {
                                     state.entry("error", e);
                                 }
@@ -2000,7 +2212,11 @@ fn main() {
                                     state.session_detail = "Starting the brain…".into();
                                     start_brain_async(state.settings.clone(), proxy.clone());
                                 } else {
-                                    send_configure(&session_tx, &state.settings, brain.as_ref().and_then(|b| b.lock().ok()));
+                                    send_configure(
+                                        &session_tx,
+                                        &state.settings,
+                                        brain.as_ref().and_then(|b| b.lock().ok()),
+                                    );
                                 }
                                 state.entry("system", "Settings saved.");
                             }
@@ -2043,7 +2259,11 @@ fn main() {
     });
 }
 
-fn send_configure<'a>(tx: &Sender<UiCommand>, settings: &Settings, brain: Option<std::sync::MutexGuard<'a, BrainHandle>>) {
+fn send_configure<'a>(
+    tx: &Sender<UiCommand>,
+    settings: &Settings,
+    brain: Option<std::sync::MutexGuard<'a, BrainHandle>>,
+) {
     if let Some(b) = brain {
         let cfg = configure_for(settings, &b);
         let _ = tx.send(UiCommand::Configure(cfg));

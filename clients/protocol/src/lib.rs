@@ -18,6 +18,12 @@ pub const DEFAULT_BRAIN_URL: &str = "ws://127.0.0.1:8765/v1/session";
 pub mod ev {
     // client -> brain
     pub const SESSION_CREATE: &str = "session.create";
+    pub const INPUT_TURN_BEGIN: &str = "input.turn.begin";
+    pub const INPUT_TURN_END: &str = "input.turn.end";
+    pub const INPUT_TURN_CANCEL: &str = "input.turn.cancel";
+    pub const INPUT_TAKEOVER: &str = "input.takeover";
+    pub const TURN_HOLD: &str = "turn.hold";
+    pub const TURN_TRANSCRIPT: &str = "turn.transcript";
     pub const INPUT_TASK_ENQUEUE: &str = "input.task.enqueue";
     pub const INPUT_TEXT_APPEND: &str = "input.text.append";
     pub const INPUT_AUDIO_CANCEL: &str = "input.audio.cancel";
@@ -62,9 +68,13 @@ pub mod ev {
     pub const RUNTIME_STOPPED: &str = "runtime.stopped";
 }
 
-pub const CLIENT_TO_BRAIN: [&str; 22] = [
+pub const CLIENT_TO_BRAIN: [&str; 26] = [
     ev::SESSION_CREATE,
     ev::INPUT_TEXT_APPEND,
+    ev::INPUT_TURN_BEGIN,
+    ev::INPUT_TURN_END,
+    ev::INPUT_TURN_CANCEL,
+    ev::INPUT_TAKEOVER,
     ev::INPUT_TASK_ENQUEUE,
     ev::INPUT_AUDIO_END,
     ev::INPUT_AUDIO_CANCEL,
@@ -86,7 +96,7 @@ pub const CLIENT_TO_BRAIN: [&str; 22] = [
     ev::ANSWER_INSERT,
     ev::DRAW_EVENT,
 ];
-pub const BRAIN_TO_CLIENT: [&str; 17] = [
+pub const BRAIN_TO_CLIENT: [&str; 19] = [
     ev::SESSION_CREATED,
     ev::LABEL_UPDATED,
     ev::COMMANDS,
@@ -99,6 +109,8 @@ pub const BRAIN_TO_CLIENT: [&str; 17] = [
     ev::CLOCK_REPORT,
     ev::ERROR,
     ev::LIVE_STATE,
+    ev::TURN_HOLD,
+    ev::TURN_TRANSCRIPT,
     ev::LIVE_TRANSCRIPT,
     ev::LIVE_ACTIVITY,
     ev::AX_QUERY,
@@ -526,6 +538,8 @@ pub enum BrainEvent {
     AxQuery(AxQuery),
     TaskUpdated(TaskUpdated),
     LiveState(brain::LiveState),
+    TurnHold(serde_json::Value),
+    TurnTranscript(serde_json::Value),
     LiveTranscript(brain::LiveTranscript),
     LiveActivity(brain::LiveActivity),
     InkDraw(brain::InkDraw),
@@ -567,6 +581,8 @@ impl BrainEvent {
             ev::AX_QUERY => BrainEvent::AxQuery(data(&env)?),
             ev::TASK_UPDATED => BrainEvent::TaskUpdated(data(&env)?),
             ev::LIVE_STATE => BrainEvent::LiveState(data(&env)?),
+            ev::TURN_HOLD => BrainEvent::TurnHold(data(&env)?),
+            ev::TURN_TRANSCRIPT => BrainEvent::TurnTranscript(data(&env)?),
             ev::LIVE_TRANSCRIPT => BrainEvent::LiveTranscript(data(&env)?),
             ev::LIVE_ACTIVITY => BrainEvent::LiveActivity(data(&env)?),
             ev::INK_DRAW => BrainEvent::InkDraw(data(&env)?),

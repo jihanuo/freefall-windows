@@ -1862,3 +1862,82 @@ fn pointer_lines_on_an_expired_frame_fail_closed() {
     );
     assert_eq!(r[0]["ok"], json!(true), "{r:?}");
 }
+
+#[test]
+fn bound_audio_never_falls_back_to_idle_and_cancel_reaches_pending_transcription() {
+    let (mut c, mut b, _) = session(Mode::Background, true);
+    let begin = |id: &str| {
+        json!({"utterance_id":id,"command_id":"voice.1","session_generation":9,
+        "source":"ptt","intent":"revise","draft":false,"task_id":"A","revision":3,
+        "scope":"FixtureApp","mode":"background"})
+    };
+    let mut wrong = begin("foreign");
+    wrong["scope"] = json!("OtherApp");
+    assert!(c.start_bound_audio(wrong).is_err());
+    c.start_bound_audio(begin("u.1")).unwrap();
+    assert!(c.start_bound_audio(begin("u.2")).is_err());
+    assert_eq!(b.expect("input.turn.begin")["audio_seq_begin"], 1);
+    c.send_audio(&[0, 0, 1, 2]).unwrap();
+    assert_eq!(b.expect("media")["seq"], 1);
+    assert!(c.finish_bound_audio("foreign", false).is_err());
+    c.finish_bound_audio("u.1", false).unwrap();
+    assert_eq!(b.expect("input.turn.end")["utterance_id"], "u.1");
+    assert!(c.finish_bound_audio("u.1", false).is_err());
+    assert!(c.send_audio(&[0, 0]).is_err());
+    c.finish_bound_audio("u.1", true).unwrap();
+    assert_eq!(b.expect("input.turn.cancel")["utterance_id"], "u.1");
+    c.start_bound_audio(begin("u.2")).unwrap();
+    assert_eq!(b.expect("input.turn.begin")["audio_seq_begin"], 2);
+    assert!(b.idle());
+}
+#[test]
+fn structured_takeover_blocks_background_even_without_hid_queue_and_does_not_repeat() {
+    let (mut c, mut b, h) = session(Mode::Background, true);
+    c.watch_external_input(Some(("A".into(), 3, 9)));
+    for t in [1.0, 1.1] {
+        let d = c
+            .on_user_event(UserEvent {
+                kind: UserEventKind::MouseDown,
+                t,
+                tag: 0,
+            })
+            .unwrap();
+        assert_eq!(d, Decision::Interrupt);
+    }
+    assert_eq!(
+        b.expect("input.takeover"),
+        json!({"task_id":"A","revision":3,"session_generation":9,"reason":"user_input"})
+    );
+    let result = command(
+        &mut b,
+        &mut c,
+        json!([{"cmd_id":"c.1","line":"press return","mode":"background"}]),
+    );
+    assert_eq!(result[0]["error"], "input_frozen");
+    assert!(h.posted.borrow().is_empty());
+    assert!(b.idle());
+}
+#[test]
+fn escape_once_cancels_the_turn_and_twice_stops_the_session() {
+    let (mut c, mut b, _) = session(Mode::Background, true);
+    c.watch_external_input(Some(("A".into(), 3, 9)));
+    c.start_bound_audio(
+        json!({"utterance_id":"u.1","command_id":"v.1","source":"ptt","intent":"revise","mode":"background",
+        "task_id":"A","revision":3,"session_generation":9,"draft":false,"scope":"FixtureApp"}),
+    )
+    .unwrap();
+    b.expect("input.turn.begin");
+    let esc = |t| UserEvent {
+        kind: UserEventKind::KeyDown { escape: true },
+        t,
+        tag: 0,
+    };
+    assert_eq!(c.on_user_event(esc(0.1)).unwrap(), Decision::Ignore);
+    assert!(c.take_recording_escape());
+    assert!(!c.take_recording_escape());
+    c.finish_bound_audio("u.1", true).unwrap();
+    b.expect("input.turn.cancel");
+    assert_eq!(c.on_user_event(esc(0.5)).unwrap(), Decision::KillAll);
+    assert_eq!(b.expect("computer.input.nack")["scope"], "escape");
+    assert!(c.stopped());
+}
